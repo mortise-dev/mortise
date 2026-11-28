@@ -67,6 +67,22 @@ pub fn outside_list_files(files_count: usize) -> String {
     )
 }
 
+/// Not in the spec: the head of a link that breaks both rules.
+/// `Outside its list, 6 files. 3 read internals.`
+pub fn outside_list_and_internals(files_count: usize, internal: usize) -> String {
+    let read = if internal == 1 { "reads" } else { "read" };
+    format!(
+        "{}. {internal} {read} internals.",
+        outside_list_files(files_count)
+    )
+}
+
+/// Not in the spec: a file outside the list of its module, in the description and tooltip of its row.
+pub const ROW_OUTSIDE_LIST: &str = "Outside its list.";
+
+/// Not in the spec: a file that reads internals, in the description and tooltip of its row.
+pub const ROW_READS_INTERNALS: &str = "Reads internals.";
+
 /// Not in the spec: the State of a link outside its list in the table of links.
 pub const OUTSIDE_LIST: &str = "Outside its list";
 

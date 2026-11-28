@@ -395,6 +395,55 @@ fn the_third_rule_marks_a_link_outside_its_list_and_its_switch_keeps_the_lists()
 }
 
 #[test]
+fn a_file_that_breaks_both_rules_has_a_mark_for_each() {
+    let desk = Desk::new();
+    let root = desk.app("shop-api");
+    // The list of Checkout leaves out Billing, which it reads the internals of.
+    std::fs::write(
+        root.join("mortise.json"),
+        r#"{"rules": {"allowed-use": {"enabled": true, "modules": {
+            "Checkout": ["Catalog", "Inventory", "Notifications", "Shipping", "Users"]
+        }}}}"#,
+    )
+    .unwrap();
+    desk.knows(&[(&root, "SA")]);
+    let mut harness = desk.start();
+    harness
+        .get_by_role_and_label(Role::ListBoxOption, "Checkout")
+        .click();
+    harness.key_press(Key::Num2);
+    harness.run();
+
+    harness.get_by_role_and_label(Role::Heading, "Checkout uses Billing");
+    harness.get_by_label("Outside its list, 6 files. 3 read internals.");
+    // The footer names both rules, the list first.
+    harness.get_by_label(
+        "Rule: a module uses only the modules of its list. mortise.json lets Checkout use \
+         Catalog, Inventory, Notifications, Shipping and Users only. Rule: other modules use \
+         only a module's public surface. Billing has none yet, so the folders Contracts and \
+         Events count.",
+    );
+    // Each row names the rules it breaks, outside the list first.
+    let marks: Vec<_> = harness
+        .query_all_by_role(Role::Row)
+        .map(|row| row.accesskit_node().description())
+        .collect();
+    let both = Some("Outside its list. Reads internals.".to_owned());
+    let outside = Some("Outside its list.".to_owned());
+    assert_eq!(
+        marks,
+        [
+            both.clone(),
+            both.clone(),
+            both,
+            outside.clone(),
+            outside.clone(),
+            outside
+        ]
+    );
+}
+
+#[test]
 fn the_graph_of_12_modules_gives_each_node_its_full_name() {
     let mut desk = Desk::new();
     desk.size = vec2(1100.0, 700.0);
