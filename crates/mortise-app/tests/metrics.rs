@@ -370,9 +370,13 @@ fn eight_long_environment_names_wrap_inside_the_tab_and_each_can_be_clicked() {
     // its answer until the test lets it go, so the read is still under way when it looks.
     let body = stub.reply("/actuator/prometheus").unwrap();
     let held = Arc::new(AtomicBool::new(true));
-    let gate = Arc::clone(&held);
+    // The stub holds only a weak reference, so a panic that drops `held` opens the gate too.
+    let gate = Arc::downgrade(&held);
     stub.serve("/actuator/prometheus", move |_| {
-        while gate.load(Ordering::SeqCst) {
+        while gate
+            .upgrade()
+            .is_some_and(|held| held.load(Ordering::SeqCst))
+        {
             std::thread::sleep(Duration::from_millis(5));
         }
         body.clone()
