@@ -324,6 +324,7 @@ impl MortiseApp {
             DrawerAction::ToggleHistory => self.runner.toggle_history(),
             DrawerAction::Hide => self.runner.shown = Shown::Collapsed,
             DrawerAction::Show => self.runner.shown = Shown::Open,
+            DrawerAction::Close => self.runner.shown = Shown::Never,
             // Settings open on the PHP section with this app selected.
             DrawerAction::OpenSettings => {
                 self.open_settings(Section::Php);

@@ -26,7 +26,7 @@ in the app on screen, with its output as the command writes it.
 
 ## Showing and hiding
 
-The drawer opens when a command starts. It stays until you hide it.
+The drawer opens when a command starts. It stays until you hide it or close its line.
 
 | Keys | Does |
 |---|---|
@@ -36,6 +36,7 @@ The drawer opens when a command starts. It stays until you hide it.
 On macOS <kbd>Cmd</kbd> <kbd>`</kbd> cycles the windows, so the drawer keeps <kbd>Ctrl</kbd> <kbd>`</kbd> there.
 
 - Hidden, the drawer is one line of 28 px with **Show**. Shown, its bar has **Hide**.
+- Hidden, with no command running, the line also has **Close**. It hides the line too, so the drawer takes no room, as before the first run. It drops no run and no history. It closes the line for every app. <kbd>Ctrl</kbd> <kbd>`</kbd> shows the drawer again, and so does the next command. Reach **Close** with <kbd>Tab</kbd>, like **Show**.
 - Until the drawer is first shown, it takes no room.
 - With no run in the app, it reads "No command has run yet. Output of generators and actions appears here."
 

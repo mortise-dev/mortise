@@ -160,6 +160,22 @@ fn a_run_shows_its_output_and_its_time_and_the_drawer_hides() {
         .query_by_label_contains(" today in shop-api")
         .unwrap();
     assert_eq!(kept_after_a_while(&mut harness, &desk, &root), 2);
+
+    // No run goes on, so the collapsed bar has Close. After it the drawer takes no
+    // room, as before the first run; the history stays, and Ctrl ` shows it again.
+    toggle_drawer(&mut harness);
+    harness
+        .get_by_role_and_label(Role::Button, "Close the runner bar")
+        .click();
+    harness.run_steps(3);
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Heading, "Runner")
+            .is_none()
+    );
+    toggle_drawer(&mut harness);
+    harness.get_by_role_and_label(Role::Button, "Hide");
+    assert_eq!(kept_after_a_while(&mut harness, &desk, &root), 2);
 }
 
 #[test]
