@@ -1048,7 +1048,13 @@ fn catalog_read(
         width,
         &line,
     );
-    let whole = ui.clip_rect().contains_rect(code.shrink2(vec2(12.0, 10.0)));
+    let shown = Rect::from_min_size(
+        code.min,
+        vec2(width, draw::code_block_height(ui, &line, width)),
+    );
+    let whole = ui
+        .clip_rect()
+        .contains_rect(shown.shrink2(vec2(12.0, 10.0)));
     let CatalogRead::Failed(reason) = read else {
         return (code.bottom(), pressed, whole);
     };
@@ -1909,7 +1915,8 @@ fn command(
         pal.ink,
     );
     let code_at = pos2(min.x, label.top() + ty::LABEL.line + 4.0);
-    let code = draw::code_block(ui, pal, code_at, width, &line);
+    // Two lines from the start: a name that wraps the line does not move the buttons.
+    let code = draw::code_block_lines(ui, pal, code_at, width, &line, 2);
 
     let new_module = generator.name == MODULE_MAKE;
     let ready = names_ok(generator, &state.filled);
@@ -2382,14 +2389,21 @@ fn list_files(
     let dry_run = with_dry_run(words.to_vec());
     let line = line_now(inputs.runner, &dry_run)
         .unwrap_or_else(|| format!("php artisan {}", dry_run.join(" ")));
-    let code = draw::code_block(
+    let code = draw::code_block_lines(
         ui,
         pal,
         pos2(min.x, top + button.height() + 6.0),
         width,
         &line,
+        2,
     );
-    let whole = ui.clip_rect().contains_rect(code.shrink2(vec2(12.0, 10.0)));
+    let shown = Rect::from_min_size(
+        code.min,
+        vec2(width, draw::code_block_height(ui, &line, width)),
+    );
+    let whole = ui
+        .clip_rect()
+        .contains_rect(shown.shrink2(vec2(12.0, 10.0)));
     let mut y = code.bottom() + 6.0;
     if let Some(Err(reason)) = list.map(|list| &list.listed) {
         let text = strings::dry_run_failed(reason);

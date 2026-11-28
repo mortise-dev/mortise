@@ -632,8 +632,26 @@ pub fn code_block_height(ui: &Ui, text: &str, width: f32) -> f32 {
 /// Paints a code block with its top left at `min`: code fill, mono text that wraps.
 /// Returns its rect.
 pub fn code_block(ui: &Ui, pal: &Palette, min: Pos2, width: f32, text: &str) -> Rect {
+    code_block_lines(ui, pal, min, width, text, 1)
+}
+
+/// Like `code_block`, and at least `lines` lines high, so a line that wraps while the
+/// user types does not move what is below it.
+pub fn code_block_lines(
+    ui: &Ui,
+    pal: &Palette,
+    min: Pos2,
+    width: f32,
+    text: &str,
+    lines: u8,
+) -> Rect {
     let galley = galley_wrapped(ui, text, ty::CODE, pal.code_fg, width - 24.0);
-    let rect = Rect::from_min_size(min, vec2(width, galley.size().y + 20.0));
+    // Rows are as high as egui rounds them, so the reserve matches the wrapped text.
+    use eframe::egui::emath::GuiRounding as _;
+    let row_height = ty::CODE.line.round_to_pixels(ui.pixels_per_point());
+    let reserved = (f32::from(lines) * row_height).round_ui();
+    let text_height = galley.size().y.max(reserved);
+    let rect = Rect::from_min_size(min, vec2(width, text_height + 20.0));
     ui.painter().rect_filled(rect, radius::CONTROL, pal.code_bg);
     let text_rect = paint_galley(ui, rect.min + vec2(12.0, 10.0), Align2::LEFT_TOP, galley);
     announce(ui, text_rect, Role::Label, text);
