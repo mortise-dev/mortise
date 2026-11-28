@@ -795,12 +795,14 @@ fn paint_box(
                 // writes can be any length.
                 let name_end = left + draw::galley(ui, name, name_type, pal.ink).size().x + 16.0;
                 let mut x = right;
-                let text_at = |x: f32, text: &str, ty: Type, color: Color32| {
+                // The label holds the whole text, also of a note in short, for a
+                // screen reader.
+                let text_at = |x: f32, text: &str, whole: &str, ty: Type, color: Color32| {
                     let room = (x - name_end).max(24.0);
                     let galley = draw::galley_elided(ui, text, ty, color, room);
                     let rect =
                         draw::paint_galley(ui, pos2(x, line_mid), Align2::RIGHT_CENTER, galley);
-                    (rect, draw::announce(ui, rect, Role::Label, text))
+                    (rect, draw::announce(ui, rect, Role::Label, whole))
                 };
                 for part in parts.iter().rev() {
                     let part_rect = match part {
@@ -808,10 +810,10 @@ fn paint_box(
                             if text.is_empty() {
                                 continue;
                             }
-                            text_at(x, text, *ty, *color).0
+                            text_at(x, text, text, *ty, *color).0
                         }
                         Part::Tip(text, full) => {
-                            let (rect, response) = text_at(x, text, ty::BODY, pal.ink_2);
+                            let (rect, response) = text_at(x, text, full, ty::BODY, pal.ink_2);
                             draw::tooltip(response, pal, full);
                             rect
                         }

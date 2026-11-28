@@ -395,12 +395,10 @@ fn a_long_detail_stops_short_of_its_component_name_and_json_is_in_short() {
     let (_desk, mut harness) = connected(&stub);
 
     let name = harness.get_by_label("queues").rect();
-    // The label holds the whole detail, for a screen reader. A JSON object is in
-    // short, and the tooltip has it as the app wrote it.
-    let detail = harness.get_by(|node| {
-        node.value()
-            .is_some_and(|text| text.starts_with("Queue1 1 key, Queue2 1 key"))
-    });
+    // A JSON object is drawn in short. The label and the tooltip hold the whole
+    // detail as the app wrote it, for a screen reader and for the pointer.
+    let whole = r#"Queue1 {"size":0}, Queue2 {"size":0}"#;
+    let detail = harness.get_by(|node| node.value().is_some_and(|text| text.starts_with(whole)));
     let rect = detail.rect();
     assert!(
         rect.left() > name.right(),
@@ -408,7 +406,7 @@ fn a_long_detail_stops_short_of_its_component_name_and_json_is_in_short() {
     );
     detail.hover();
     harness.run_steps(12);
-    harness.get_by_label_contains(r#"Queue1 {"size":0}, Queue2 {"size":0}"#);
+    assert_eq!(harness.get_all_by_label_contains(whole).count(), 2);
 }
 
 #[test]
