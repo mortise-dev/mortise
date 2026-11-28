@@ -37,6 +37,7 @@ If the folder of the modules is one of them, the note adds that the list is wron
 
 The module with the most problems, in bold, and what is wrong with it, in one sentence:
 "**Checkout** has 2 problems. It and Shipping use each other (6 files), and 3 of its files read Billing\Models\Invoice directly."
+With the rule `allowed-use` on, the files that use modules outside the list of the module make one clause, with the `mortise.json` sentence said once: "8 files in Checkout use Billing and Shipping. mortise.json lets Checkout use Catalog, Inventory and Users only." The count adds the counts of the links, so a file that uses two of those modules counts twice.
 Without a module that has a problem, the alert shows the first finding.
 The alert ends with **Show all 3 findings** (**Show the finding** for one) and the key <kbd>F</kbd>.
 Both open the [Findings list](/mortise/reference/findings/).
@@ -87,6 +88,7 @@ Names sort from A, numbers start with the highest.
 
 The findings of the module, in one sentence:
 "2 problems. Checkout and Shipping use each other (2 files here, 4 files there), and 3 files read Modules\Billing\Models\Invoice directly."
+With the rule `allowed-use` on, the files that use modules outside the list of the module make one clause, with the `mortise.json` sentence said once: "8 files in Checkout use Billing and Shipping. mortise.json lets Checkout use Catalog, Inventory and Users only." The count adds the counts of the links, so a file that uses two of those modules counts twice.
 A module with warnings only shows each warning sentence.
 
 A circle is counted on one module only. The other modules of the circle show a note:

@@ -285,6 +285,8 @@ fn the_summary_says_the_allowed_use_list_once() {
     let alert = "8 files in Checkout use Billing and Shipping. mortise.json lets Checkout use \
                  Catalog, Inventory and Users only";
     harness.get_by_label_contains(alert);
+    assert!(harness.query_by_label_contains("only..").is_none());
+    assert!(harness.query_by_label_contains("only.,").is_none());
     assert!(
         harness
             .query_by_label_contains("use Billing. mortise.json")

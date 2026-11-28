@@ -163,7 +163,7 @@ fn clauses(module: &str, app: &AppSnapshot, name: &str, own: bool) -> Vec<String
                         "{} in {module} {verb} {}. {}",
                         crate::strings::files(total as u64),
                         crate::strings::and_list(&of),
-                        crate::strings::lets_use(module, &app.rules)
+                        crate::strings::lets_use(module, &app.rules).trim_end_matches('.')
                     )
                 }
                 Detail::CircularUse { files: in_each } => {
