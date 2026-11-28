@@ -260,7 +260,8 @@ fn churn_from(
         args.extend(["log", from]);
         args.extend(since);
         args.extend(until.as_deref());
-        args.extend(["--format=%H %ct", "--no-show-signature"]);
+        // The app can hold a file named as the commit, such as `HEAD`.
+        args.extend(["--format=%H %ct", "--no-show-signature", "--"]);
         git(root, &args)
     };
     let dated = dated(Some(&whole))
@@ -312,13 +313,16 @@ fn churn_from(
         }
     }
 
-    // A folder that was quiet in the window: when was it touched at all?
+    // A folder that was quiet in the window: when was it touched at all? As in the
+    // window, a commit counts also on a branch whose change a merge did not keep, and
+    // a merge does not.
     for folder in folders {
         if churn.contains_key(folder) {
             continue;
         }
         let mut args = original.to_vec();
-        args.extend(["log", "-1", "--format=%ct", "--no-show-signature", from]);
+        args.extend(["log", "-1", "--full-history", "--no-merges"]);
+        args.extend(["--format=%ct", "--no-show-signature", from]);
         args.extend(until.as_deref());
         args.extend(["--", folder]);
         let last = git(root, &args).and_then(|time| time.trim().parse().ok());

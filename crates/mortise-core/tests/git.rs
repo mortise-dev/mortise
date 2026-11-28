@@ -78,6 +78,8 @@ fn counts_the_commits_of_30_days_for_each_module() {
     let root = dir.path().join("shop-api");
     copy_dir(&fixture("shop-api"), &root);
     git(&root, 90, &["init", "-q", "-b", "main"]);
+    // A file named as the commit that git is asked about.
+    std::fs::write(root.join("HEAD"), "").unwrap();
     commit_all(&root, 90, "first");
 
     touch(&root, "Modules/Checkout/app/Models/Order.php");
@@ -96,6 +98,16 @@ fn counts_the_commits_of_30_days_for_each_module() {
     )
     .unwrap();
     commit_all(&root, 3, "a file moves to another module");
+    // A branch whose change the merge does not keep, before the 30 days.
+    git(&root, 35, &["checkout", "-q", "-b", "side"]);
+    touch(&root, "Modules/Billing/routes/web.php");
+    commit_all(&root, 35, "a change that the merge drops");
+    git(&root, 35, &["checkout", "-q", "main"]);
+    git(
+        &root,
+        35,
+        &["merge", "-q", "-s", "ours", "-m", "merge", "side"],
+    );
     // A commit with an old date, in front of the newer ones, does not hide them.
     touch(&root, "Modules/Shipping/app/Jobs/SyncTracking.php");
     commit_all(&root, 50, "an old date after newer commits");
@@ -128,9 +140,9 @@ fn counts_the_commits_of_30_days_for_each_module() {
     // A move touches the module the file left and the one it joined.
     assert_eq!(churn("Users").commits, 1);
     assert_eq!(churn("Catalog").commits, 1);
-    // Quiet for 30 days: the last commit is still known.
+    // Quiet for 30 days: the last commit is still known, also on the merged branch.
     assert_eq!(churn("Billing").commits, 0);
-    assert_eq!(days_since(churn("Billing").last_commit), 90);
+    assert_eq!(days_since(churn("Billing").last_commit), 35);
 
     // A clone without the trees of older commits downloads them for the count: a module
     // with commits does not read as quiet.
@@ -163,7 +175,7 @@ fn counts_the_commits_of_30_days_for_each_module() {
         let output = git.arg("-C").arg(&clone).args(args).output().unwrap();
         String::from_utf8(output.stdout).unwrap()
     };
-    let found = said(&["log", "-1", "--format=%H %ct", "HEAD~5"]);
+    let found = said(&["log", "-1", "--format=%H %ct", "HEAD~6"]);
     let (sha, time) = found.trim().split_once(' ').unwrap();
     let commit = PastCommit {
         commit: sha.to_owned(),
