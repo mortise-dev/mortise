@@ -633,10 +633,10 @@ impl MetricsStore {
         })
     }
 
-    /// `true` when the line of `span` reaches back to its start: the first pair of reads that
-    /// `steps(span)` plots is less than its own spacing (the pace, or a step once thinned) inside
-    /// the span. False while the reads began less than `span` ago, and while a gap leaves the start
-    /// of the span with no line.
+    /// `true` when the line of `span` reaches back to its start: the run of the first pair of reads
+    /// that `steps(span)` plots began before the span, or that pair starts less than its own
+    /// spacing (the pace, or a step and a pace once thinned) inside it. False while the reads began
+    /// less than `span` ago, and while a gap leaves the start of the span with no line.
     pub(crate) fn reaches(&self, span: Duration) -> bool {
         let Some((newest, _)) = self.latest else {
             return false;
@@ -648,9 +648,20 @@ impl MetricsStore {
         else {
             return false;
         };
+        let from = newest.saturating_sub(span);
+        let earlier = self
+            .coarse
+            .iter()
+            .chain(&self.fine)
+            .take_while(|read| read.at < from)
+            .last();
         let age = newest.saturating_sub(oldest.at);
-        let apart = if age > FINE { STEP } else { self.every };
-        age + apart > span
+        let apart = if age > FINE {
+            STEP + self.every
+        } else {
+            self.every
+        };
+        earlier.is_some_and(|read| read.run == oldest.run) || age + apart > span
     }
 
     /// The steps between neighbouring kept reads from the oldest read that `change(span)` uses to
@@ -1278,6 +1289,15 @@ mod tests {
             store.push(secs(at), both(30.0, 60.0)).unwrap();
         }
         assert!(!store.reaches(secs(900)));
+
+        // A late read moves the first plotted pair 17 s inside the span. The run began before the
+        // span, so the line still counts as full.
+        let mut store = MetricsStore::new(PACE);
+        let late = (0..60).map(|n| 32 + 15 * n);
+        for at in [0, 15].into_iter().chain(late) {
+            store.push(secs(at), both(at as f64, 0.0)).unwrap();
+        }
+        assert!(store.reaches(secs(900)));
 
         // A gap longer than the fine part moves every read to the coarse part. The run after it
         // carries on from the totals and the covered time of the read before.

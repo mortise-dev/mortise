@@ -299,7 +299,7 @@ The chart SHALL show the requests per minute between neighbouring kept reads ove
 - **THEN** the chart box reads "842 now"
 
 ### Requirement: A short chart says why
-While the line of the chart does not reach the left end of the axis, a line under the chart SHALL read "The chart fills while this tab is open." (not in the spec). The line SHALL count as full when the first pair of reads it plots starts less than its own spacing inside the range: the pace, or the step of the thinned reads.
+While the line of the chart does not reach the left end of the axis, a line under the chart SHALL read "The chart fills while this tab is open." (not in the spec). The line SHALL count as full when the run of the first pair of reads it plots began before the range, or when that pair starts less than its own spacing inside the range: the pace, or the step of the thinned reads and a pace.
 
 #### Scenario: A short session
 - **WHEN** two reads 15 s apart are kept and the range is 15 min
