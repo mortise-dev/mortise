@@ -1048,7 +1048,13 @@ fn catalog_read(
         width,
         &line,
     );
-    let whole = ui.clip_rect().contains_rect(code.shrink2(vec2(12.0, 10.0)));
+    let shown = Rect::from_min_size(
+        code.min,
+        vec2(width, draw::code_block_height(ui, &line, width)),
+    );
+    let whole = ui
+        .clip_rect()
+        .contains_rect(shown.shrink2(vec2(12.0, 10.0)));
     let CatalogRead::Failed(reason) = read else {
         return (code.bottom(), pressed, whole);
     };
@@ -2391,7 +2397,13 @@ fn list_files(
         &line,
         2,
     );
-    let whole = ui.clip_rect().contains_rect(code.shrink2(vec2(12.0, 10.0)));
+    let shown = Rect::from_min_size(
+        code.min,
+        vec2(width, draw::code_block_height(ui, &line, width)),
+    );
+    let whole = ui
+        .clip_rect()
+        .contains_rect(shown.shrink2(vec2(12.0, 10.0)));
     let mut y = code.bottom() + 6.0;
     if let Some(Err(reason)) = list.map(|list| &list.listed) {
         let text = strings::dry_run_failed(reason);

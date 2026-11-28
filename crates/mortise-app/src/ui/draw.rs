@@ -646,7 +646,11 @@ pub fn code_block_lines(
     lines: u8,
 ) -> Rect {
     let galley = galley_wrapped(ui, text, ty::CODE, pal.code_fg, width - 24.0);
-    let text_height = galley.size().y.max(f32::from(lines) * ty::CODE.line);
+    // Rows are as high as egui rounds them, so the reserve matches the wrapped text.
+    use eframe::egui::emath::GuiRounding as _;
+    let row_height = ty::CODE.line.round_to_pixels(ui.pixels_per_point());
+    let reserved = (f32::from(lines) * row_height).round_ui();
+    let text_height = galley.size().y.max(reserved);
     let rect = Rect::from_min_size(min, vec2(width, text_height + 20.0));
     ui.painter().rect_filled(rect, radius::CONTROL, pal.code_bg);
     let text_rect = paint_galley(ui, rect.min + vec2(12.0, 10.0), Align2::LEFT_TOP, galley);

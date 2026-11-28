@@ -230,12 +230,18 @@ fn the_model_form_shows_its_line_runs_it_and_shows_the_result() {
             .get_by_role_and_label(Role::Button, "Create files")
             .rect()
     };
+    let command_height = |harness: &Harness<'static, MortiseApp>| {
+        harness.get_by_label_contains("--ansi").rect().height()
+    };
     let empty = create(&harness);
+    let one_row = command_height(&harness);
     type_into(
         &mut harness,
         "Model name",
         "PaymentIntentReconciliationLedgerEntryAdjust",
     );
+    // The line wraps to a second row, and the button stays.
+    assert!(command_height(&harness) > one_row * 1.5);
     assert_eq!(create(&harness), empty);
 
     // A name that is not a class name: its error, and the button is off.
