@@ -137,77 +137,104 @@ fn short_class<'a>(class: &'a str, app: &AppSnapshot) -> &'a str {
 /// module's own Summary: `2 files here, 4 files there` and the full class name.
 fn clauses(module: &str, app: &AppSnapshot, name: &str, own: bool) -> Vec<String> {
     use mortise_core::Detail;
+    // All `OutsideAllowedUse` findings share one clause, at the place of the first.
+    let outside: Vec<(&str, usize)> = app
+        .findings
+        .of(module)
+        .filter_map(|found| match &found.detail {
+            Detail::OutsideAllowedUse { of, files } => Some((of.as_str(), *files)),
+            _ => None,
+        })
+        .collect();
+    let mut outside_done = false;
     app.findings
         .of(module)
-        .map(|found| match &found.detail {
-            Detail::CircularUse { files: in_each } => {
-                let total: usize = in_each.iter().map(|(_, n)| n).sum();
-                let others: Vec<String> = in_each
-                    .iter()
-                    .filter(|(name, _)| name != module)
-                    .map(|(name, _)| name.clone())
-                    .collect();
-                let here = in_each
-                    .iter()
-                    .find(|(name, _)| name == module)
-                    .map_or(0, |(_, n)| *n);
-                match (own, others.as_slice()) {
-                    (true, [other]) => format!(
-                        "{module} and {other} use each other ({} here, {} there)",
-                        crate::strings::files(here as u64),
-                        crate::strings::files((total - here) as u64)
-                    ),
-                    (false, [other]) => {
-                        format!(
-                            "it and {other} use each other ({})",
-                            crate::strings::files(total as u64)
-                        )
+        .filter_map(|found| {
+            Some(match &found.detail {
+                Detail::OutsideAllowedUse { .. } => {
+                    if std::mem::replace(&mut outside_done, true) {
+                        return None;
                     }
-                    (_, others) => format!(
-                        "it is in a circle with {} ({})",
-                        crate::strings::list_of(others),
-                        crate::strings::files(total as u64)
-                    ),
-                }
-            }
-            Detail::ReadsInternals {
-                of,
-                files: n,
-                classes,
-            } => {
-                let what = match classes.as_slice() {
-                    [class] if own => class.clone(),
-                    [class] => short_class(class, app).to_owned(),
-                    classes => format!("{} classes of {of}", classes.len()),
-                };
-                let verb = if *n == 1 { "reads" } else { "read" };
-                if own {
+                    // Not in the spec: the links outside the list in one sentence, the list said once.
+                    let total: usize = outside.iter().map(|(_, n)| n).sum();
+                    let of: Vec<&str> = outside.iter().map(|(of, _)| *of).collect();
+                    let verb = if total == 1 { "uses" } else { "use" };
                     format!(
-                        "{} {verb} {what} directly",
-                        crate::strings::files(*n as u64)
+                        "{} in {module} {verb} {}. {}",
+                        crate::strings::files(total as u64),
+                        crate::strings::and_list(&of),
+                        crate::strings::lets_use(module, &app.rules)
                     )
-                } else {
-                    format!("{n} of its files {verb} {what} directly")
                 }
-            }
-            // Not in the spec: the sentence without the module in front.
-            Detail::MissingTranslations {
-                locale,
-                keys,
-                files,
-                from,
-            } => crate::strings::missing_translations(locale, *keys, *files, from.as_deref()),
-            _ => {
-                let sentence = crate::strings::finding(found, app, name);
-                let mut letters = sentence.trim_end_matches('.').chars();
-                // A clause in the middle of a sentence starts small, unless it starts with a path.
-                match letters.next() {
-                    Some(first) if !sentence.starts_with(module) && !sentence.contains('/') => {
-                        first.to_lowercase().chain(letters).collect()
+                Detail::CircularUse { files: in_each } => {
+                    let total: usize = in_each.iter().map(|(_, n)| n).sum();
+                    let others: Vec<String> = in_each
+                        .iter()
+                        .filter(|(name, _)| name != module)
+                        .map(|(name, _)| name.clone())
+                        .collect();
+                    let here = in_each
+                        .iter()
+                        .find(|(name, _)| name == module)
+                        .map_or(0, |(_, n)| *n);
+                    match (own, others.as_slice()) {
+                        (true, [other]) => format!(
+                            "{module} and {other} use each other ({} here, {} there)",
+                            crate::strings::files(here as u64),
+                            crate::strings::files((total - here) as u64)
+                        ),
+                        (false, [other]) => {
+                            format!(
+                                "it and {other} use each other ({})",
+                                crate::strings::files(total as u64)
+                            )
+                        }
+                        (_, others) => format!(
+                            "it is in a circle with {} ({})",
+                            crate::strings::list_of(others),
+                            crate::strings::files(total as u64)
+                        ),
                     }
-                    _ => sentence.trim_end_matches('.').to_owned(),
                 }
-            }
+                Detail::ReadsInternals {
+                    of,
+                    files: n,
+                    classes,
+                } => {
+                    let what = match classes.as_slice() {
+                        [class] if own => class.clone(),
+                        [class] => short_class(class, app).to_owned(),
+                        classes => format!("{} classes of {of}", classes.len()),
+                    };
+                    let verb = if *n == 1 { "reads" } else { "read" };
+                    if own {
+                        format!(
+                            "{} {verb} {what} directly",
+                            crate::strings::files(*n as u64)
+                        )
+                    } else {
+                        format!("{n} of its files {verb} {what} directly")
+                    }
+                }
+                // Not in the spec: the sentence without the module in front.
+                Detail::MissingTranslations {
+                    locale,
+                    keys,
+                    files,
+                    from,
+                } => crate::strings::missing_translations(locale, *keys, *files, from.as_deref()),
+                _ => {
+                    let sentence = crate::strings::finding(found, app, name);
+                    let mut letters = sentence.trim_end_matches('.').chars();
+                    // A clause in the middle of a sentence starts small, unless it starts with a path.
+                    match letters.next() {
+                        Some(first) if !sentence.starts_with(module) && !sentence.contains('/') => {
+                            first.to_lowercase().chain(letters).collect()
+                        }
+                        _ => sentence.trim_end_matches('.').to_owned(),
+                    }
+                }
+            })
         })
         .collect()
 }
