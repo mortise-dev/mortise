@@ -483,13 +483,12 @@ impl MortiseApp {
 
     // --- Rules ---
 
-    /// Changes the rules of the current app. The first change asks before
-    /// `mortise.json` is created.
-    fn set_rules(&mut self, rules: Rules) {
+    /// Changes the rules of the current app from `shown`, the rules the control was
+    /// drawn from. The first change asks before `mortise.json` is created.
+    fn set_rules(&mut self, shown: Rules, rules: Rules) {
         let (Some(app), Some(current)) = (self.app(), self.current) else {
             return;
         };
-        let shown = app.rules.clone();
         if app.root.join(mortise_core::RULES_FILE).exists() {
             self.save_rules(&app.root, &shown, &rules);
         } else {
@@ -1197,7 +1196,7 @@ impl eframe::App for MortiseApp {
             ctx.request_repaint();
         }
         match work_action {
-            Some(WorkAction::SetRules(rules)) => self.set_rules(rules),
+            Some(WorkAction::SetRules { shown, rules }) => self.set_rules(shown, rules),
             Some(WorkAction::CopyPath(path)) => {
                 ctx.copy_text(path);
                 self.toast = Some(Toast::done(strings::COPIED_PATH));

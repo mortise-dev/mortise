@@ -251,27 +251,52 @@ impl Rules {
         } else {
             BTreeSet::new()
         };
-        // A file that cannot be read as rules gets every key, so that it can be read again.
-        let read = rules_of(&file).ok().map(|rules| rules.keys());
-        let shown = shown.keys();
-        for (index, (key, value)) in self.keys().into_iter().enumerate() {
-            let Some(read) = &read else {
-                insert(&mut file, key, value, &mut keys);
-                continue;
-            };
-            if shown[index].1 == value || read[index].1 == value {
-                continue;
-            }
-            if keys.contains(key) {
-                let mut without = file.clone();
-                let mut keys_without = keys.clone();
-                remove(&mut without, key, &mut keys_without);
-                if rules_of(&without).is_ok_and(|rules| rules.keys()[index].1 == value) {
-                    (file, keys) = (without, keys_without);
-                    continue;
+        let wanted = self.keys();
+        if let Ok(read) = rules_of(&file) {
+            // What the file must give after the save: the change, on the file as it is now.
+            let (read, shown) = (read.keys(), shown.keys());
+            let mut expected = wanted;
+            for (index, (_, value)) in expected.iter_mut().enumerate() {
+                if shown[index].1 == *value {
+                    value.clone_from(&read[index].1);
                 }
             }
-            insert(&mut file, key, value, &mut keys);
+            let reads = |file: &serde_json::Map<String, serde_json::Value>| {
+                rules_of(file).ok().map(|rules| rules.keys())
+            };
+            // A key reads by the keys around it: `enabled` of a new `allowed-use` object
+            // reads as true. So the file is read again after the change is written, and
+            // each key that still reads wrong is written too.
+            for from in [Some(read), None] {
+                let Some(from) = from.or_else(|| reads(&file)) else {
+                    break;
+                };
+                for (index, (key, value)) in expected.iter().enumerate() {
+                    if from[index].1 != *value {
+                        insert(&mut file, key, value.clone(), &mut keys);
+                    }
+                }
+            }
+            // A key that a save added goes again when the file gives the same without it.
+            let mut removed = true;
+            while removed {
+                removed = false;
+                for (key, _) in &expected {
+                    if !keys.contains(key) {
+                        continue;
+                    }
+                    let (mut without, mut keys_without) = (file.clone(), keys.clone());
+                    remove(&mut without, key, &mut keys_without);
+                    if reads(&without).as_ref() == Some(&expected) {
+                        (file, keys, removed) = (without, keys_without, true);
+                    }
+                }
+            }
+        } else {
+            // A file that cannot be read as rules gets every key, so that it can be read again.
+            for (key, value) in wanted {
+                insert(&mut file, key, value, &mut keys);
+            }
         }
 
         // Four spaces and a line end, like the other JSON files of a Laravel app.
@@ -532,7 +557,6 @@ mod tests {
             ]
         },
         "allowed-use": {
-            "enabled": true,
             "modules": {
                 "Audit": [],
                 "History": [
@@ -645,6 +669,18 @@ mod tests {
         on.save(app.path(), &off, &mut added).unwrap();
         assert_eq!(Rules::load(app.path()).0, on);
         off.save(app.path(), &on, &mut added).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), short);
+        // A list added while the rule stays off keeps it off.
+        let listed = Rules {
+            allowed_use: Some(AllowedUse {
+                enabled: false,
+                modules: BTreeMap::from([("Billing".into(), vec![])]),
+            }),
+            ..off.clone()
+        };
+        listed.save(app.path(), &off, &mut added).unwrap();
+        assert_eq!(Rules::load(app.path()).0, listed);
+        off.save(app.path(), &listed, &mut added).unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), short);
 
         // The file changes outside the window before the next change is saved: a save

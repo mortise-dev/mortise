@@ -116,9 +116,11 @@ Boundary tab. `mortise check` never writes it.
   of its object.
 - A change is written into the file as it is at that moment. A key that changed in the file since
   Mortise last read it, and that the change does not set, stays as the file has it.
-- A default is written only when you change it. A key that the window added and that you set back to
-  its default is removed again, so off then on gives the file back. A key the file had before keeps
-  its place and gets the default value. When the file changed outside the window since its last
+- A default is written only when you change it. A key that the window added is removed again when
+  the file reads the same without it, so off then on gives the file back. A key the file had before
+  keeps its place and gets the default value.
+- A new `allowed-use` object whose rule is off gets `"enabled": false`, because an object without
+  `enabled` turns the rule on. When the file changed outside the window since its last
   save, Mortise treats every key in it as one the file had.
 - When the file cannot be read as rules, a change writes every rule key, so that the file can be read again.
 - When the file holds something that is not a JSON object, Mortise does not replace it. The save fails.
