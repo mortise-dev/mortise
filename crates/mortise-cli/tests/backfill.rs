@@ -103,6 +103,16 @@ fn document(body: &[u8]) -> Value {
     serde_json::from_str(&json).unwrap()
 }
 
+/// The names of the keys of `value`, in the order of the JSON text.
+fn keys(value: &Value) -> Vec<&str> {
+    value
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect()
+}
+
 fn day(time: i64) -> String {
     jiff::Timestamp::from_second(time)
         .unwrap()
@@ -192,6 +202,17 @@ fn a_clone_without_file_contents_sends_the_last_commit_of_each_week_newest_first
     assert_eq!(limited.body, second.body);
 
     let first = document(&first.body);
+    // Mortise Cloud keeps a hash of each body, so a body keeps the key order that
+    // `mortise push` sends.
+    let output = mortise("push", &["--dry-run", app], &[]);
+    let live: Value = serde_json::from_str(&common::stdout(&output)).unwrap();
+    for (body, pushed) in [
+        (&first, &live),
+        (&first["git"], &live["git"]),
+        (&first["snapshot"], &live["snapshot"]),
+    ] {
+        assert_eq!(keys(body), keys(pushed));
+    }
     assert_eq!(first["app_path"], "apps/shop-api");
     assert_eq!(first["environment"], Value::Null);
     assert_eq!(

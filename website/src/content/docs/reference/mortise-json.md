@@ -109,11 +109,18 @@ Boundary tab. `mortise check` never writes it.
   shares them. It is the only file Mortise writes into the app without a command." Nothing is
   written until **Create mortise.json**.
 - When the file exists, the change is written at once.
-- Mortise replaces the `rules` key and sets `ci.fail`. It keeps `allowed-use` and its lists, with
-  the modules by name. It adds no `allowed-use` key to a file that has none. It keeps every other key of the file, such
-  as `coverage` and the other keys of `ci`.
+- A change writes only the key it sets: `rules.no-circular-use`, `enabled` or `folders` of
+  `rules.public-surface-only`, `enabled` or `modules` of `rules.allowed-use`, or `ci.fail`.
+  Every other key stays as it was, in its place: `coverage`, the other keys of `ci`, and keys under
+  `rules` that this version of Mortise does not know. A key the file did not have is added at the end
+  of its object.
+- A default is written only when you change it. A key that the window added and that you set back to
+  its default is removed again, so off then on gives the file back. A key the file had before keeps
+  its place and gets the default value.
+- When the file cannot be read as rules, a change writes every rule key, so that the file can be read again.
 - When the file holds something that is not a JSON object, Mortise does not replace it. The save fails.
-- The file is indented with four spaces and ends with a line end, like the other JSON files of a Laravel app.
+- The file is indented again with four spaces and ends with a line end, like the other JSON files of
+  a Laravel app. The whitespace of the file is not kept: a list on one line comes out with one item per line.
 - No secret is ever written to it. Credentials go to the credential store of the operating system.
 
 After a save, Mortise reads the app again. A save that fails shows the toast

@@ -106,6 +106,9 @@ struct OpenApp {
     sort: Sort,
     /// What the Boundary tab keeps.
     boundary: BoundaryState,
+    /// The keys of `mortise.json` that saves of the rules added, so that a save can
+    /// remove them again.
+    rules_added: mortise_core::AddedKeys,
     /// The modules opened last, the latest first, for the palette.
     recent: Vec<String>,
     /// The Findings list is open.
@@ -510,7 +513,7 @@ impl MortiseApp {
         if app.root != root {
             return;
         }
-        match rules.save(root) {
+        match rules.save(root, &mut self.apps[current].rules_added) {
             Ok(()) => self.apps[current].live.refresh(),
             Err(error) => self.toast = Some(Toast::failed(strings::rules_not_saved(&error))),
         }
@@ -1376,6 +1379,7 @@ fn open_app(ctx: &egui::Context, entry: &AppEntry, data_dir: Option<&Path>) -> O
         filter_seen: String::new(),
         sort: Sort::default(),
         boundary: BoundaryState::default(),
+        rules_added: mortise_core::AddedKeys::default(),
         recent: Vec::new(),
         findings_open: false,
         finding_row: 0,

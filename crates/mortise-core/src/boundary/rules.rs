@@ -5,7 +5,7 @@
 //! It is the only file Mortise writes into an app without a command, and only when
 //! the interface asks after the user confirmed. No secret is ever written to it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -115,7 +115,7 @@ pub enum RulesError {
 ///     "coverage": { "limit": 70, "report": "build/coverage/clover.xml" }
 /// }
 /// ```
-#[derive(Serialize, Deserialize)]
+#[derive(Deserialize)]
 struct CiInFile {
     #[serde(default = "yes")]
     fail: bool,
@@ -127,22 +127,17 @@ impl Default for CiInFile {
     }
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Deserialize)]
 struct RulesInFile {
     #[serde(rename = "no-circular-use", default = "yes")]
     no_circular_use: bool,
     #[serde(rename = "public-surface-only", default, deserialize_with = "object")]
     public_surface_only: PublicSurfaceInFile,
-    #[serde(
-        rename = "allowed-use",
-        default,
-        deserialize_with = "some_object",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "allowed-use", default, deserialize_with = "some_object")]
     allowed_use: Option<AllowedUse>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Deserialize)]
 struct PublicSurfaceInFile {
     #[serde(default = "yes")]
     enabled: bool,
@@ -222,8 +217,12 @@ impl Rules {
         (file.rules, file.source)
     }
 
-    /// Writes the rules to `mortise.json` in `root`. Other keys of the file are kept.
-    pub fn save(&self, root: &Path) -> Result<(), RulesError> {
+    /// Writes the rules to `mortise.json` in `root`. Only a key whose value changed is
+    /// written: every other key, known to this version or not, stays as read, in its
+    /// place. A key set back to its default is removed when a save of `added` added it,
+    /// and written when the file had it before, so off then on gives the file back.
+    /// The whitespace of the file is not kept (`docs/deviations.md`, S82).
+    pub fn save(&self, root: &Path, added: &mut AddedKeys) -> Result<(), RulesError> {
         let path = root.join(RULES_FILE);
         let mut file = match std::fs::read(&path) {
             Ok(json) => serde_json::from_slice::<serde_json::Map<String, serde_json::Value>>(&json)
@@ -234,28 +233,19 @@ impl Rules {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => serde_json::Map::new(),
             Err(source) => return Err(RulesError::Io { path, source }),
         };
-        let rules = RulesInFile {
-            no_circular_use: self.no_circular_use,
-            public_surface_only: PublicSurfaceInFile {
-                enabled: self.public_surface_only,
-                folders: self.public_folders.clone(),
-            },
-            allowed_use: self.allowed_use.clone(),
-        };
-        file.insert(
-            "rules".to_owned(),
-            serde_json::to_value(rules).expect("rules are plain data"),
-        );
-        // Other keys of `ci` are kept too.
-        let fail = serde_json::Value::Bool(self.fail_ci);
-        match file.get_mut("ci") {
-            Some(serde_json::Value::Object(ci)) => {
-                ci.insert("fail".to_owned(), fail);
+        // A file that cannot be read as rules gets every key, so that it can be read again.
+        let read = rules_of(&file).ok().map(|rules| rules.keys());
+        let defaults = Rules::default().keys();
+        // `added` changes only when the file is written.
+        let mut keys = added.clone();
+        for (index, (key, value)) in self.keys().into_iter().enumerate() {
+            if read.as_ref().is_some_and(|read| read[index].1 == value) {
+                continue;
             }
-            _ => {
-                let ci = serde_json::to_value(CiInFile { fail: self.fail_ci })
-                    .expect("ci is plain data");
-                file.insert("ci".to_owned(), ci);
+            if value == defaults[index].1 && keys.0.contains(key) {
+                remove(&mut file, key, &mut keys);
+            } else {
+                insert(&mut file, key, value, &mut keys);
             }
         }
 
@@ -286,6 +276,7 @@ impl Rules {
         temporary.write_all(&json).map_err(io)?;
         // This replaces the file on Windows too.
         temporary.persist(&path).map_err(|error| io(error.error))?;
+        *added = keys;
         Ok(())
     }
 
@@ -301,6 +292,101 @@ impl Rules {
             .iter()
             .any(|public| public.eq_ignore_ascii_case(folder))
     }
+}
+
+/// A key of `mortise.json` by its path from the top: `["rules", "no-circular-use"]`.
+type Key = &'static [&'static str];
+
+impl Rules {
+    /// The keys of the file that hold the rules, each with its value. A save compares
+    /// them one by one. No `allowed-use` checks nothing, as an empty one does.
+    fn keys(&self) -> [(Key, serde_json::Value); 6] {
+        let allowed = self.allowed_use.clone().unwrap_or(AllowedUse {
+            enabled: true,
+            modules: BTreeMap::new(),
+        });
+        let value = |value| serde_json::to_value(value).expect("rules are plain data");
+        [
+            (&["rules", "no-circular-use"], self.no_circular_use.into()),
+            (
+                &["rules", "public-surface-only", "enabled"],
+                self.public_surface_only.into(),
+            ),
+            (
+                &["rules", "public-surface-only", "folders"],
+                self.public_folders.clone().into(),
+            ),
+            (&["rules", "allowed-use", "enabled"], allowed.enabled.into()),
+            (&["rules", "allowed-use", "modules"], value(allowed.modules)),
+            (&["ci", "fail"], self.fail_ci.into()),
+        ]
+    }
+}
+
+/// The keys of `mortise.json` that saves added: the file did not have them. The window
+/// keeps them for each app it has open.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AddedKeys(BTreeSet<Key>);
+
+/// Writes `value` at `key`, with the objects above it. A key the file had stays in its place.
+fn insert(
+    file: &mut serde_json::Map<String, serde_json::Value>,
+    key: Key,
+    value: serde_json::Value,
+    added: &mut AddedKeys,
+) {
+    let (last, above) = key.split_last().expect("a key has a name");
+    let mut object = file;
+    for (depth, name) in above.iter().enumerate() {
+        let entry = object.entry(*name).or_insert_with(|| {
+            added.0.insert(&key[..=depth]);
+            serde_json::Value::Object(serde_json::Map::new())
+        });
+        if !entry.is_object() {
+            // Only a file that cannot be read as rules has one.
+            *entry = serde_json::Value::Object(serde_json::Map::new());
+        }
+        object = entry.as_object_mut().expect("an object was put here");
+    }
+    if object.insert((*last).to_owned(), value).is_none() {
+        added.0.insert(key);
+    }
+}
+
+/// Removes `key`, and each object above it that a save added and that is now empty.
+fn remove(file: &mut serde_json::Map<String, serde_json::Value>, key: Key, added: &mut AddedKeys) {
+    for depth in (1..=key.len()).rev() {
+        let (last, above) = key[..depth].split_last().expect("a key has a name");
+        let mut object = Some(&mut *file);
+        for name in above {
+            object = object.and_then(|object| object.get_mut(*name)?.as_object_mut());
+        }
+        let Some(object) = object else {
+            return;
+        };
+        let empty = object
+            .get(*last)
+            .is_some_and(|value| value.as_object().is_some_and(serde_json::Map::is_empty));
+        if depth < key.len() && !(empty && added.0.contains(&key[..depth])) {
+            return;
+        }
+        // In its place, so that the keys after it keep their order.
+        object.shift_remove(*last);
+        added.0.remove(&key[..depth]);
+    }
+}
+
+/// The rules of the file, or why they cannot be read.
+fn rules_of(file: &serde_json::Map<String, serde_json::Value>) -> Result<Rules, String> {
+    let rules = section::<RulesInFile>(file, "rules")?;
+    let ci = section::<CiInFile>(file, "ci")?;
+    Ok(Rules {
+        no_circular_use: rules.no_circular_use,
+        public_surface_only: rules.public_surface_only.enabled,
+        public_folders: rules.public_surface_only.folders,
+        allowed_use: rules.allowed_use,
+        fail_ci: ci.fail,
+    })
 }
 
 /// What `mortise.json` holds, as a read takes it.
@@ -329,10 +415,8 @@ pub(crate) fn load_file(root: &Path) -> RulesFile {
         Ok(file) => file,
         Err(error) => return defaults(RulesSource::Invalid(error.to_string())),
     };
-    let (rules, ci) = match section::<RulesInFile>(&file, "rules")
-        .and_then(|rules| Ok((rules, section::<CiInFile>(&file, "ci")?)))
-    {
-        Ok(read) => read,
+    let rules = match rules_of(&file) {
+        Ok(rules) => rules,
         Err(message) => return defaults(RulesSource::Invalid(message)),
     };
     let coverage =
@@ -345,13 +429,7 @@ pub(crate) fn load_file(root: &Path) -> RulesFile {
         Err(message) => (CoverageSettings::default(), Some(message)),
     };
     RulesFile {
-        rules: Rules {
-            no_circular_use: rules.no_circular_use,
-            public_surface_only: rules.public_surface_only.enabled,
-            public_folders: rules.public_surface_only.folders,
-            allowed_use: rules.allowed_use,
-            fail_ci: ci.fail,
-        },
+        rules,
         source: RulesSource::File,
         coverage,
         coverage_ignored,
@@ -398,7 +476,7 @@ mod tests {
             }),
             fail_ci: false,
         };
-        rules.save(app.path()).unwrap();
+        rules.save(app.path(), &mut AddedKeys::default()).unwrap();
         assert_eq!(Rules::load(app.path()), (rules, RulesSource::File));
         assert_eq!(load_file(app.path()).coverage.limit, Some(70));
 
@@ -410,7 +488,6 @@ mod tests {
     "rules": {
         "no-circular-use": false,
         "public-surface-only": {
-            "enabled": true,
             "folders": [
                 "Contracts",
                 "Api"
@@ -449,6 +526,71 @@ mod tests {
             use std::os::unix::fs::PermissionsExt;
             let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode();
             assert_eq!(mode(&path), mode(&partial));
+        }
+    }
+
+    #[test]
+    fn a_switch_writes_only_its_key_and_off_then_on_gives_the_file_back() {
+        let app = tempfile::tempdir().unwrap();
+        let path = app.path().join(RULES_FILE);
+        // Not sorted, a default named on purpose, and a rule this version does not know.
+        let original = r#"{
+    "team": "shop",
+    "rules": {
+        "allowed-use": {
+            "modules": {
+                "Billing": []
+            }
+        },
+        "no-circular-use": true,
+        "module-size": {
+            "max": 40
+        }
+    }
+}
+"#;
+        let changes: [fn(&mut Rules); 6] = [
+            |rules| rules.no_circular_use = !rules.no_circular_use,
+            |rules| rules.public_surface_only = !rules.public_surface_only,
+            |rules| rules.public_folders = vec!["Api".into()],
+            |rules| {
+                let allowed = rules.allowed_use.as_mut().unwrap();
+                allowed.enabled = !allowed.enabled;
+            },
+            |rules| rules.allowed_use.as_mut().unwrap().modules.clear(),
+            |rules| rules.fail_ci = !rules.fail_ci,
+        ];
+        for (index, change) in changes.into_iter().enumerate() {
+            std::fs::write(&path, original).unwrap();
+            let (before, _) = Rules::load(app.path());
+            let mut added = AddedKeys::default();
+            let mut rules = before.clone();
+            change(&mut rules);
+            rules.save(app.path(), &mut added).unwrap();
+            assert_eq!(Rules::load(app.path()).0, rules, "change {index}");
+            let text = std::fs::read_to_string(&path).unwrap();
+            assert!(text.contains(r#""module-size": {"#), "change {index}");
+            if index == 3 {
+                assert!(
+                    text.contains(
+                        r#"        "allowed-use": {
+            "modules": {
+                "Billing": []
+            },
+            "enabled": false
+        },
+        "no-circular-use": true,"#
+                    ),
+                    "{text}"
+                );
+            }
+            before.save(app.path(), &mut added).unwrap();
+            assert_eq!(
+                std::fs::read_to_string(&path).unwrap(),
+                original,
+                "change {index}"
+            );
+            assert_eq!(added, AddedKeys::default(), "change {index}");
         }
     }
 
@@ -517,7 +659,7 @@ mod tests {
         }
         std::fs::write(&path, "[1, 2]").unwrap();
         assert!(matches!(
-            Rules::default().save(app.path()),
+            Rules::default().save(app.path(), &mut AddedKeys::default()),
             Err(RulesError::Invalid { .. })
         ));
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "[1, 2]");
