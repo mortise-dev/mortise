@@ -247,14 +247,11 @@ fn a_clone_without_file_contents_sends_the_last_commit_of_each_week_newest_first
     let billing = modules.iter().find(|module| module["name"] == "Billing");
     assert_eq!(billing.unwrap()["churn"]["commits"], 3);
     // A tracked file that the `.gitignore` above the app leaves out is not counted.
-    let files = |app: &Path| {
-        let output = mortise("push", &["--dry-run", app.to_str().unwrap()], &[]);
-        let live: Value = serde_json::from_str(&common::stdout(&output)).unwrap();
-        let modules = live["snapshot"]["modules"].as_array().unwrap().clone();
-        let billing = modules.iter().find(|module| module["name"] == "Billing");
-        billing.unwrap()["files"].clone()
-    };
-    assert_eq!(billing.unwrap()["files"], files(Path::new(app)));
+    let live_modules = live["snapshot"]["modules"].as_array().unwrap();
+    let live_billing = live_modules
+        .iter()
+        .find(|module| module["name"] == "Billing");
+    assert_eq!(billing.unwrap()["files"], live_billing.unwrap()["files"]);
 
     // A dry run with a number of weeks asks nothing and reads nothing.
     let output = backfill(&[app, "--dry-run", "--weeks", "30"], &[]);

@@ -489,8 +489,9 @@ impl MortiseApp {
         let (Some(app), Some(current)) = (self.app(), self.current) else {
             return;
         };
+        let shown = app.rules.clone();
         if app.root.join(mortise_core::RULES_FILE).exists() {
-            self.save_rules(&app.root, &rules);
+            self.save_rules(&app.root, &shown, &rules);
         } else {
             let name = self.settings.apps[current].display_name();
             let dialog = Dialog::new(
@@ -499,21 +500,22 @@ impl MortiseApp {
                 strings::CREATE_RULES_FILE.to_owned(),
             );
             let root = app.root.clone();
-            self.dialog = Some((dialog, Pending::CreateRules { root, rules }));
+            self.dialog = Some((dialog, Pending::CreateRules { root, shown, rules }));
             self.dialog_opened = true;
         }
     }
 
-    /// Writes the rules to `mortise.json` of the app at `root` and reads the app again.
+    /// Writes the change from `shown`, the rules on screen, to `rules` into `mortise.json`
+    /// of the app at `root` and reads the app again.
     /// Nothing is written when that app is no longer the one on screen.
-    fn save_rules(&mut self, root: &Path, rules: &Rules) {
+    fn save_rules(&mut self, root: &Path, shown: &Rules, rules: &Rules) {
         let (Some(app), Some(current)) = (self.app(), self.current) else {
             return;
         };
         if app.root != root {
             return;
         }
-        match rules.save(root, &mut self.apps[current].rules_added) {
+        match rules.save(root, shown, &mut self.apps[current].rules_added) {
             Ok(()) => self.apps[current].live.refresh(),
             Err(error) => self.toast = Some(Toast::failed(strings::rules_not_saved(&error))),
         }
@@ -1134,8 +1136,8 @@ impl eframe::App for MortiseApp {
             let answer = dialog.show(ui, pal, self.dialog_opened, self.keyboard);
             self.dialog_opened = false;
             match (answer, self.dialog.take_if(|_| answer.is_some())) {
-                (Some(Answer::Confirm), Some((_, Pending::CreateRules { root, rules }))) => {
-                    self.save_rules(&root, &rules)
+                (Some(Answer::Confirm), Some((_, Pending::CreateRules { root, shown, rules }))) => {
+                    self.save_rules(&root, &shown, &rules)
                 }
                 (Some(Answer::Confirm), Some((_, Pending::RemoveApp(index)))) => {
                     self.remove_app(index)
@@ -1480,7 +1482,11 @@ fn words_target(args: &[String]) -> Option<Target> {
 /// What a dialog waits to do.
 enum Pending {
     /// Write the rules to a `mortise.json` that does not exist yet, in the app at `root`.
-    CreateRules { root: PathBuf, rules: Rules },
+    CreateRules {
+        root: PathBuf,
+        shown: Rules,
+        rules: Rules,
+    },
     /// Forget the app at this place on the rail.
     RemoveApp(usize),
     /// Stop the command that runs in the app at this place on the rail.

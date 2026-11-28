@@ -114,9 +114,12 @@ Boundary tab. `mortise check` never writes it.
   Every other key stays as it was, in its place: `coverage`, the other keys of `ci`, and keys under
   `rules` that this version of Mortise does not know. A key the file did not have is added at the end
   of its object.
+- A change is written into the file as it is at that moment. A key that changed in the file since
+  Mortise last read it, and that the change does not set, stays as the file has it.
 - A default is written only when you change it. A key that the window added and that you set back to
   its default is removed again, so off then on gives the file back. A key the file had before keeps
-  its place and gets the default value.
+  its place and gets the default value. When the file changed outside the window since its last
+  save, Mortise treats every key in it as one the file had.
 - When the file cannot be read as rules, a change writes every rule key, so that the file can be read again.
 - When the file holds something that is not a JSON object, Mortise does not replace it. The save fails.
 - The file is indented again with four spaces and ends with a line end, like the other JSON files of
