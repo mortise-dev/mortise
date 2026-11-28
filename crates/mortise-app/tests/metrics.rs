@@ -6,7 +6,7 @@ mod common;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use common::{Desk, connected, environment, shop_api, wait_for_answer};
@@ -366,7 +366,21 @@ fn eight_long_environment_names_wrap_inside_the_tab_and_each_can_be_clicked() {
     }
 
     // A chosen environment is read anew. The switch stays while it waits, so a choice
-    // made with the keyboard keeps the focus, then and after the first read.
+    // made with the keyboard keeps the focus, then and after the first read. The stub holds
+    // its answer until the test lets it go, so the read is still under way when it looks.
+    let body = stub.reply("/actuator/prometheus").unwrap();
+    let held = Arc::new(AtomicBool::new(true));
+    // The stub holds only a weak reference, so a panic that drops `held` opens the gate too.
+    let gate = Arc::downgrade(&held);
+    stub.serve("/actuator/prometheus", move |_| {
+        while gate
+            .upgrade()
+            .is_some_and(|held| held.load(Ordering::SeqCst))
+        {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        body.clone()
+    });
     harness
         .get_by_role_and_label(Role::RadioButton, &names[0])
         .focus();
@@ -374,6 +388,7 @@ fn eight_long_environment_names_wrap_inside_the_tab_and_each_can_be_clicked() {
     harness.key_press(Key::ArrowRight);
     harness.run_steps(3);
     harness.get_by_label(&format!("Reading metrics from {}", names[1]));
+    held.store(false, Ordering::SeqCst);
     let focused = |harness: &Harness<'static, MortiseApp>| {
         harness
             .get_by_role_and_label(Role::RadioButton, &names[1])
