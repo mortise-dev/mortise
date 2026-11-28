@@ -634,6 +634,9 @@ pub struct Inputs<'a> {
     /// The label of the command or read that runs in the app, if one does. Run
     /// again is off while it runs.
     pub busy: Option<&'a str>,
+    /// True while a command runs in any app: the bar is one for the window, so
+    /// Close stays off then.
+    pub any_running: bool,
     /// True while the keyboard is in use: focus rings are drawn.
     pub keyboard: bool,
     pub mac: bool,
@@ -997,8 +1000,8 @@ fn collapsed(
     draw::hline(ui, rect.left()..rect.right(), rect.top(), pal.line_2);
     let mid = rect.center().y + 0.5;
     let mut show = Vec::new();
-    // Close only while no run goes on: a run that goes on keeps its bar.
-    if runs.running().is_none() {
+    // Close only while no run goes on in any app: a run that goes on keeps its bar.
+    if !inputs.any_running {
         show.push(BarButton::new(strings::CLOSE, DrawerAction::Close).said(strings::CLOSE_NAME));
     }
     show.push(

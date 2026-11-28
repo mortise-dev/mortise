@@ -1211,7 +1211,6 @@ fn runner_drawer() {
         harness.key_press_modifiers(Modifiers::CTRL, Key::Backtick);
         harness.run_steps(3);
         harness.get_by_role_and_label(Role::Button, "Show");
-        harness.get_by_role_and_label(Role::Button, "Close the runner bar");
         let line = ((part.0.0, window_h - 28.0), (part.1.0, window_h));
         let masks = vec![label_bounds(&harness, ": Done in ")];
         shots.take_part_masked(&mut harness, "s11.1e-collapsed", line, &masks);

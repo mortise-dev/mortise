@@ -207,6 +207,16 @@ fn stop_asks_first_for_a_migration_and_run_again_waits() {
     harness.get_by_label("module:migrate --all is running");
     chord(&mut harness, Modifiers::COMMAND | Modifiers::SHIFT, Key::H);
 
+    // Collapsed while it runs, the bar keeps Show and has no Close.
+    toggle_drawer(&mut harness);
+    harness.get_by_role_and_label(Role::Button, "Show");
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Close the runner bar")
+            .is_none()
+    );
+    toggle_drawer(&mut harness);
+
     // Every run button of the Actions tab is off and says why.
     harness
         .get_by_role_and_label(Role::ListBoxOption, "Checkout")
