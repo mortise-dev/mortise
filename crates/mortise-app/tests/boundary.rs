@@ -695,6 +695,13 @@ fn a_module_with_many_users_names_them_and_keeps_problems_in_the_graph() {
     let statuses = root.join("modules_statuses.json");
     let json = std::fs::read_to_string(&statuses).unwrap();
     std::fs::write(&statuses, json.replace('{', "{\n    \"Webhooks\": true,")).unwrap();
+    // Checkout may use Shipping only: its link to Billing is outside the list and also
+    // reads internals.
+    std::fs::write(
+        root.join("mortise.json"),
+        r#"{"rules": {"allowed-use": {"enabled": true, "modules": {"Checkout": ["Shipping"]}}}}"#,
+    )
+    .unwrap();
     desk.knows(&[(&root, "SA")]);
     let mut harness = desk.start();
     harness
@@ -704,7 +711,7 @@ fn a_module_with_many_users_names_them_and_keeps_problems_in_the_graph() {
     harness.get_by_role_and_label(Role::Heading, "Dependencies");
     harness.get_by_label("4 out, 9 in");
     harness.get_by_label("Uses Billing");
-    harness.get_by_label("6 refs, 3 to internals");
+    harness.get_by_label("6 refs, outside its list, 3 to internals");
     harness.get_by_label("2 refs, circular");
     // The names wrap in the room the counts leave them.
     let names = harness

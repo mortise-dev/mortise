@@ -214,23 +214,26 @@ pub fn refs(n: usize) -> String {
     }
 }
 
-/// `6 refs, 3 to internals` and `2 refs, circular`
+/// `6 refs`, or each rule the link breaks after the count, the list first, as the
+/// file panel orders them: `6 refs, outside its list, 3 to internals`, `2 refs, circular`.
 pub fn refs_state(link: &mortise_core::Link, rules: &mortise_core::Rules) -> String {
     let internal = link
         .refs
         .iter()
         .filter(|reference| reference.internal)
         .count();
-    if rules.public_surface_only && internal > 0 {
-        format!("{}, {internal} to internals", refs(link.refs.len()))
-    } else if rules.no_circular_use && link.circular {
-        format!("{}, circular", refs(link.refs.len()))
-    } else if link.outside_allowed {
+    let mut text = refs(link.refs.len());
+    if link.outside_allowed {
         // Not in the spec: a link outside the list of `allowed-use`.
-        format!("{}, outside its list", refs(link.refs.len()))
-    } else {
-        refs(link.refs.len())
+        text.push_str(", outside its list");
     }
+    if rules.public_surface_only && internal > 0 {
+        text.push_str(&format!(", {internal} to internals"));
+    }
+    if rules.no_circular_use && link.circular {
+        text.push_str(", circular");
+    }
+    text
 }
 
 /// `Checkout uses Billing`
