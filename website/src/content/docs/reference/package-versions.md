@@ -77,6 +77,10 @@ The recorded answers of the tests come from an app with these versions:
 | `nwidart/laravel-actuator` | 1.3.1 |
 | `nwidart/laravel-metrics` | 1.1.0 |
 
+One more recorded health answer comes from an app with `nwidart/laravel-modules` 13.6.0 and
+`nwidart/laravel-actuator` 1.5.0. From laravel-actuator 1.4.0, each component of the health answer has
+a `duration` detail.
+
 The CI job "Real actuator" builds an app with `nwidart/laravel-modules` `^13.4`,
 `nwidart/laravel-actuator` `^1.3` and `nwidart/laravel-metrics` `^1.1`, on PHP 8.4.
 

@@ -534,38 +534,44 @@ fn components_of(health: &str) -> Vec<mortise_core::Component> {
 
 #[test]
 fn the_recorded_health_gives_each_module_its_indicators() {
-    let recorded = include_str!("../fixtures/actuator/health.json");
-    let split = by_module(&recorded_app(), &components_of(recorded));
+    // laravel-actuator 1.3.1, and 1.5.0 with laravel-modules 13.6.0: from 1.4.0 every
+    // component also has the detail `duration`, `modules` too.
+    for recorded in [
+        include_str!("../fixtures/actuator/health.json"),
+        include_str!("../fixtures/actuator/health-duration.json"),
+    ] {
+        let split = by_module(&recorded_app(), &components_of(recorded));
 
-    // module:blog:storage belongs to Blog by its lower case name, under its key.
-    let blog = split.of("Blog").unwrap();
-    assert_eq!(blog.status, Status::Up);
-    assert_eq!(blog.error, None);
-    assert_eq!(blog.indicators.len(), 1);
-    assert_eq!(blog.indicators[0].name, "storage");
-    assert_eq!(
-        blog.indicators[0].details,
-        [("drafts".to_owned(), "3".to_owned())]
-    );
-    assert_eq!(split.of("Billing").unwrap().indicators[0].name, "gateway");
-    // Legacy is turned off and registers no indicator: it has no status.
-    assert!(split.of("Legacy").is_none());
-    let order: Vec<&str> = split.modules.iter().map(|m| m.module.as_str()).collect();
-    assert_eq!(order, ["Billing", "Blog"]);
+        // module:blog:storage belongs to Blog by its lower case name, under its key.
+        let blog = split.of("Blog").unwrap();
+        assert_eq!(blog.status, Status::Up);
+        assert_eq!(blog.error, None);
+        assert_eq!(blog.indicators.len(), 1);
+        assert_eq!(blog.indicators[0].name, "storage");
+        assert_eq!(
+            blog.indicators[0].details[0],
+            ("drafts".to_owned(), "3".to_owned())
+        );
+        assert_eq!(split.of("Billing").unwrap().indicators[0].name, "gateway");
+        // Legacy is turned off or gone and registers no indicator: it has no status.
+        assert!(split.of("Legacy").is_none());
+        let order: Vec<&str> = split.modules.iter().map(|m| m.module.as_str()).collect();
+        assert_eq!(order, ["Billing", "Blog"]);
 
-    // The module components leave the app's own list.
-    let own: Vec<&str> = split.app.iter().map(|c| c.name.as_str()).collect();
-    assert_eq!(
-        own,
-        [
-            "ping",
-            "readinessState",
-            "diskSpace",
-            "db",
-            "migrations",
-            "cache"
-        ]
-    );
+        // The module components and `modules` leave the app's own list.
+        let own: Vec<&str> = split.app.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(
+            own,
+            [
+                "ping",
+                "readinessState",
+                "diskSpace",
+                "db",
+                "migrations",
+                "cache"
+            ]
+        );
+    }
 }
 
 #[test]
@@ -621,6 +627,13 @@ fn a_module_takes_its_worst_indicator_and_the_error_of_the_modules_component() {
     let own = r#"{"status":"DOWN","components":{
         "modules":{"status":"DOWN","details":{"modules":{"loader":{"pending":3}}}}}}"#;
     assert_eq!(by_module(&recorded_app(), &components_of(own)).app.len(), 1);
+    // A detail beside `modules` other than `duration` keeps it the app's too.
+    let more = r#"{"status":"UP","components":{
+        "modules":{"status":"UP","details":{"modules":[],"pending":3}}}}"#;
+    assert_eq!(
+        by_module(&recorded_app(), &components_of(more)).app.len(),
+        1
+    );
     let none = r#"{"status":"UP","components":{
         "modules":{"status":"UP","details":{"modules":[]}}}}"#;
     assert!(

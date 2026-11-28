@@ -143,6 +143,8 @@ impl RuntimeView<'_> {
 /// One part of the value of a line, laid out from the right edge.
 enum Part {
     Text(String, Type, Color32),
+    /// A dim note in short, with the whole text in a tooltip.
+    Tip(String, String),
     State(Brief),
 }
 
@@ -196,10 +198,15 @@ fn component_items(
     of: Of,
 ) -> Vec<Item> {
     let dim = |text: String| Part::Text(text, ty::BODY, pal.ink_2);
-    let line = |component: &Component, note: Option<String>| {
+    let line = |component: &Component, of: Option<Of>| {
         let mut parts = Vec::new();
-        if let Some(note) = note.filter(|note| !note.is_empty()) {
-            parts.push(dim(note));
+        if let Some(of) = of {
+            let (note, full) = (short_detail(component, of), detail(component, of));
+            if note != full {
+                parts.push(Part::Tip(note, full));
+            } else if !note.is_empty() {
+                parts.push(dim(note));
+            }
         }
         parts.push(Part::State(Brief::of_status(component.status)));
         Item::Line {
@@ -238,7 +245,7 @@ fn component_items(
         let mut items = Vec::new();
         for component in components {
             if component.status == Status::Up {
-                items.push(line(component, Some(detail(component, of))));
+                items.push(line(component, Some(of)));
             } else {
                 not_up(&mut items, component);
             }
@@ -295,6 +302,24 @@ fn component_items(
 
 /// What a component says beside its status, in the app's own words.
 fn detail(component: &Component, of: Of) -> String {
+    details(component, of, |value| value.to_owned())
+}
+
+/// `detail` for a line, where a JSON object or array of an unknown component is too
+/// long: each one is in short, such as `2 keys`.
+fn short_detail(component: &Component, of: Of) -> String {
+    details(component, of, |value| {
+        match serde_json::from_str::<serde_json::Value>(value) {
+            Ok(serde_json::Value::Object(object)) => strings::n_keys(object.len()),
+            Ok(serde_json::Value::Array(array)) => strings::n_items(array.len()),
+            _ => value.to_owned(),
+        }
+    })
+}
+
+/// What a component says, with `value` giving the text of each detail of a component
+/// that has no wording of its own.
+fn details(component: &Component, of: Of, value: impl Fn(&str) -> String) -> String {
     let get = |key: &str| {
         component
             .details
@@ -318,7 +343,7 @@ fn detail(component: &Component, of: Of) -> String {
         _ => component
             .details
             .iter()
-            .map(|(key, value)| format!("{key} {value}"))
+            .map(|(key, text)| format!("{key} {}", value(text)))
             .collect::<Vec<_>>()
             .join(", "),
     }
@@ -770,21 +795,26 @@ fn paint_box(
                 // writes can be any length.
                 let name_end = left + draw::galley(ui, name, name_type, pal.ink).size().x + 16.0;
                 let mut x = right;
+                // The label holds the whole text, also of a note in short, for a
+                // screen reader.
+                let text_at = |x: f32, text: &str, whole: &str, ty: Type, color: Color32| {
+                    let room = (x - name_end).max(24.0);
+                    let galley = draw::galley_elided(ui, text, ty, color, room);
+                    let rect =
+                        draw::paint_galley(ui, pos2(x, line_mid), Align2::RIGHT_CENTER, galley);
+                    (rect, draw::announce(ui, rect, Role::Label, whole))
+                };
                 for part in parts.iter().rev() {
                     let part_rect = match part {
                         Part::Text(text, ty, color) => {
                             if text.is_empty() {
                                 continue;
                             }
-                            let room = (x - name_end).max(24.0);
-                            let galley = draw::galley_elided(ui, text, *ty, *color, room);
-                            let rect = draw::paint_galley(
-                                ui,
-                                pos2(x, line_mid),
-                                Align2::RIGHT_CENTER,
-                                galley,
-                            );
-                            draw::announce(ui, rect, Role::Label, text);
+                            text_at(x, text, text, *ty, *color).0
+                        }
+                        Part::Tip(text, full) => {
+                            let (rect, response) = text_at(x, text, full, ty::BODY, pal.ink_2);
+                            draw::tooltip(response, pal, full);
                             rect
                         }
                         Part::State(brief) if brief.word.is_empty() => {

@@ -13,6 +13,9 @@ use crate::runtime::actuator::{Component, Status};
 /// The name of the component that lists the modules.
 const MODULES: &str = "modules";
 
+/// The detail laravel-actuator 1.4.0 and later add to every component.
+const DURATION: &str = "duration";
+
 /// What the running app reports about one module.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModuleRuntime {
@@ -68,17 +71,24 @@ fn indicator_name(name: &str) -> Option<(&str, &str)> {
 /// own case, with the sentence. The detail is the JSON text of an object, or `[]` when
 /// the app has no module: PHP writes an empty array so.
 ///
-/// `None` when the component is not the list of laravel-modules: its one detail is
-/// not `modules`, or an entry is not `{"enabled": bool}` with an optional `"error"`
-/// sentence. That is a check that failed, with the exception as its `error`, or a
-/// component of the app's own under that name.
+/// The component has the detail `modules` and may have `duration` beside it:
+/// laravel-actuator 1.4.0 and later add `duration` to every component.
+///
+/// `None` when the component is not the list of laravel-modules: it has no detail
+/// `modules`, a detail other than `modules` and `duration`, or an entry that is not
+/// `{"enabled": bool}` with an optional `"error"` sentence. That is a check that
+/// failed, with the exception as its `error`, or a component of the app's own under
+/// that name.
 fn errors(component: &Component) -> Option<Vec<(String, String)>> {
-    let [(key, text)] = component.details.as_slice() else {
-        return None;
-    };
-    if key != MODULES {
-        return None;
+    let mut list = None;
+    for (key, text) in &component.details {
+        match key.as_str() {
+            MODULES => list = Some(text),
+            DURATION => {}
+            _ => return None,
+        }
     }
+    let text = list?;
     let modules = match serde_json::from_str(text).ok()? {
         Value::Object(modules) => modules,
         Value::Array(empty) if empty.is_empty() => return Some(Vec::new()),
@@ -108,9 +118,9 @@ fn errors(component: &Component) -> Option<Vec<(String, String)>> {
 ///
 /// An indicator `module:{name}:{key}` belongs to the module whose name, in ASCII lower
 /// case, is `{name}`: PHP's `strtolower` changes ASCII only. The `modules` component
-/// of laravel-modules leaves the app's list; an error it gives for a name that is no
-/// module of the app goes to `elsewhere`. A component named `modules` of another shape
-/// stays the app's.
+/// of laravel-modules leaves the app's list, with or without the `duration` detail of
+/// laravel-actuator 1.4.0; an error it gives for a name that is no module of the app
+/// goes to `elsewhere`. A component named `modules` of another shape stays the app's.
 pub fn by_module(app: &AppSnapshot, components: &[Component]) -> RuntimeByModule {
     let lower: Vec<String> = app
         .modules
