@@ -378,7 +378,7 @@ fn hidden_components_name_the_setting_that_hides_them() {
 }
 
 #[test]
-fn a_long_detail_stops_short_of_its_component_name() {
+fn a_long_detail_stops_short_of_its_component_name_and_json_is_in_short() {
     let stub = shop_api_actuator();
     // What an app's own check of its queues can say: one detail per queue.
     let queues = (1..=30)
@@ -392,17 +392,23 @@ fn a_long_detail_stops_short_of_its_component_name() {
             "queues":{{"status":"UP","details":{{{queues}}}}}}}}}"#
         )),
     );
-    let (_desk, harness) = connected(&stub);
+    let (_desk, mut harness) = connected(&stub);
 
     let name = harness.get_by_label("queues").rect();
-    // The label holds the whole detail, for a screen reader.
-    let detail = harness
-        .get_by(|node| node.value().is_some_and(|text| text.starts_with("Queue1 ")))
-        .rect();
+    // The label holds the whole detail, for a screen reader. A JSON object is in
+    // short, and the tooltip has it as the app wrote it.
+    let detail = harness.get_by(|node| {
+        node.value()
+            .is_some_and(|text| text.starts_with("Queue1 1 key, Queue2 1 key"))
+    });
+    let rect = detail.rect();
     assert!(
-        detail.left() > name.right(),
-        "the detail {detail:?} overlaps the name {name:?}"
+        rect.left() > name.right(),
+        "the detail {rect:?} overlaps the name {name:?}"
     );
+    detail.hover();
+    harness.run_steps(12);
+    harness.get_by_label_contains(r#"Queue1 {"size":0}, Queue2 {"size":0}"#);
 }
 
 #[test]

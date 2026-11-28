@@ -149,3 +149,26 @@ curl -sS -H 'Accept: application/json' -o scheduledtasks-tagged.json http://127.
 ```
 
 Nothing was changed after the recording.
+
+## The health answer with durations
+
+`health-duration.json` was recorded on 28 November 2026 from the Blog demo app, to show the `duration`
+detail that laravel-actuator 1.4.0 and later add to every component. Mortise tests read it beside
+`health.json`.
+
+| Package | Version |
+|---|---|
+| `laravel/framework` | v13.44.1 |
+| `nwidart/laravel-modules` | v13.6.0 |
+| `nwidart/laravel-actuator` | 1.5.0 |
+| `nwidart/laravel-metrics` | 1.1.0 |
+
+PHP is 8.4.27 on macOS (arm64). The app has the modules Billing and Blog. Billing has the indicator
+`gateway` (`provider: fake`), Blog has `storage` (`drafts: 3`). The app ran under `php artisan serve`
+with `ACTUATOR_HEALTH_SHOW_DETAILS=always`.
+
+```
+curl -sS -H 'Accept: application/json' -o health-duration.json http://127.0.0.1:8951/actuator/health
+```
+
+After the recording, the folder of the app in the `diskSpace` path is now `/srv/app`. Nothing else was changed.

@@ -112,10 +112,12 @@ fn health_gives_each_module_its_indicator() {
         let names: Vec<&str> = found.indicators.iter().map(|c| c.name.as_str()).collect();
         assert_eq!(names, [key]);
     }
-    // The indicators of the modules leave the components of the app.
+    // The indicators of the modules and the `modules` component leave the components
+    // of the app, whatever details the installed laravel-actuator adds.
     let own: Vec<&str> = split.app.iter().map(|c| c.name.as_str()).collect();
     assert!(
-        own.iter().all(|name| !name.starts_with("module:")),
+        own.iter()
+            .all(|name| !name.starts_with("module:") && *name != "modules"),
         "{own:?}"
     );
     assert!(!own.is_empty());

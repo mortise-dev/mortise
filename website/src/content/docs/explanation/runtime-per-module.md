@@ -34,7 +34,10 @@ other configuration. An indicator whose name matches no module of the app stays 
 components.
 
 The package also adds a component named `modules`. It lists each module and gives an error for one that
-is turned on but missing on disk. A module turned off registers no indicator.
+is turned on but missing on disk. A module turned off registers no indicator. Since version 1.4.0,
+`nwidart/laravel-actuator` adds a `duration` detail to every component, `modules` too. Mortise reads
+the list with or without it. The `modules` component leaves the app's own components: what it says is
+shown in each module.
 
 ## The worst state wins
 

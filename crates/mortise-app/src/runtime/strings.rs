@@ -79,6 +79,22 @@ pub fn n_up(n: usize) -> String {
     format!("{n} up")
 }
 
+/// Not in the spec: a detail that is a JSON object, in short. `2 keys`
+pub fn n_keys(n: usize) -> String {
+    match n {
+        1 => "1 key".to_owned(),
+        n => format!("{n} keys"),
+    }
+}
+
+/// Not in the spec: a detail that is a JSON array, in short. `3 items`
+pub fn n_items(n: usize) -> String {
+    match n {
+        1 => "1 item".to_owned(),
+        n => format!("{n} items"),
+    }
+}
+
 /// `4 other components`
 pub fn other_components(n: usize) -> String {
     match n {
