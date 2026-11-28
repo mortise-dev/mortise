@@ -123,6 +123,7 @@ fn a_newer_version_is_offered_once_a_day_and_installs_after_a_click() {
     desk.knows(&[(&root, "SA")]);
     let release = common::FakeRelease::offering(Some("9.0.0"));
     desk.updates = Some(release.clone());
+    desk.checks_at_start = true;
 
     // The check at start finds it. Nothing is downloaded yet.
     let mut harness = desk.start();
@@ -179,10 +180,11 @@ fn a_newer_version_is_offered_once_a_day_and_installs_after_a_click() {
     settings.save(&desk.settings_path()).unwrap();
     release.fails.store(true, SeqCst);
     let mut harness = desk.start();
-    wait_until(&mut harness, "the check ended", |_| {
-        release.checks.load(SeqCst) == 3
+    // Waited for in the window, with no `harness.run()` after it: the worker of the
+    // check may still ask for a frame.
+    wait_until(&mut harness, "the check ended", |app| {
+        release.checks.load(SeqCst) == 3 && app.update_phase() == Some(&Phase::Idle)
     });
-    harness.run();
     assert!(harness.query_by_label_contains("Could not").is_none());
     let mut harness = desk.start();
     harness.run();
