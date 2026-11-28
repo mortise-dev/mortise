@@ -359,7 +359,7 @@ fn the_kind_of_runner_follows_the_command_and_is_kept() {
         harness
             .get_by_role_and_label(Role::TextInput, "Run PHP with")
             .value(),
-        Some(RunnerKind::Herd.line())
+        Some("php artisan".to_owned())
     );
 }
 

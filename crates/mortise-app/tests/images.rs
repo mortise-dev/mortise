@@ -213,11 +213,17 @@ fn run_php_with_in_the_add_panel() {
         // The text of the folder field is inset by 9 px; the column starts at its edge.
         let top_left = (folder.0 - 9.0 - 12.0, folder_end.1 + 8.0);
         // The line that Test runs is under the field (deviation S35).
-        let herd = CommandLine::artisan(&RunnerKind::Herd, &["--version"]).unwrap();
+        let custom = CommandLine::artisan(
+            &RunnerKind::Custom {
+                line: "php artisan".to_owned(),
+            },
+            &["--version"],
+        )
+        .unwrap();
         let (_, runs) = bounds(
             &harness,
             Role::Label,
-            &format!("Test runs {}", herd.display()),
+            &format!("Test runs {}", custom.display()),
         );
         // S1.3: the "Run PHP with" part, with the proposal of a folder that points to no runner.
         shots.take_part(

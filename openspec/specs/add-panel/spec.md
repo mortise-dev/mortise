@@ -26,6 +26,10 @@ says what was found.
 - **WHEN** the chosen folder is a Herd site
 - **THEN** Herd is selected, the command reads `herd php artisan` and the hint reads "Found: this folder is a Herd site."
 
+#### Scenario: Nothing found
+- **WHEN** the chosen folder has no Herd site, no Sail and no compose file
+- **THEN** Custom is selected, the command reads `php artisan` and the hint reads "Not found: Herd, Sail, a compose file."
+
 ### Requirement: An app without PHP can still be added
 When the test of the Add panel fails, the panel SHALL show the failure at the "Run PHP with" field and
 the add button SHALL read "Add <name>, read only". The app is added and read without PHP.

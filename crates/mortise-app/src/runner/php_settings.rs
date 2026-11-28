@@ -132,7 +132,7 @@ pub struct Proposal {
 }
 
 /// Proposes a runner for the app in `root`. Reads files only. When nothing is found,
-/// Herd is shown, as S1.4 c draws it.
+/// Custom with `php artisan` is proposed (deviation S84).
 pub fn propose(root: &Path) -> Proposal {
     let found = detect(root, herd_config_dir().as_deref()).first().copied();
     let runner = match found {
@@ -140,7 +140,10 @@ pub fn propose(root: &Path) -> Proposal {
         Some(Detected::Docker) => RunnerKind::Docker {
             service: "app".to_owned(),
         },
-        Some(Detected::Herd) | None => RunnerKind::Herd,
+        Some(Detected::Herd) => RunnerKind::Herd,
+        None => RunnerKind::Custom {
+            line: "php artisan".to_owned(),
+        },
     };
     Proposal {
         runner,
