@@ -214,35 +214,43 @@ fn a_13_4_app_reads_its_generators_with_the_line_on_screen() {
     assert!(ran(&mut harness, &desk, &root).is_empty());
 }
 
+/// The height of the line under "Command" and the rect of "Create files" in a window of
+/// `width`, with `name` typed in the model form.
+fn model_form_at(width: f32, name: &str) -> (f32, eframe::egui::Rect) {
+    let (mut desk, _root) = desk();
+    desk.size = eframe::egui::vec2(width, 800.0);
+    let mut harness = desk.start();
+    generate_in(&mut harness, "Billing");
+    click(&mut harness, Role::ListBoxOption, "Model");
+    if !name.is_empty() {
+        type_into(&mut harness, "Model name", name);
+    }
+    let line = harness.get_by_label_contains("--ansi").rect().height();
+    let create = harness.get_by_role_and_label(Role::Button, "Create files");
+    (line, create.rect())
+}
+
 #[test]
 fn the_model_form_shows_its_line_runs_it_and_shows_the_result() {
-    let (mut desk, root) = desk();
-    // Wide, so that the line of an empty name fits on one line.
-    desk.size = eframe::egui::vec2(2400.0, 800.0);
+    // The buttons stay in place when a name makes the line wrap. The path of the fake
+    // artisan sets the length of the line, so the width is found: the widest window
+    // where the name wraps the line and the empty name does not.
+    let name = "PaymentIntentReconciliationLedgerEntryAdjust";
+    let one_row = model_form_at(4000.0, "").0;
+    let width = (10..=40)
+        .rev()
+        .map(|hundreds| hundreds as f32 * 100.0)
+        .find(|width| model_form_at(*width, name).0 > one_row * 1.5)
+        .expect("a window where the name wraps the line");
+    let (empty_line, empty_create) = model_form_at(width, "");
+    assert_eq!(empty_line, one_row, "the empty name fits on one row");
+    assert_eq!(model_form_at(width, name).1, empty_create);
+
+    let (desk, root) = desk();
     let mut harness = desk.start();
     generate_in(&mut harness, "Billing");
     click(&mut harness, Role::ListBoxOption, "Model");
     harness.get_by_label("The files are listed after the run.");
-
-    // The buttons stay in place when the name makes the line wrap.
-    let create = |harness: &Harness<'static, MortiseApp>| {
-        harness
-            .get_by_role_and_label(Role::Button, "Create files")
-            .rect()
-    };
-    let command_height = |harness: &Harness<'static, MortiseApp>| {
-        harness.get_by_label_contains("--ansi").rect().height()
-    };
-    let empty = create(&harness);
-    let one_row = command_height(&harness);
-    type_into(
-        &mut harness,
-        "Model name",
-        "PaymentIntentReconciliationLedgerEntryAdjust",
-    );
-    // The line wraps to a second row, and the button stays.
-    assert!(command_height(&harness) > one_row * 1.5);
-    assert_eq!(create(&harness), empty);
 
     // A name that is not a class name: its error, and the button is off.
     type_into(&mut harness, "Model name", "payment intent");
