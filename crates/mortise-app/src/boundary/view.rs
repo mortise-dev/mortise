@@ -429,14 +429,10 @@ impl View<'_> {
                 }
                 let problem = link.is_problem(rules);
                 let color = if problem { pal.bad } else { pal.ink_2 };
-                self.node_text(
-                    ui,
-                    *slot,
-                    neighbour,
-                    &crate::strings::refs_state(link, rules),
-                    color,
-                    selected,
-                );
+                let state_text = crate::strings::refs_state(link, rules);
+                self.node_text(ui, *slot, neighbour, &state_text, color, selected);
+                // The box shortens the text; the tooltip gives all of it.
+                draw::tooltip(response, pal, &format!("{}: {state_text}", neighbour.name));
             }
         };
         neighbour(ui, &left_slots, &used_by, |link| &link.from);
