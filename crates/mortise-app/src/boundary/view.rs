@@ -537,27 +537,37 @@ impl View<'_> {
         let rows: usize = sections.iter().map(|link| link.refs.len()).sum();
         let titled = sections.len() > 1;
         let section_head = if titled { 30.0 } else { 0.0 };
-        // A link outside the list of its module: the rule of that list.
-        let outside = sections.iter().find(|link| link.outside_allowed);
-        let footer_text = match (circle, outside) {
-            (Some(cycle), _) if cycle.modules.len() > 2 => {
-                strings::reported_on_in_circle(&cycle.carrier)
-            }
-            (Some(cycle), _) => strings::reported_on(&cycle.carrier),
-            (None, Some(link)) => strings::rule_of_allowed_use(&link.from, rules),
-            (None, None) if titled => {
+        // The rule of the public surface, for the modules of the link.
+        let surface_rule = || {
+            if titled {
                 let accepted = [module, other]
                     .iter()
                     .any(|name| self.app.module(name).is_some_and(|m| m.surface.is_some()));
                 strings::rule_of_links(module, other, accepted, rules)
-            }
-            (None, None) => {
+            } else {
                 let accepted = self
                     .app
                     .module(&first_link.to)
                     .is_some_and(|to| to.surface.is_some());
                 strings::rule_of_link(&first_link.to, accepted, rules)
             }
+        };
+        let reads_internals = sections.iter().any(|link| link.internal_files() > 0);
+        // A link outside the list of its module: the rule of that list, then the rule of
+        // the public surface when a file breaks that one too.
+        let outside = sections.iter().find(|link| link.outside_allowed);
+        let footer_text = match (circle, outside) {
+            (Some(cycle), _) if cycle.modules.len() > 2 => {
+                strings::reported_on_in_circle(&cycle.carrier)
+            }
+            (Some(cycle), _) => strings::reported_on(&cycle.carrier),
+            (None, Some(link)) if rules.public_surface_only && reads_internals => format!(
+                "{} {}",
+                strings::rule_of_allowed_use(&link.from, rules),
+                surface_rule()
+            ),
+            (None, Some(link)) => strings::rule_of_allowed_use(&link.from, rules),
+            (None, None) => surface_rule(),
         };
         let copy = Button {
             label: strings::COPY_PATH,
@@ -606,7 +616,20 @@ impl View<'_> {
                     .filter(|link| link.outside_allowed)
                     .map(|link| link.files())
                     .sum();
-                if outside > 0 {
+                if outside > 0 && rules.public_surface_only && internal > 0 {
+                    // Each count names its files when they may lie in the other direction.
+                    let within: usize = sections
+                        .iter()
+                        .filter(|link| link.outside_allowed)
+                        .map(|link| link.internal_files())
+                        .sum();
+                    let note = if within == internal {
+                        strings::outside_list_and_internals(outside, internal)
+                    } else {
+                        strings::outside_list_and_files_read_internals(outside, internal)
+                    };
+                    (title, note, true)
+                } else if outside > 0 {
                     (title, strings::outside_list_files(outside), true)
                 } else if rules.public_surface_only && internal > 0 {
                     (title, strings::files_read_internals(internal, files), true)
@@ -615,33 +638,29 @@ impl View<'_> {
                 }
             }
         };
-        let head_note = if bad { "" } else { note.as_str() };
-        let height = 35.0
-            + draw::box_head_extra(ui, self.width, &title, head_note)
-            + sections.len() as f32 * (section_head + size::TABLE_HEAD_H)
-            + rows as f32 * size::TABLE_ROW_H
-            + footer_h;
+        let height =
+            35.0 + if bad {
+                draw::box_head_bad_extra(ui, self.width, &title, &note)
+            } else {
+                draw::box_head_extra(ui, self.width, &title, &note)
+            } + sections.len() as f32 * (section_head + size::TABLE_HEAD_H)
+                + rows as f32 * size::TABLE_ROW_H
+                + footer_h;
         let panel = Rect::from_min_size(pos2(self.left, y), vec2(self.width, height));
-        let mut row_y = draw::box_head(ui, pal, panel, &title, head_note) - 6.0;
-        if bad {
-            let mid = panel.top() + 18.0;
-            let text = draw::label(
-                ui,
-                pos2(panel.right() - 13.0, mid),
-                Align2::RIGHT_CENTER,
-                &note,
-                ty::LABEL,
-                pal.bad,
-            );
-            let mark = Rect::from_min_size(
-                pos2(text.left() - 5.0 - 12.0, mid - 6.0),
-                Vec2::splat(size::STATE_MARK),
-            );
-            draw::mark_bad(ui, mark, pal.bad, pal.surface);
-        }
+        let mut row_y = if bad {
+            draw::box_head_bad(ui, pal, panel, &title, &note)
+        } else {
+            draw::box_head(ui, pal, panel, &title, &note)
+        } - 6.0;
 
-        // The table: a mark, the file, the line, the class it reads.
-        let file_x = panel.left() + 42.0;
+        // The table: a mark, the file, the line, the class it reads. A file that breaks
+        // both rules has two marks, so the file column moves right to make room.
+        let two_marks = sections.iter().any(|link| {
+            !(link.circular && rules.no_circular_use)
+                && link.outside_allowed
+                && link.refs.iter().any(|reference| reference.internal)
+        });
+        let file_x = panel.left() + if two_marks { 58.0 } else { 42.0 };
         let reads_x = (panel.left() + panel.width() * 0.63).round();
         let line_right = reads_x - 12.0;
         let mut index = 0;
@@ -773,6 +792,18 @@ impl View<'_> {
         panel.bottom()
     }
 
+    /// The rules one file of a link breaks, outside the list first. A circle is not one of them.
+    fn broken_rules(&self, reference: &Reference, link: &Link) -> Vec<&'static str> {
+        let mut broken = Vec::new();
+        if link.outside_allowed {
+            broken.push(strings::ROW_OUTSIDE_LIST);
+        }
+        if reference.internal {
+            broken.push(strings::ROW_READS_INTERNALS);
+        }
+        broken
+    }
+
     /// Paints one file of a link.
     #[expect(clippy::too_many_arguments)]
     fn file_row(
@@ -787,6 +818,14 @@ impl View<'_> {
     ) {
         let pal = self.pal;
         response.widget_info(|| WidgetInfo::selected(Role::Row, true, selected, &reference.file));
+        let broken = self.broken_rules(reference, link);
+        if !broken.is_empty() {
+            // The marks look the same: the description and the tooltip name the rules.
+            let said = broken.join(" ");
+            ui.ctx()
+                .accesskit_node_builder(response.id, |node| node.set_description(said.as_str()));
+            response.clone().on_hover_text(said);
+        }
         if selected {
             // A selected list row: well fill, a line above and below, and the peg.
             ui.painter().rect_filled(row, 0, pal.well);
@@ -806,19 +845,22 @@ impl View<'_> {
         } else {
             pal.surface
         };
-        let mark = Rect::from_min_size(
-            pos2(row.left() + 18.0, mid - 6.0),
-            Vec2::splat(size::STATE_MARK),
-        );
-        // Every file in a circle is marked: removing either direction ends it. So is every
-        // file of a link outside the list of its module.
-        if reference.internal
-            || link.outside_allowed
-            || (link.circular && self.app.rules.no_circular_use)
-        {
-            draw::mark_bad(ui, mark, pal.bad, behind);
+        let mark = |n: usize| {
+            Rect::from_min_size(
+                pos2(row.left() + 18.0 + n as f32 * 16.0, mid - 6.0),
+                Vec2::splat(size::STATE_MARK),
+            )
+        };
+        // Every file in a circle is marked once: removing either direction ends it.
+        // Otherwise a file has one mark per rule it breaks.
+        if link.circular && self.app.rules.no_circular_use {
+            draw::mark_bad(ui, mark(0), pal.bad, behind);
+        } else if broken.is_empty() {
+            draw::mark_good(ui, mark(0), pal.good);
         } else {
-            draw::mark_good(ui, mark, pal.good);
+            for n in 0..broken.len() {
+                draw::mark_bad(ui, mark(n), pal.bad, behind);
+            }
         }
         let mono = Type {
             size: 11.5,

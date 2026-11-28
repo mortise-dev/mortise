@@ -62,11 +62,18 @@ The head names the link and how much of it breaks a rule:
 | One way, breaks nothing | "Checkout uses Billing" and "6 files" |
 | Two modules that use each other | "Checkout and Shipping use each other" and "Circular, 6 files" |
 | One way, outside the list of the module | "Audit uses Billing" and "Outside its list, 2 files" |
+| One way, outside the list of the module, and some files read internals | "Checkout uses Billing" and "Outside its list, 6 files. 3 read internals." |
+| Two modules that use each other, one way outside the list, files of the other way read internals | "Shipping and Checkout use each other" and "Outside its list, 2 files. 2 files read internals." |
 
 The table has the columns **File**, **Line** and **Reads**. Files that break the rule come first and carry the problem mark.
-For a circle, every file is marked: removing either direction ends it. For a link outside the list of its module, every file is marked too.
+For a circle, every file is marked once: removing either direction ends it. For a link outside the list of its module, every file is marked too.
+A file that breaks two rules has two marks: the first for the list, the second for internals.
+Hover the row to see the rules it breaks; a screen reader reads them with the row.
+The footer then gives the rule of the list first, then the rule of the public surface.
 
 <Screen id="s5.1-outside-list" alt="The Boundary of Audit in an app with lists in allowed-use: the link to Billing in the problem colour, and its two files, each marked." />
+
+<Screen id="s5.1-both-rules" alt="The Boundary of Checkout, whose list leaves out Billing: the head says Outside its list, 6 files. 3 read internals. Three files have two marks, three have one, and the footer gives both rules." />
 
 The footer gives the rule of the link and two buttons:
 

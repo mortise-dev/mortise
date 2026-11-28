@@ -356,6 +356,23 @@ fn boundary_and_the_public_surface() {
         press(&mut harness, Key::Num2);
         shots.take(&mut harness, "s5.1-outside-list");
 
+        // S5.1: a link that breaks both rules, a mark for each on the files that read internals.
+        let mut desk = Desk::new();
+        desk.theme = theme;
+        let root = desk.app("shop-api");
+        std::fs::write(
+            root.join("mortise.json"),
+            r#"{"rules": {"allowed-use": {"enabled": true, "modules": {
+                "Checkout": ["Catalog", "Inventory", "Notifications", "Shipping", "Users"]
+            }}}}"#,
+        )
+        .unwrap();
+        desk.knows(&[(&root, "SA")]);
+        let mut harness = desk.start();
+        select(&mut harness, "Checkout");
+        press(&mut harness, Key::Num2);
+        shots.take(&mut harness, "s5.1-both-rules");
+
         // S5.6: a scan in a module of 96 files, after the first frame. A frame reads 8 files.
         let mut desk = Desk::new();
         desk.theme = theme;
