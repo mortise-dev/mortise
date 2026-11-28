@@ -208,6 +208,10 @@ fn a_13_4_app_reads_its_generators_with_the_line_on_screen() {
     harness.get_by_role_and_label(Role::Button, "Read again");
     harness.get_by_label(count);
     assert!(harness.query_by_label(mark).is_none());
+    // While the app's list is read again, it is still the one on screen: no mark.
+    click(&mut harness, Role::Button, "Read again");
+    harness.get_by_label("Reading");
+    assert!(harness.query_by_label(mark).is_none());
     // A read stays out of the history.
     assert!(ran(&mut harness, &desk, &root).is_empty());
 }

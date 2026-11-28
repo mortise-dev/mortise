@@ -877,7 +877,11 @@ fn picker(
     // The count line at the right of the field, and the mark of another version.
     let mid = field.center().y;
     let line = match module {
-        Some(module) => strings::generators_for(file_generators(catalog), &module.name),
+        Some(module) => strings::generators_for(
+            file_generators(catalog),
+            &module.name,
+            catalog.get(MODULE_MAKE).is_some(),
+        ),
         None => strings::SELECT_A_MODULE_TO_GENERATE.to_owned(),
     };
     draw::label(
@@ -888,8 +892,10 @@ fn picker(
         ty::SECONDARY,
         pal.ink_2,
     );
-    let read = matches!(inputs.catalog_read, Some(CatalogRead::Read(_)));
-    if let Some(version) = shipped_mark(&app.package).filter(|_| !read) {
+    // The mark names the shipped list, so it shows only while that list is on screen,
+    // not while the app's own list is read again.
+    let shipped = std::ptr::eq(catalog, Catalog::shipped(&app.package));
+    if let Some(version) = shipped_mark(&app.package).filter(|_| shipped) {
         draw::label(
             ui,
             pos2(field.right() + 10.0, mid),
@@ -1322,7 +1328,8 @@ fn generator_field(
     generator: &Generator,
     inputs: &GenerateInputs<'_>,
 ) -> (f32, bool) {
-    let count = strings::generator_count(file_generators(catalog));
+    let count =
+        strings::generator_count(file_generators(catalog), catalog.get(MODULE_MAKE).is_some());
     let top = field_label(ui, pal, min, strings::GENERATOR, &count);
     let rect = Rect::from_min_size(pos2(min.x, top), vec2(width, size::FIELD_H));
     draw::outlined(ui, rect, radius::CONTROL, pal.surface, pal.line_2);

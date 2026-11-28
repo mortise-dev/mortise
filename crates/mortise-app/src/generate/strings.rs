@@ -44,12 +44,25 @@ pub fn generators_not_read(app: &str, reason: &str) -> String {
     )
 }
 
-/// `41 generators for Billing, and New module. Enter opens the form.`
-pub fn generators_for(n: usize, module: &str) -> String {
+/// `41 generators for Billing, and New module. Enter opens the form.` Not in the
+/// spec: ", and New module" is left out when the catalog has no New module.
+pub fn generators_for(n: usize, module: &str, new_module: bool) -> String {
+    format!(
+        "{} for {module}{}. Enter opens the form.",
+        generators(n),
+        and_new_module(new_module)
+    )
+}
+
+fn generators(n: usize) -> String {
     match n {
-        1 => format!("1 generator for {module}, and New module. Enter opens the form."),
-        n => format!("{n} generators for {module}, and New module. Enter opens the form."),
+        1 => "1 generator".to_owned(),
+        n => format!("{n} generators"),
     }
+}
+
+fn and_new_module(new_module: bool) -> &'static str {
+    if new_module { ", and New module" } else { "" }
 }
 
 /// The groups of the picker (S9.1). "Other" holds a generator Mortise does not place.
@@ -71,11 +84,8 @@ pub fn generator_group(group: mortise_core::Group) -> &'static str {
 pub const GENERATOR: &str = "Generator";
 /// Not in the spec: the count beside "Generator", in the words of the picker:
 /// `42 generators, and New module`. S9.2 draws `42 available`.
-pub fn generator_count(n: usize) -> String {
-    match n {
-        1 => "1 generator, and New module".to_owned(),
-        n => format!("{n} generators, and New module"),
-    }
+pub fn generator_count(n: usize, new_module: bool) -> String {
+    format!("{}{}", generators(n), and_new_module(new_module))
 }
 pub const CHANGE: &str = "Change";
 /// Not in the spec: the name a screen reader says for "Change".
