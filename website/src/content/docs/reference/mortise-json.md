@@ -97,7 +97,11 @@ For the coverage limit and for the coverage report, the first of these that is s
 `rules.allowed-use.modules` that is not a list of strings. Larch stops on such a file, where Mortise
 uses the defaults.
 
-Mortise ignores the other keys of the file.
+A key under `rules` that this version does not know, such as a rule of a newer version, is ignored.
+The Boundary tab says "Mortise `<version>` does not know the rule `<name>` in mortise.json and
+ignores it. `mortise check` of a newer version may report more." `mortise check` says the same on
+standard error, and its exit code does not change. Mortise ignores the other keys of the file,
+inside a rule too.
 
 ## Writing
 

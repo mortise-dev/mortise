@@ -127,6 +127,9 @@ impl Default for CiInFile {
     }
 }
 
+/// The keys of `rules` that `RulesInFile` reads. Add a key here when it gets a field.
+const KNOWN_RULES: [&str; 3] = ["no-circular-use", "public-surface-only", "allowed-use"];
+
 #[derive(Deserialize)]
 struct RulesInFile {
     #[serde(rename = "no-circular-use", default = "yes")]
@@ -458,6 +461,8 @@ pub(crate) struct RulesFile {
     /// Why the `coverage` object is ignored, when it cannot be read. The rules and `ci`
     /// stay as read: a broken `coverage` does not throw them away.
     pub(crate) coverage_ignored: Option<String>,
+    /// The keys of the `rules` object that this version does not know, in file order.
+    pub(crate) unknown_rules: Vec<String>,
 }
 
 /// Reads `mortise.json` in `root`. A file whose `rules` or `ci` cannot be read gives the
@@ -468,6 +473,7 @@ pub(crate) fn load_file(root: &Path) -> RulesFile {
         source,
         coverage: CoverageSettings::default(),
         coverage_ignored: None,
+        unknown_rules: Vec::new(),
     };
     let Ok(json) = std::fs::read(root.join(RULES_FILE)) else {
         return defaults(RulesSource::Defaults);
@@ -489,11 +495,23 @@ pub(crate) fn load_file(root: &Path) -> RulesFile {
         Ok(coverage) => (coverage, None),
         Err(message) => (CoverageSettings::default(), Some(message)),
     };
+    let unknown_rules = file
+        .get("rules")
+        .and_then(serde_json::Value::as_object)
+        .map(|rules| {
+            rules
+                .keys()
+                .filter(|key| !KNOWN_RULES.contains(&key.as_str()))
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default();
     RulesFile {
         rules,
         source: RulesSource::File,
         coverage,
         coverage_ignored,
+        unknown_rules,
     }
 }
 
@@ -800,6 +818,25 @@ mod tests {
             assert!(!file.rules.no_circular_use && !file.rules.fail_ci);
             assert_eq!(file.coverage, CoverageSettings::default());
             assert_eq!(file.coverage_ignored.as_deref(), Some(why));
+        }
+    }
+
+    #[test]
+    fn a_rule_this_version_does_not_know_is_listed_by_its_key() {
+        let app = tempfile::tempdir().unwrap();
+        let path = app.path().join(RULES_FILE);
+        std::fs::write(
+            &path,
+            r#"{"rules": {"no-circular-use": false, "max-depth": {"limit": 3}, "allowed-use": {}, "no-god": true}, "extra": 1}"#,
+        )
+        .unwrap();
+        let file = load_file(app.path());
+        assert_eq!(file.unknown_rules, ["max-depth", "no-god"]);
+        assert!(!file.rules.no_circular_use);
+        // No file, a file without `rules`, and a file that cannot be read list nothing.
+        for content in [r#"{"extra": 1}"#, "[1]", r#"{"rules": []}"#] {
+            std::fs::write(&path, content).unwrap();
+            assert!(load_file(app.path()).unknown_rules.is_empty(), "{content}");
         }
     }
 

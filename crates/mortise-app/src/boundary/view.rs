@@ -88,6 +88,11 @@ pub fn boundary(
                 if let Some(message) = &app.coverage_ignored {
                     y = view.note(ui, y, &strings::coverage_ignored(message)) + 12.0;
                 }
+                if !app.unknown_rules.is_empty() {
+                    let text =
+                        strings::unknown_rules(env!("CARGO_PKG_VERSION"), &app.unknown_rules);
+                    y = view.note(ui, y, &text) + 12.0;
+                }
                 // One module has two views: its links and its public surface.
                 if let Some(module) = module {
                     let scanned = state

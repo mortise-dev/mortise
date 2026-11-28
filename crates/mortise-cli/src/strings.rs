@@ -151,6 +151,19 @@ pub fn coverage_ignored(message: &str) -> String {
     )
 }
 
+pub fn unknown_rules(names: &[String]) -> String {
+    let (noun, these) = if names.len() == 1 {
+        ("the rule", "it")
+    } else {
+        ("the rules", "them")
+    };
+    format!(
+        "mortise: mortise {} does not know {noun} {} in mortise.json and ignores {these}. A newer version may report more.",
+        env!("CARGO_PKG_VERSION"),
+        names.join(", ")
+    )
+}
+
 /// `mortise: /tmp is not a Laravel app. Run mortise check in the folder of an app ...`
 pub fn not_an_app(command: &str, error: &str) -> String {
     format!(

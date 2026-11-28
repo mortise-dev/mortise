@@ -129,6 +129,20 @@ mortise.json: warning: mortise.json names Reports in allowed-use, and the app ha
 }
 
 #[test]
+fn a_rule_this_version_does_not_know_is_a_warning_and_changes_no_exit_code() {
+    let app = copy_with(r#"{"rules": {"max-depth": {"limit": 3}}}"#);
+    let output = check(&[app.path().to_str().unwrap()]);
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    assert_eq!(
+        stderr(&output),
+        format!(
+            "mortise: mortise {} does not know the rule max-depth in mortise.json and ignores it. A newer version may report more.\n",
+            env!("CARGO_PKG_VERSION")
+        )
+    );
+}
+
+#[test]
 fn a_folder_that_is_not_an_app_exits_3() {
     let folder = tempfile::tempdir().unwrap();
     let output = check(&[folder.path().to_str().unwrap()]);
