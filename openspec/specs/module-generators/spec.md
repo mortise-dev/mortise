@@ -11,20 +11,34 @@ an existing file or module is replaced.
 Mortise SHALL describe each generator by its name, group, description, arguments and options, with
 the keys of the package's generator description (P3). For an app with 13.4 or later it SHALL use the
 generators read from the app when the user read them, else the description it ships of 13.4.0. For an
-older app it SHALL use the description it ships of the 42 generators of 13.3.0. The picker MUST say
-"for nwidart/laravel-modules 13.x" when the shipped description is of another minor version.
+older app it SHALL use the description it ships of the 42 generators of 13.3.0.
 
 #### Scenario: The shipped catalog
 - **WHEN** the Generate tab of Billing opens in an app with package 13.3.0
 - **THEN** the picker reads "41 generators for Billing, and New module." and is not marked for 13.3
 
-#### Scenario: Another version
-- **WHEN** the app's `composer.lock` names `nwidart/laravel-modules` 13.2.0
-- **THEN** the picker is marked "for nwidart/laravel-modules 13.3"
-
 #### Scenario: The app's own generators
 - **WHEN** a 13.4 app has a generator of its own and the user reads the generators of the app
 - **THEN** the picker lists it under "Other" with its form
+
+### Requirement: The mark of the built-in list
+The picker MUST mark the shipped description when it is of another minor version than the app's. The
+mark SHALL say "Built-in 13.3 list" when no read exists for the app, and "Built-in 13.4 list until a
+read" when the app can be read, until a read of its generators. The form of a generator SHALL count
+the generators as the picker does, with New module apart.
+
+#### Scenario: Another version
+- **WHEN** the app's `composer.lock` names `nwidart/laravel-modules` 13.2.0
+- **THEN** the picker is marked "Built-in 13.3 list"
+
+#### Scenario: A newer version until a read
+- **WHEN** the app's `composer.lock` names `nwidart/laravel-modules` 13.5.0
+- **THEN** the picker is marked "Built-in 13.4 list until a read"
+- **AND** the mark goes away after the user reads the generators of the app
+
+#### Scenario: The count of the form
+- **WHEN** the form of Policy opens for Billing in an app with package 13.3.0
+- **THEN** "Generator" reads "41 generators, and New module" beside it
 
 ### Requirement: Groups of the picker
 The picker SHALL show the generators in Mortise's groups and order of S9.1: In the app, Data, HTTP,

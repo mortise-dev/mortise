@@ -16,8 +16,8 @@ use eframe::egui::{
 use mortise_core::{
     AppSnapshot, Catalog, FileAction, FileOutcome, Filled, GeneratedFile, Generator,
     GeneratorReport, Group, MODULE_MAKE, Module, NameRule, ReportedFile, RunnerKind, Severity,
-    app_relative, generator_gives_data, model_flag_of, replace_words, shipped_mark, with_dry_run,
-    with_json,
+    app_relative, generator_gives_data, gives_data, model_flag_of, replace_words, shipped_mark,
+    with_dry_run, with_json,
 };
 
 use crate::app::workspace::WorkAction;
@@ -878,12 +878,9 @@ fn picker(
     let mid = field.center().y;
     let line = match module {
         Some(module) => strings::generators_for(
-            catalog
-                .generators
-                .iter()
-                .filter(|generator| generator.name != MODULE_MAKE)
-                .count(),
+            file_generators(catalog),
             &module.name,
+            catalog.get(MODULE_MAKE).is_some(),
         ),
         None => strings::SELECT_A_MODULE_TO_GENERATE.to_owned(),
     };
@@ -895,13 +892,15 @@ fn picker(
         ty::SECONDARY,
         pal.ink_2,
     );
-    let read = matches!(inputs.catalog_read, Some(CatalogRead::Read(_)));
-    if let Some(version) = shipped_mark(&app.package).filter(|_| !read) {
+    // The mark names the shipped list, so it shows only while that list is on screen,
+    // not while the app's own list is read again.
+    let shipped = std::ptr::eq(catalog, Catalog::shipped(&app.package));
+    if let Some(version) = shipped_mark(&app.package).filter(|_| shipped) {
         draw::label(
             ui,
             pos2(field.right() + 10.0, mid),
             Align2::LEFT_CENTER,
-            &strings::for_package(version),
+            &strings::built_in_list(version, gives_data(&app.package)),
             ty::SECONDARY,
             pal.warn,
         );
@@ -1308,6 +1307,16 @@ fn form(
     (left_bottom.max(right_bottom), asked)
 }
 
+/// The generators of `catalog` that make files in a module: all but New module, which
+/// the picker and the form name apart.
+fn file_generators(catalog: &Catalog) -> usize {
+    catalog
+        .generators
+        .iter()
+        .filter(|generator| generator.name != MODULE_MAKE)
+        .count()
+}
+
 /// "Generator" with the label, the artisan name and "Change" (S9.2). Returns its
 /// bottom and whether "Change" was pressed.
 fn generator_field(
@@ -1319,8 +1328,9 @@ fn generator_field(
     generator: &Generator,
     inputs: &GenerateInputs<'_>,
 ) -> (f32, bool) {
-    let available = strings::available(catalog.generators.len());
-    let top = field_label(ui, pal, min, strings::GENERATOR, &available);
+    let count =
+        strings::generator_count(file_generators(catalog), catalog.get(MODULE_MAKE).is_some());
+    let top = field_label(ui, pal, min, strings::GENERATOR, &count);
     let rect = Rect::from_min_size(pos2(min.x, top), vec2(width, size::FIELD_H));
     draw::outlined(ui, rect, radius::CONTROL, pal.surface, pal.line_2);
     let mid = rect.center().y;

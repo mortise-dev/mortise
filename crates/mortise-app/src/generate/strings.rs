@@ -8,10 +8,15 @@ pub const FIND_A_GENERATOR: &str = "Find a generator";
 /// Not in the spec: the line of the picker under "All modules", which lists New module only.
 pub const SELECT_A_MODULE_TO_GENERATE: &str =
     "Select a module in the index to generate files in it.";
-/// The mark of the picker when the app has another version than the shipped
-/// catalog: `for nwidart/laravel-modules 13.3`.
-pub fn for_package(version: &str) -> String {
-    format!("for nwidart/laravel-modules {version}")
+/// Not in the spec: the mark of the picker when the app has another version than
+/// the shipped catalog. With a read on the app's version (`readable`), it points to
+/// the read: `Built-in 13.4 list until a read`.
+pub fn built_in_list(version: &str, readable: bool) -> String {
+    if readable {
+        format!("Built-in {version} list until a read")
+    } else {
+        format!("Built-in {version} list")
+    }
 }
 
 /// Not in the spec: the button of the picker that reads the generators of a 13.4
@@ -39,12 +44,25 @@ pub fn generators_not_read(app: &str, reason: &str) -> String {
     )
 }
 
-/// `41 generators for Billing, and New module. Enter opens the form.`
-pub fn generators_for(n: usize, module: &str) -> String {
+/// `41 generators for Billing, and New module. Enter opens the form.` Not in the
+/// spec: ", and New module" is left out when the catalog has no New module.
+pub fn generators_for(n: usize, module: &str, new_module: bool) -> String {
+    format!(
+        "{} for {module}{}. Enter opens the form.",
+        generators(n),
+        and_new_module(new_module)
+    )
+}
+
+fn generators(n: usize) -> String {
     match n {
-        1 => format!("1 generator for {module}, and New module. Enter opens the form."),
-        n => format!("{n} generators for {module}, and New module. Enter opens the form."),
+        1 => "1 generator".to_owned(),
+        n => format!("{n} generators"),
     }
+}
+
+fn and_new_module(new_module: bool) -> &'static str {
+    if new_module { ", and New module" } else { "" }
 }
 
 /// The groups of the picker (S9.1). "Other" holds a generator Mortise does not place.
@@ -64,9 +82,10 @@ pub fn generator_group(group: mortise_core::Group) -> &'static str {
 }
 
 pub const GENERATOR: &str = "Generator";
-/// `42 available`, beside "Generator".
-pub fn available(n: usize) -> String {
-    format!("{n} available")
+/// Not in the spec: the count beside "Generator", in the words of the picker:
+/// `42 generators, and New module`. S9.2 draws `42 available`.
+pub fn generator_count(n: usize, new_module: bool) -> String {
+    format!("{}{}", generators(n), and_new_module(new_module))
 }
 pub const CHANGE: &str = "Change";
 /// Not in the spec: the name a screen reader says for "Change".
