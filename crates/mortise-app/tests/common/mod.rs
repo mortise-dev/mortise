@@ -51,6 +51,10 @@ pub struct Desk {
     pub metrics_clock: Option<MetricsClock>,
     /// Where a newer Mortise comes from.
     pub updates: Option<std::sync::Arc<dyn mortise_app::update::Channel>>,
+    /// Whether the window asks for a newer version at start. Off, a start finds that it
+    /// asked already: the check runs on a thread whose repaint would land in any
+    /// `Harness::run` of the test.
+    pub checks_at_start: bool,
 }
 
 impl Desk {
@@ -69,6 +73,7 @@ impl Desk {
             metrics_clock: None,
             // As the real window: updates are there, and nothing newer exists.
             updates: Some(FakeRelease::offering(None)),
+            checks_at_start: false,
         }
     }
 
@@ -134,6 +139,15 @@ impl Desk {
                 Theme::Dark => mortise_core::ThemeChoice::Dark,
             };
             settings.save(&self.settings_path()).unwrap();
+        }
+        let asked = mortise_core::UpdateCheck::path(&self.settings_path());
+        if !self.checks_at_start && !asked.exists() {
+            // Asked at the end of time: no start of this test is due for a check.
+            let never_due = mortise_core::UpdateCheck {
+                at: u64::MAX,
+                newer: None,
+            };
+            never_due.save(&asked).unwrap();
         }
         let picks = Rc::clone(&self.picks);
         let config = Config {
