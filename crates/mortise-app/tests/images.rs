@@ -1499,7 +1499,7 @@ fn the_runtime_box_in_each_state() {
     let mut shots = Shots::new();
     for (theme, name) in THEMES {
         shots.theme = name;
-        for letter in ['a', 'b', 'c', 'd', 'f', 'g', 'h', 'i'] {
+        for letter in ['a', 'b', 'c', 'd', 'f', 'g', 'h', 'i', 'j'] {
             let mut desk = Desk::new();
             desk.theme = theme;
             let root = desk.app("shop-api");

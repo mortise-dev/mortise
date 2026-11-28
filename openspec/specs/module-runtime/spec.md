@@ -17,7 +17,7 @@ A health component named `module:{name}:{key}` SHALL belong to the module of the
 - **THEN** the component belongs to no module and stays a component of the app
 
 ### Requirement: The status of a module is the worst of its own indicators
-The runtime status of a module SHALL be the worst status of the indicators that belong to it, in the order Down, Out of service, Up, Unknown. A module with no indicator of its own and no error SHALL have no runtime status.
+The runtime status of a module SHALL be the worst status of the indicators that belong to it, in the order Down, Out of service, Warning, Up, Unknown. A module with no indicator of its own and no error SHALL have no runtime status.
 
 #### Scenario: One indicator up
 - **WHEN** `module:billing:gateway` is Up and no other indicator belongs to `Billing`
@@ -26,6 +26,10 @@ The runtime status of a module SHALL be the worst status of the indicators that 
 #### Scenario: One indicator down
 - **WHEN** `Checkout` has one indicator Up and one Down
 - **THEN** `Checkout` reads Down
+
+#### Scenario: Warning ranks between Out of service and Up
+- **WHEN** `Checkout` has one indicator Up and one Warning
+- **THEN** `Checkout` reads Warning
 
 #### Scenario: Unknown ranks below Up
 - **WHEN** `Checkout` has one indicator Up and one Unknown

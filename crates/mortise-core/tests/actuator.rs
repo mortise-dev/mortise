@@ -196,6 +196,15 @@ fn a_503_from_health_is_an_answer() {
     assert_eq!(runtime.status, Status::OutOfService);
     assert_eq!(runtime.components.unwrap()[0].status, Status::OutOfService);
 
+    // laravel-actuator 1.4.0 and later have WARNING.
+    stub.set(
+        "/actuator/health",
+        Reply::ok(r#"{"status":"WARNING","components":{"queue":{"status":"WARNING"}}}"#),
+    );
+    let runtime = answered(ask(&local(&stub), &None));
+    assert_eq!(runtime.status, Status::Warning);
+    assert_eq!(runtime.components.unwrap()[0].status, Status::Warning);
+
     stub.set(
         "/actuator/health",
         Reply::ok(r#"{"status":"SOMETHING_NEW"}"#),
@@ -535,12 +544,18 @@ fn components_of(health: &str) -> Vec<mortise_core::Component> {
 #[test]
 fn the_recorded_health_gives_each_module_its_indicators() {
     // laravel-actuator 1.3.1, and 1.5.0 with laravel-modules 13.6.0: from 1.4.0 every
-    // component also has the detail `duration`, `modules` too.
+    // component also has the detail `duration`, `modules` too. It is not read.
     for recorded in [
         include_str!("../fixtures/actuator/health.json"),
         include_str!("../fixtures/actuator/health-duration.json"),
     ] {
-        let split = by_module(&recorded_app(), &components_of(recorded));
+        let components = components_of(recorded);
+        assert!(
+            components
+                .iter()
+                .all(|c| c.details.iter().all(|(key, _)| key != "duration"))
+        );
+        let split = by_module(&recorded_app(), &components);
 
         // module:blog:storage belongs to Blog by its lower case name, under its key.
         let blog = split.of("Blog").unwrap();
@@ -549,8 +564,8 @@ fn the_recorded_health_gives_each_module_its_indicators() {
         assert_eq!(blog.indicators.len(), 1);
         assert_eq!(blog.indicators[0].name, "storage");
         assert_eq!(
-            blog.indicators[0].details[0],
-            ("drafts".to_owned(), "3".to_owned())
+            blog.indicators[0].details,
+            [("drafts".to_owned(), "3".to_owned())]
         );
         assert_eq!(split.of("Billing").unwrap().indicators[0].name, "gateway");
         // Legacy is turned off or gone and registers no indicator: it has no status.
@@ -579,7 +594,7 @@ fn a_module_takes_its_worst_indicator_and_the_error_of_the_modules_component() {
     let health = r#"{"status":"DOWN","components":{
         "db":{"status":"UP"},
         "module:billing:gateway":{"status":"UNKNOWN"},
-        "module:billing:queue":{"status":"UP"},
+        "module:billing:queue":{"status":"WARNING"},
         "module:blog:storage":{"status":"UP"},
         "module:blog:search":{"status":"OUT_OF_SERVICE"},
         "module:legacy:x":{"status":"UP"},
@@ -592,8 +607,8 @@ fn a_module_takes_its_worst_indicator_and_the_error_of_the_modules_component() {
             "Ghost":{"enabled":true,"error":"Enabled in the status store, not found on disk."}}}}}}"#;
     let split = by_module(&recorded_app(), &components_of(health));
 
-    // Down, Out of service, Up, Unknown: Unknown is the mildest.
-    assert_eq!(split.of("Billing").unwrap().status, Status::Up);
+    // Down, Out of service, Warning, Up, Unknown: Unknown is the mildest.
+    assert_eq!(split.of("Billing").unwrap().status, Status::Warning);
     assert_eq!(split.of("Blog").unwrap().status, Status::OutOfService);
     // An error of the modules component makes the module Down, whatever its
     // indicators say, with the app's sentence.
@@ -627,7 +642,7 @@ fn a_module_takes_its_worst_indicator_and_the_error_of_the_modules_component() {
     let own = r#"{"status":"DOWN","components":{
         "modules":{"status":"DOWN","details":{"modules":{"loader":{"pending":3}}}}}}"#;
     assert_eq!(by_module(&recorded_app(), &components_of(own)).app.len(), 1);
-    // A detail beside `modules` other than `duration` keeps it the app's too.
+    // A detail beside `modules` keeps it the app's too.
     let more = r#"{"status":"UP","components":{
         "modules":{"status":"UP","details":{"modules":[],"pending":3}}}}"#;
     assert_eq!(

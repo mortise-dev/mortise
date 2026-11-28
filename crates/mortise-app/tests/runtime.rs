@@ -419,8 +419,10 @@ fn an_app_that_is_down_quotes_the_failing_component() {
             r#"{"status":"DOWN","components":{"ping":{"status":"UP"},"readinessState":{"status":"UP"},
             "db":{"status":"DOWN","details":{"error":"Illuminate\\Database\\QueryException: SQLSTATE[HY000] [2002] Connection refused."}},
             "cache":{"status":"UP","details":{"store":"redis"}},
+            "queue":{"status":"WARNING","details":{"backlog":1200,"duration":"PT0.002S"}},
             "module:billing:gateway":{"status":"DOWN","details":{"error":"Timed out","latencyMs":900}},
-            "module:billing:db":{"status":"UP","details":{"replicaLag":12}},
+            "module:billing:mail":{"status":"DOWN","details":{"error":"Connection refused","duration":"PT0.003S"}},
+            "module:billing:db":{"status":"UP","details":{"replicaLag":12,"duration":"PT0.001S"}},
             "module:billing:queue":{"status":"OUT_OF_SERVICE","details":{"reason":"Queue paused"}},
             "modules":{"status":"DOWN","details":{"modules":{"Billing":{"enabled":true},
             "Ghost":{"enabled":true,"error":"Enabled in the status store, not found on disk."}}}}}}"#,
@@ -451,6 +453,11 @@ fn an_app_that_is_down_quotes_the_failing_component() {
     harness.get_by_label(
         r"Illuminate\Database\QueryException: SQLSTATE[HY000] [2002] Connection refused.",
     );
+    // Warning is not up: it has its own line, with its word, and its details
+    // without the `duration` of laravel-actuator 1.4.0 and later.
+    harness.get_by_label("queue");
+    harness.get_by_label("Warning");
+    harness.get_by_label("backlog 1200");
     // The components that are up share one line.
     harness.get_by_label("ping, readinessState, cache");
     harness.get_by_label("3 up");
@@ -470,6 +477,8 @@ fn an_app_that_is_down_quotes_the_failing_component() {
     harness.get_by_label("reason Queue paused");
     // Down, it keeps its other details beside its error.
     harness.get_by_label("error Timed out, latencyMs 900");
+    // `duration` is not one of them: the error stands alone.
+    harness.get_by_label("Connection refused");
 }
 
 #[test]

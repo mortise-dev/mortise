@@ -15,11 +15,13 @@ use serde_json::Value;
 use crate::runtime::environment::{Credentials, Environment};
 
 /// The status the actuator reports, for the app or for one component.
+/// laravel-actuator 1.4.0 and later add `WARNING`, between Out of service and Up.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Status {
     Up,
     Down,
     OutOfService,
+    Warning,
     Unknown,
 }
 
@@ -29,6 +31,7 @@ impl Status {
             "UP" => Status::Up,
             "DOWN" => Status::Down,
             "OUT_OF_SERVICE" => Status::OutOfService,
+            "WARNING" => Status::Warning,
             _ => Status::Unknown,
         }
     }
@@ -39,7 +42,9 @@ impl Status {
 pub struct Component {
     pub name: String,
     pub status: Status,
-    /// The details the app gives, as it wrote them, in its order.
+    /// The details the app gives, as it wrote them, in its order. Without `duration`:
+    /// laravel-actuator 1.4.0 and later add it to every component, and it says how long
+    /// the check took, not what the component reports.
     pub details: Vec<(String, String)>,
 }
 
@@ -365,6 +370,7 @@ impl<'a> Client<'a> {
                             .map(|details| {
                                 details
                                     .iter()
+                                    .filter(|(key, _)| *key != "duration")
                                     .map(|(key, value)| (key.clone(), plain(value)))
                                     .collect()
                             })

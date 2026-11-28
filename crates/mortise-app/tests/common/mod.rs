@@ -566,6 +566,17 @@ pub fn runtime_state(letter: char) -> Option<mortise_core::testing::StubActuator
             ),
         ),
         'i' => stub.set("/actuator/health", Reply::status(500, r#"{"message":"Server Error"}"#)),
+        // laravel-actuator 1.5.0: a check that warns, and `duration` on every component.
+        'j' => stub.set(
+            "/actuator/health",
+            Reply::ok(
+                r#"{"status":"WARNING","components":{"ping":{"status":"UP","details":{"duration":"PT0S"}},
+                "readinessState":{"status":"UP","details":{"duration":"PT0S"}},
+                "db":{"status":"UP","details":{"connection":"mysql","duration":"PT0.004S"}},
+                "queue":{"status":"WARNING","details":{"backlog":1200,"duration":"PT0.002S"}},
+                "cache":{"status":"UP","details":{"store":"redis","duration":"PT0.001S"}}}}"#,
+            ),
+        ),
         _ => return Some(StubActuator::healthy()),
     }
     Some(stub)
