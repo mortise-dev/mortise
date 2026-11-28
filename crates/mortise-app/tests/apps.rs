@@ -215,18 +215,14 @@ fn an_app_whose_php_does_not_answer_is_added_read_only() {
     let mut harness = desk.start();
     harness.key_press_modifiers(Modifiers::COMMAND, Key::O);
     harness.run();
-    // Nothing in the folder points to a runner: Herd is shown, and the hint says so.
+    // Nothing in the folder points to a runner: Custom is selected, and the hint says so.
     harness.get_by_label("Not found: Herd, Sail, a compose file.");
     let command = harness.get_by_role_and_label(Role::TextInput, "Run PHP with");
     assert_eq!(
         command.accesskit_node().value(),
-        Some(mortise_core::RunnerKind::Herd.line())
+        Some("php artisan".to_owned())
     );
 
-    harness
-        .get_by_role_and_label(Role::RadioButton, "Custom")
-        .click();
-    harness.run();
     harness
         .get_by_role_and_label(Role::TextInput, "Run PHP with")
         .focus();

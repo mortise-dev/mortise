@@ -59,7 +59,7 @@ compose file exists. Sail is not proposed on Windows. Detection MUST read files 
 
 #### Scenario: Nothing found
 - **WHEN** the folder is not a Herd site and holds neither Sail nor a compose file
-- **THEN** the hint reads "Not found: Herd, Sail, a compose file." and Herd stays selected
+- **THEN** the hint reads "Not found: Herd, Sail, a compose file." and Custom with `php artisan` is selected
 
 ### Requirement: Herd on Windows
 On Windows, Mortise SHALL start Herd as `herd.bat` and read Herd sites from the Herd folder of Windows.
