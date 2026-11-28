@@ -739,4 +739,15 @@ fn a_module_with_many_users_names_them_and_keeps_problems_in_the_graph() {
             .count(),
         2
     );
+    // A box cuts its text; the node still names every rule to a screen reader.
+    let described: Vec<_> = harness
+        .get_all_by_role_and_label(Role::ListBoxOption, "Billing")
+        .filter_map(|node| {
+            node.accesskit_node()
+                .data()
+                .description()
+                .map(str::to_owned)
+        })
+        .collect();
+    assert_eq!(described, ["6 refs, outside its list, 3 to internals"]);
 }
