@@ -264,8 +264,13 @@ fn two_reads_give_a_figure_for_every_module_and_write_nothing() {
     harness.run_steps(2);
     harness.get_by_label("read every 15 s, last read 5 s ago");
 
+    // The tab opens on 15 min. The reads cover 15 s of it, so a line under the chart says why it
+    // is short.
+    harness.get_by_role_and_label(Role::Image, "Requests per minute, all modules, last 15 min");
+    harness.get_by_label("The chart fills while this tab is open.");
+
     // Another range keeps the reads.
-    for range in ["15 min", "1 hour"] {
+    for range in ["24 hours", "1 hour"] {
         harness
             .get_by_role_and_label(Role::RadioButton, range)
             .click();
@@ -298,6 +303,14 @@ fn two_reads_give_a_figure_for_every_module_and_write_nothing() {
     harness.get_by_role_and_label(Role::ColumnHeader, "Route");
     harness.get_by_role_and_label(Role::Cell, "GET /billing/invoices/{invoice}");
     harness.get_by_role_and_label(Role::ColumnHeader, "Jobs/min");
+    // The en dash of a route says why it is one.
+    harness
+        .get_all_by_role_and_label(Role::Cell, "\u{2013}")
+        .last()
+        .unwrap()
+        .hover();
+    harness.run_steps(12);
+    harness.get_by_label("Jobs and database time belong to a module, not to a route.");
 
     // The narrowest window with the index opened by hand: Jobs/min, en dashes for a route, gives
     // way, and the route keeps its room.

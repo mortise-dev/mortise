@@ -65,15 +65,17 @@ A rate needs two reads. Until the second read every figure is an en dash, and a 
 | Control | What it does |
 |---|---|
 | Environment switch | Chooses the environment. It is the same choice as the runtime box and the index header. It shows with one environment too |
-| Range switch | **15 min**, **1 hour** (the default) or **24 hours**. Changing it keeps the reads |
+| Range switch | **15 min** (the default), **1 hour** or **24 hours**. The tab opens on **15 min**, as reads are kept only while it shows. A range you pick stays. Changing it keeps the reads |
 | Read line | "read every 15 s, last read 8 s ago" |
 
 ### Chart
 
 The chart shows the requests per minute of the selected row. With no row selected it shows the whole scope:
 "Requests per minute, all modules", or "Requests per minute, Billing" for one module.
-The note at the right reads "842 now". Under the axis, the left end reads "1 hour ago" (or "15 min ago", "24 hours ago")
+The note at the right reads "842 now". Under the axis, the left end reads "15 min ago" (or "1 hour ago", "24 hours ago")
 and the right end reads "now".
+While the reads began less than the range ago, the line does not reach the left end, and a line under the chart reads
+"The chart fills while this tab is open."
 For a screen reader the chart has a summary: "Now 842, highest 910, lowest 12 requests per minute." With no point: "No rate yet."
 
 ### Table
@@ -88,8 +90,8 @@ Rows sort by most requests first, then by name.
 | **Requests/min** | Over the range. One decimal under 10, such as "4.0", else a whole number |
 | **95% under** | The smallest bucket bound under which 95% of the requests fall, such as "100 ms", or "over 10 s" past the largest bound. It is a bound of the histogram, not an exact time |
 | **Errors** | The share of requests answered with a 5xx status, such as "2.4%" |
-| **Jobs/min** | Over the range. An en dash for a route |
-| **Database time** | Database time against request time, such as "31%". **unknown**, with the tooltip "Needs a newer nwidart/laravel-modules", when no series has a `module` label. An en dash for a route |
+| **Jobs/min** | Over the range. An en dash for a route, with the tooltip "Jobs and database time belong to a module, not to a route." |
+| **Database time** | Database time against request time, such as "31%". **unknown**, with the tooltip "Needs a newer nwidart/laravel-modules", when no series has a `module` label. An en dash for a route, with the same tooltip as Jobs/min |
 | **Last hour** | A sparkline of the requests per minute over the last hour |
 
 In a narrow tab the name keeps 160 px, and columns of figures give way to it, one at a time.

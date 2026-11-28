@@ -633,6 +633,21 @@ impl MetricsStore {
         })
     }
 
+    /// `true` when the kept reads reach back to `span` before the newest read: the oldest kept read
+    /// is less than its own spacing (the pace, or a step once thinned) inside the span. False while
+    /// the reads began less than `span` ago.
+    pub(crate) fn reaches(&self, span: Duration) -> bool {
+        let Some((newest, _)) = self.latest else {
+            return false;
+        };
+        let (oldest, apart) = match (self.coarse.front(), self.fine.front()) {
+            (Some(read), _) => (read, STEP),
+            (None, Some(read)) => (read, self.every),
+            (None, None) => return false,
+        };
+        newest.saturating_sub(oldest.at) + apart > span
+    }
+
     /// The steps between neighbouring kept reads from the oldest read that `change(span)` uses to
     /// the newest. A pair whose two reads are of different runs, or that covers no time, is no step.
     /// Thinning can drop the first read of a run, so the run number tells a gap, not `starts_run`.
@@ -1382,6 +1397,9 @@ mod tests {
 
             assert!(store.len() <= 520);
             match n + 1 {
+                // Reads 0 s to 885 s fall one pace short of 15 min; the next read reaches it.
+                60 => assert!(!store.reaches(secs(900))),
+                61 => assert!(store.reaches(secs(900))),
                 5_760 => full = store.len(),
                 6_000 => assert!(grew(&store, WINDOW, &gone).is_some()),
                 pushes if pushes > 5_760 => assert!(store.len() <= full),
@@ -1390,7 +1408,8 @@ mod tests {
         }
 
         let change = store.change(WINDOW).expect("a change");
-        // The span starts at a kept read at most a step inside it.
+        // The span starts at a kept read at most a step inside it, which reaches the span.
+        assert!(store.reaches(WINDOW));
         assert!(change.covered >= WINDOW - STEP && change.covered <= WINDOW);
         let oldest = 6_999 - change.covered.as_secs() / PACE.as_secs();
         let pushed: f64 = (oldest + 1..7_000).map(stays).sum();

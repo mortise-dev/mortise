@@ -158,6 +158,12 @@ pub const UNKNOWN: &str = "unknown";
 /// Not in the spec: the tooltip of "unknown".
 pub const NEEDS_NEWER_PACKAGE: &str = "Needs a newer nwidart/laravel-modules";
 
+/// Not in the spec: the tooltip of the en dash of Jobs/min and Database time on a route.
+pub const NOT_OF_A_ROUTE: &str = "Jobs and database time belong to a module, not to a route.";
+
+/// Not in the spec: under the chart while the reads cover less than the range.
+pub const CHART_FILLS: &str = "The chart fills while this tab is open.";
+
 /// A route of a module: `GET /billing/invoices/{invoice}`.
 pub fn route(method: &str, route: Option<&str>) -> String {
     match route {
