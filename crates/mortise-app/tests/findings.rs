@@ -270,6 +270,35 @@ fn broken_files_of_the_package_are_findings() {
     assert_eq!(harness.state().app().unwrap().findings.problems(), 4);
 }
 
+#[test]
+fn the_summary_says_the_allowed_use_list_once() {
+    let desk = Desk::new();
+    let root = desk.app("shop-api");
+    std::fs::write(
+        root.join("mortise.json"),
+        r#"{"rules": {"allowed-use": {"enabled": true, "modules": {
+            "Checkout": ["Catalog", "Inventory", "Users"]}}}}"#,
+    )
+    .unwrap();
+    desk.knows(&[(&root, "SA")]);
+    let mut harness = desk.start();
+    let alert = "8 files in Checkout use Billing and Shipping. mortise.json lets Checkout use \
+                 Catalog, Inventory and Users only";
+    harness.get_by_label_contains(alert);
+    assert!(harness.query_by_label_contains("only..").is_none());
+    assert!(harness.query_by_label_contains("only.,").is_none());
+    assert!(
+        harness
+            .query_by_label_contains("use Billing. mortise.json")
+            .is_none()
+    );
+    harness
+        .get_by_role_and_label(Role::ListBoxOption, "Checkout")
+        .click();
+    harness.run();
+    harness.get_by_label_contains(alert);
+}
+
 /// The output of a recording of `fixtures/output`, a line each.
 fn recording(name: &str) -> Vec<String> {
     let path = fixture("output").join(format!("{name}.json"));
