@@ -617,7 +617,17 @@ impl View<'_> {
                     .map(|link| link.files())
                     .sum();
                 if outside > 0 && rules.public_surface_only && internal > 0 {
-                    let note = strings::outside_list_and_internals(outside, internal);
+                    // Each count names its files when they may lie in the other direction.
+                    let within: usize = sections
+                        .iter()
+                        .filter(|link| link.outside_allowed)
+                        .map(|link| link.internal_files())
+                        .sum();
+                    let note = if within == internal {
+                        strings::outside_list_and_internals(outside, internal)
+                    } else {
+                        strings::outside_list_and_files_read_internals(outside, internal)
+                    };
                     (title, note, true)
                 } else if outside > 0 {
                     (title, strings::outside_list_files(outside), true)
@@ -628,37 +638,27 @@ impl View<'_> {
                 }
             }
         };
-        let head_note = if bad { "" } else { note.as_str() };
-        let height = 35.0
-            + draw::box_head_extra(ui, self.width, &title, head_note)
-            + sections.len() as f32 * (section_head + size::TABLE_HEAD_H)
-            + rows as f32 * size::TABLE_ROW_H
-            + footer_h;
+        let height =
+            35.0 + if bad {
+                draw::box_head_bad_extra(ui, self.width, &title, &note)
+            } else {
+                draw::box_head_extra(ui, self.width, &title, &note)
+            } + sections.len() as f32 * (section_head + size::TABLE_HEAD_H)
+                + rows as f32 * size::TABLE_ROW_H
+                + footer_h;
         let panel = Rect::from_min_size(pos2(self.left, y), vec2(self.width, height));
-        let mut row_y = draw::box_head(ui, pal, panel, &title, head_note) - 6.0;
-        if bad {
-            let mid = panel.top() + 18.0;
-            let text = draw::label(
-                ui,
-                pos2(panel.right() - 13.0, mid),
-                Align2::RIGHT_CENTER,
-                &note,
-                ty::LABEL,
-                pal.bad,
-            );
-            let mark = Rect::from_min_size(
-                pos2(text.left() - 5.0 - 12.0, mid - 6.0),
-                Vec2::splat(size::STATE_MARK),
-            );
-            draw::mark_bad(ui, mark, pal.bad, pal.surface);
-        }
+        let mut row_y = if bad {
+            draw::box_head_bad(ui, pal, panel, &title, &note)
+        } else {
+            draw::box_head(ui, pal, panel, &title, &note)
+        } - 6.0;
 
         // The table: a mark, the file, the line, the class it reads. A file that breaks
         // both rules has two marks, so the file column moves right to make room.
         let two_marks = sections.iter().any(|link| {
-            link.refs
-                .iter()
-                .any(|r| self.broken_rules(r, link).len() > 1)
+            !(link.circular && rules.no_circular_use)
+                && link.outside_allowed
+                && link.refs.iter().any(|reference| reference.internal)
         });
         let file_x = panel.left() + if two_marks { 58.0 } else { 42.0 };
         let reads_x = (panel.left() + panel.width() * 0.63).round();

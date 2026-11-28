@@ -63,6 +63,7 @@ The head names the link and how much of it breaks a rule:
 | Two modules that use each other | "Checkout and Shipping use each other" and "Circular, 6 files" |
 | One way, outside the list of the module | "Audit uses Billing" and "Outside its list, 2 files" |
 | One way, outside the list of the module, and some files read internals | "Checkout uses Billing" and "Outside its list, 6 files. 3 read internals." |
+| Two modules that use each other, one way outside the list, files of the other way read internals | "Shipping and Checkout use each other" and "Outside its list, 2 files. 2 files read internals." |
 
 The table has the columns **File**, **Line** and **Reads**. Files that break the rule come first and carry the problem mark.
 For a circle, every file is marked once: removing either direction ends it. For a link outside the list of its module, every file is marked too.

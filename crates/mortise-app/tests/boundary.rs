@@ -444,6 +444,39 @@ fn a_file_that_breaks_both_rules_has_a_mark_for_each() {
 }
 
 #[test]
+fn two_directions_that_break_one_rule_each_count_their_own_files() {
+    let desk = Desk::new();
+    let root = desk.app("shop-api");
+    // Checkout uses Shipping outside its list; Shipping reads Checkout events, now internal.
+    std::fs::write(
+        root.join("mortise.json"),
+        r#"{"rules": {"no-circular-use": false,
+            "public-surface-only": {"enabled": true, "folders": ["Contracts"]},
+            "allowed-use": {"enabled": true, "modules": {
+                "Checkout": ["Billing", "Catalog", "Inventory", "Notifications", "Users"]
+            }}}}"#,
+    )
+    .unwrap();
+    desk.knows(&[(&root, "SA")]);
+    let mut harness = desk.start();
+    harness
+        .get_by_role_and_label(Role::ListBoxOption, "Checkout")
+        .click();
+    harness.key_press(Key::Num2);
+    harness.run();
+    harness
+        .get_all_by_role_and_label(Role::ListBoxOption, "Shipping")
+        .next()
+        .unwrap()
+        .click();
+    harness.run();
+
+    // The two counts are of different files, so each names its own.
+    harness.get_by_role_and_label(Role::Heading, "Shipping and Checkout use each other");
+    harness.get_by_label("Outside its list, 2 files. 2 files read internals.");
+}
+
+#[test]
 fn the_graph_of_12_modules_gives_each_node_its_full_name() {
     let mut desk = Desk::new();
     desk.size = vec2(1100.0, 700.0);
