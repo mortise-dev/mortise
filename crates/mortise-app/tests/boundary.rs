@@ -327,7 +327,7 @@ fn the_folders_of_the_second_rule_can_be_changed() {
          Coverage comes from Settings until it is corrected.",
     );
     harness.get_by_label(&format!(
-        "Mortise {} does not know the rule max-depth in mortise.json and ignores it. \
+        "Mortise {} does not know the rule \"max-depth\" in mortise.json and ignores it. \
          `mortise check` of a newer version may report more.",
         env!("CARGO_PKG_VERSION")
     ));

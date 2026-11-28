@@ -263,7 +263,11 @@ pub fn unknown_rules(version: &str, names: &[String]) -> String {
     format!(
         "Mortise {version} does not know {noun} {} in mortise.json and ignores {these}. \
          `mortise check` of a newer version may report more.",
-        names.join(", ")
+        names
+            .iter()
+            .map(|name| format!("{name:?}"))
+            .collect::<Vec<_>>()
+            .join(", ")
     )
 }
 

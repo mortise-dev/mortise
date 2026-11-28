@@ -160,7 +160,15 @@ pub fn unknown_rules(names: &[String]) -> String {
     format!(
         "mortise: mortise {} does not know {noun} {} in mortise.json and ignores {these}. A newer version may report more.",
         env!("CARGO_PKG_VERSION"),
-        names.join(", ")
+        names
+            .iter()
+            // A name comes from the file of the app. In quotes, with the markers of a
+            // GitHub Actions workflow command broken, it cannot start one.
+            .map(|name| format!("{name:?}")
+                .replace("::", ":\\:")
+                .replace("##[", "#\\#["))
+            .collect::<Vec<_>>()
+            .join(", ")
     )
 }
 

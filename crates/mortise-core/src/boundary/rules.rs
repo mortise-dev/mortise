@@ -468,34 +468,23 @@ pub(crate) struct RulesFile {
 /// Reads `mortise.json` in `root`. A file whose `rules` or `ci` cannot be read gives the
 /// defaults for everything. A `coverage` that cannot be read is ignored on its own.
 pub(crate) fn load_file(root: &Path) -> RulesFile {
-    let defaults = |source| RulesFile {
+    let defaults = |source, unknown_rules| RulesFile {
         rules: Rules::default(),
         source,
         coverage: CoverageSettings::default(),
         coverage_ignored: None,
-        unknown_rules: Vec::new(),
+        unknown_rules,
     };
     let Ok(json) = std::fs::read(root.join(RULES_FILE)) else {
-        return defaults(RulesSource::Defaults);
+        return defaults(RulesSource::Defaults, Vec::new());
     };
     let file = match serde_json::from_slice::<serde_json::Map<String, serde_json::Value>>(&json) {
         Ok(file) => file,
-        Err(error) => return defaults(RulesSource::Invalid(error.to_string())),
+        Err(error) => return defaults(RulesSource::Invalid(error.to_string()), Vec::new()),
     };
-    let rules = match rules_of(&file) {
-        Ok(rules) => rules,
-        Err(message) => return defaults(RulesSource::Invalid(message)),
-    };
-    let coverage =
-        section::<CoverageSettings>(&file, "coverage").and_then(|coverage| match coverage.limit {
-            Some(limit) if limit > 100 => Err(format!("coverage limit {limit} is over 100")),
-            _ => Ok(coverage),
-        });
-    let (coverage, coverage_ignored) = match coverage {
-        Ok(coverage) => (coverage, None),
-        Err(message) => (CoverageSettings::default(), Some(message)),
-    };
-    let unknown_rules = file
+    // Listed before the values are checked: a file that is invalid for another reason
+    // still has the keys that this version does not know.
+    let unknown_rules: Vec<String> = file
         .get("rules")
         .and_then(serde_json::Value::as_object)
         .map(|rules| {
@@ -506,6 +495,19 @@ pub(crate) fn load_file(root: &Path) -> RulesFile {
                 .collect()
         })
         .unwrap_or_default();
+    let rules = match rules_of(&file) {
+        Ok(rules) => rules,
+        Err(message) => return defaults(RulesSource::Invalid(message), unknown_rules),
+    };
+    let coverage =
+        section::<CoverageSettings>(&file, "coverage").and_then(|coverage| match coverage.limit {
+            Some(limit) if limit > 100 => Err(format!("coverage limit {limit} is over 100")),
+            _ => Ok(coverage),
+        });
+    let (coverage, coverage_ignored) = match coverage {
+        Ok(coverage) => (coverage, None),
+        Err(message) => (CoverageSettings::default(), Some(message)),
+    };
     RulesFile {
         rules,
         source: RulesSource::File,
@@ -838,6 +840,15 @@ mod tests {
             std::fs::write(&path, content).unwrap();
             assert!(load_file(app.path()).unknown_rules.is_empty(), "{content}");
         }
+        // A file that is invalid for another reason still lists them.
+        std::fs::write(
+            &path,
+            r#"{"rules": {"max-depth": {}}, "ci": {"fail": "no"}}"#,
+        )
+        .unwrap();
+        let file = load_file(app.path());
+        assert!(matches!(file.source, RulesSource::Invalid(_)));
+        assert_eq!(file.unknown_rules, ["max-depth"]);
     }
 
     #[test]

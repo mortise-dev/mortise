@@ -73,6 +73,7 @@ pub struct AppSnapshot {
     pub coverage_ignored: Option<String>,
     /// The keys under `rules` in `mortise.json` that this version does not know, so that
     /// a newer version may report more.
+    #[serde(default)]
     pub unknown_rules: Vec<String>,
     /// What the rules and the checks on files found.
     pub findings: Findings,

@@ -136,9 +136,20 @@ fn a_rule_this_version_does_not_know_is_a_warning_and_changes_no_exit_code() {
     assert_eq!(
         stderr(&output),
         format!(
-            "mortise: mortise {} does not know the rule max-depth in mortise.json and ignores it. A newer version may report more.\n",
+            "mortise: mortise {} does not know the rule \"max-depth\" in mortise.json and ignores it. A newer version may report more.\n",
             env!("CARGO_PKG_VERSION")
         )
+    );
+    // A passing check still passes. The names are quoted and cannot start a workflow command.
+    let app = copy_with(
+        r#"{"rules": {"no-circular-use": false, "public-surface-only": {"enabled": false}, "::error::x": 1, "a##[b": 2, "": 3}}"#,
+    );
+    let output = check(&[app.path().to_str().unwrap()]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    let said = stderr(&output);
+    assert!(
+        said.contains(r#"the rules ":\:error:\:x", "a#\#[b", "" in"#),
+        "{said}"
     );
 }
 
