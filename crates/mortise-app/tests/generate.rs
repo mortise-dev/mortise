@@ -216,11 +216,27 @@ fn a_13_4_app_reads_its_generators_with_the_line_on_screen() {
 
 #[test]
 fn the_model_form_shows_its_line_runs_it_and_shows_the_result() {
-    let (desk, root) = desk();
+    let (mut desk, root) = desk();
+    // Wide, so that the line of an empty name fits on one line.
+    desk.size = eframe::egui::vec2(2400.0, 800.0);
     let mut harness = desk.start();
     generate_in(&mut harness, "Billing");
     click(&mut harness, Role::ListBoxOption, "Model");
     harness.get_by_label("The files are listed after the run.");
+
+    // The buttons stay in place when the name makes the line wrap.
+    let create = |harness: &Harness<'static, MortiseApp>| {
+        harness
+            .get_by_role_and_label(Role::Button, "Create files")
+            .rect()
+    };
+    let empty = create(&harness);
+    type_into(
+        &mut harness,
+        "Model name",
+        "PaymentIntentReconciliationLedgerEntryAdjust",
+    );
+    assert_eq!(create(&harness), empty);
 
     // A name that is not a class name: its error, and the button is off.
     type_into(&mut harness, "Model name", "payment intent");
