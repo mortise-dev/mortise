@@ -431,6 +431,9 @@ impl View<'_> {
                 let color = if problem { pal.bad } else { pal.ink_2 };
                 let state_text = crate::strings::refs_state(link, rules);
                 self.node_text(ui, *slot, neighbour, &state_text, color, selected);
+                ui.ctx().accesskit_node_builder(response.id, |node| {
+                    node.set_description(state_text.as_str());
+                });
                 // The box shortens the text; the tooltip gives all of it.
                 draw::tooltip(response, pal, &format!("{}: {state_text}", neighbour.name));
             }
