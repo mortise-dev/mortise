@@ -734,6 +734,7 @@ impl eframe::App for MortiseApp {
             settings_actions = in_section;
             settings_actions.extend(in_list);
         } else if let Some(current) = self.current {
+            let any_running = self.apps.iter().any(|app| app.runs.running().is_some());
             let open = &mut self.apps[current];
             match open.live.state() {
                 LiveState::Ready(app) => {
@@ -983,6 +984,7 @@ impl eframe::App for MortiseApp {
                         runner: entry.php.runner.as_ref(),
                         snapshot: &app,
                         busy: busy.as_deref(),
+                        any_running,
                         keyboard: self.keyboard,
                         mac,
                     };

@@ -607,6 +607,9 @@ pub enum DrawerAction {
     ToggleHistory,
     Hide,
     Show,
+    /// Hide the collapsed bar: the drawer takes no room until a run starts or
+    /// the user shows it. Nothing is dropped (deviation S87).
+    Close,
     /// Settings, on how PHP runs for the app.
     OpenSettings,
     /// Open the file of the migration that failed, in the editor.
@@ -631,6 +634,9 @@ pub struct Inputs<'a> {
     /// The label of the command or read that runs in the app, if one does. Run
     /// again is off while it runs.
     pub busy: Option<&'a str>,
+    /// True while a command runs in any app: the bar is one for the window, so
+    /// Close stays off then.
+    pub any_running: bool,
     /// True while the keyboard is in use: focus rings are drawn.
     pub keyboard: bool,
     pub mac: bool,
@@ -820,6 +826,11 @@ impl BarButton {
         self
     }
 
+    fn said(mut self, said: impl Into<String>) -> Self {
+        self.said = Some(said.into());
+        self
+    }
+
     fn label_type(&self) -> Type {
         if self.pressed {
             BAR.with_face(Face::Sans600)
@@ -976,7 +987,7 @@ fn paint_title(ui: &Ui, pal: &Palette, x: f32, mid: f32, label: &str, width: f32
     at.right()
 }
 
-/// e. The drawer as one line of 28 px: the last status and Show.
+/// e. The drawer as one line of 28 px: the last status, Close when no run goes on, and Show.
 fn collapsed(
     ui: &Ui,
     pal: &Palette,
@@ -988,9 +999,14 @@ fn collapsed(
     ui.painter().rect_filled(rect, 0, pal.code_bg);
     draw::hline(ui, rect.left()..rect.right(), rect.top(), pal.line_2);
     let mid = rect.center().y + 0.5;
-    let show = vec![
+    let mut show = Vec::new();
+    // Close only while no run goes on in any app: a run that goes on keeps its bar.
+    if !inputs.any_running {
+        show.push(BarButton::new(strings::CLOSE, DrawerAction::Close).said(strings::CLOSE_NAME));
+    }
+    show.push(
         BarButton::new(strings::SHOW, DrawerAction::Show).keys(crate::strings::TOGGLE_RUNNER_KEYS),
-    ];
+    );
     let show_x = rect.right() - PAD_X - buttons_width(ui, &show);
     let current = runs.current.as_ref();
     let status = current.and_then(|current| status_of(current, pal));

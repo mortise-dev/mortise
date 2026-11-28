@@ -64,6 +64,10 @@ pub const RUNNER: &str = "Runner";
 pub const STOP: &str = "Stop";
 pub const HIDE: &str = "Hide";
 pub const SHOW: &str = "Show";
+/// Not in the spec: hides the collapsed bar after a run.
+pub const CLOSE: &str = "Close";
+/// Not in the spec: the name a screen reader says for Close.
+pub const CLOSE_NAME: &str = "Close the runner bar";
 pub const RUN_AGAIN: &str = "Run again";
 pub const COPY_OUTPUT: &str = "Copy output";
 pub const HISTORY: &str = "History";
