@@ -267,15 +267,18 @@ Figures SHALL be shown only while the newest read is at most 45 s old. Else the 
 - **THEN** its Database time reads "25%"
 
 ### Requirement: Three ranges over the same reads
-The Metrics tab SHALL offer the ranges 15 min, 1 hour and 24 hours, with 15 min chosen when the app opens, as reads are kept only while the tab shows (not in the spec). A range the user chose SHALL stay, and the tab SHALL NOT change the range by itself. Switching the range SHALL keep the reads and SHALL change every figure, the chart and "now". A range that reaches beyond the last hour SHALL use the thinned reads as the requirement "A span beyond the last hour is right for the time it covers" says.
-
-#### Scenario: The tab opens on 15 min
-- **WHEN** the user opens the Metrics tab of an app for the first time
-- **THEN** 15 min is chosen
+The Metrics tab SHALL offer the ranges 15 min, 1 hour and 24 hours. Switching the range SHALL keep the reads and SHALL change every figure, the chart and "now". A range that reaches beyond the last hour SHALL use the thinned reads as the requirement "A span beyond the last hour is right for the time it covers" says.
 
 #### Scenario: From 1 hour to 15 min and back
 - **WHEN** the user chooses 15 min, then 1 hour, after twenty reads
 - **THEN** no read is dropped, and the figures of 1 hour are the same as before
+
+### Requirement: The tab opens on 15 min
+The Metrics tab SHALL choose 15 min when the app opens, as reads are kept only while the tab shows (not in the spec). A range the user chose SHALL stay, and the tab SHALL NOT change the range by itself.
+
+#### Scenario: The tab opens on 15 min
+- **WHEN** the user opens the Metrics tab of an app for the first time
+- **THEN** 15 min is chosen
 
 ### Requirement: One module lists its routes
 With a module selected in the index, the chart SHALL show that module and the table SHALL list a row per route of the module, by method and route template, with the same figures. A route that no kept read holds SHALL NOT be listed.
@@ -285,7 +288,7 @@ With a module selected in the index, the chart SHALL show that module and the ta
 - **THEN** the chart is titled "Requests per minute, Billing" and the table lists both routes
 
 ### Requirement: The chart follows the selected row
-The chart SHALL show the requests per minute between neighbouring kept reads over the chosen range, with straight segments in 1.5 px ink on a hairline grid, and no segment across a gap. It SHALL show the selected row, else everything in the scope. J, K, Down, Up, Home and End SHALL move the selected row while the table has focus. The chart SHALL have an accessible name and a text summary. While the kept reads began less than the range ago, so the line does not reach the left end of the axis, a line under the chart SHALL read "The chart fills while this tab is open." (not in the spec). The line SHALL count as full when the first pair of reads it plots starts less than its own spacing inside the range: the pace, or the step of the thinned reads.
+The chart SHALL show the requests per minute between neighbouring kept reads over the chosen range, with straight segments in 1.5 px ink on a hairline grid, and no segment across a gap. It SHALL show the selected row, else everything in the scope. J, K, Down, Up, Home and End SHALL move the selected row while the table has focus. The chart SHALL have an accessible name and a text summary.
 
 #### Scenario: J moves the chart
 - **WHEN** the table has focus on Catalog and the user presses J
@@ -294,6 +297,9 @@ The chart SHALL show the requests per minute between neighbouring kept reads ove
 #### Scenario: The newest point
 - **WHEN** the newest read gave a rate of 842 requests per minute for the scope
 - **THEN** the chart box reads "842 now"
+
+### Requirement: A short chart says why
+While the line of the chart does not reach the left end of the axis, a line under the chart SHALL read "The chart fills while this tab is open." (not in the spec). The line SHALL count as full when the first pair of reads it plots starts less than its own spacing inside the range: the pace, or the step of the thinned reads.
 
 #### Scenario: A short session
 - **WHEN** two reads 15 s apart are kept and the range is 15 min
