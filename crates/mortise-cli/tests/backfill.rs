@@ -103,6 +103,16 @@ fn document(body: &[u8]) -> Value {
     serde_json::from_str(&json).unwrap()
 }
 
+/// The names of the keys of `value`, in the order of the JSON text.
+fn keys(value: &Value) -> Vec<&str> {
+    value
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect()
+}
+
 fn day(time: i64) -> String {
     jiff::Timestamp::from_second(time)
         .unwrap()
@@ -192,6 +202,17 @@ fn a_clone_without_file_contents_sends_the_last_commit_of_each_week_newest_first
     assert_eq!(limited.body, second.body);
 
     let first = document(&first.body);
+    // Mortise Cloud keeps a hash of each body, so a body keeps the key order that
+    // `mortise push` sends.
+    let output = mortise("push", &["--dry-run", app], &[]);
+    let live: Value = serde_json::from_str(&common::stdout(&output)).unwrap();
+    for (body, pushed) in [
+        (&first, &live),
+        (&first["git"], &live["git"]),
+        (&first["snapshot"], &live["snapshot"]),
+    ] {
+        assert_eq!(keys(body), keys(pushed));
+    }
     assert_eq!(first["app_path"], "apps/shop-api");
     assert_eq!(first["environment"], Value::Null);
     assert_eq!(
@@ -226,14 +247,11 @@ fn a_clone_without_file_contents_sends_the_last_commit_of_each_week_newest_first
     let billing = modules.iter().find(|module| module["name"] == "Billing");
     assert_eq!(billing.unwrap()["churn"]["commits"], 3);
     // A tracked file that the `.gitignore` above the app leaves out is not counted.
-    let files = |app: &Path| {
-        let output = mortise("push", &["--dry-run", app.to_str().unwrap()], &[]);
-        let live: Value = serde_json::from_str(&common::stdout(&output)).unwrap();
-        let modules = live["snapshot"]["modules"].as_array().unwrap().clone();
-        let billing = modules.iter().find(|module| module["name"] == "Billing");
-        billing.unwrap()["files"].clone()
-    };
-    assert_eq!(billing.unwrap()["files"], files(Path::new(app)));
+    let live_modules = live["snapshot"]["modules"].as_array().unwrap();
+    let live_billing = live_modules
+        .iter()
+        .find(|module| module["name"] == "Billing");
+    assert_eq!(billing.unwrap()["files"], live_billing.unwrap()["files"]);
 
     // A dry run with a number of weeks asks nothing and reads nothing.
     let output = backfill(&[app, "--dry-run", "--weeks", "30"], &[]);

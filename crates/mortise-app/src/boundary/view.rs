@@ -1378,10 +1378,13 @@ impl View<'_> {
             false,
         );
         if row.clicked() {
-            *action = Some(WorkAction::SetRules(Rules {
-                no_circular_use: !rules.no_circular_use,
-                ..rules.clone()
-            }));
+            *action = Some(WorkAction::SetRules {
+                shown: rules.clone(),
+                rules: Rules {
+                    no_circular_use: !rules.no_circular_use,
+                    ..rules.clone()
+                },
+            });
         }
         y = row.rect.bottom() + 4.0;
         let row = rule(
@@ -1392,10 +1395,13 @@ impl View<'_> {
             false,
         );
         if row.clicked() {
-            *action = Some(WorkAction::SetRules(Rules {
-                public_surface_only: !rules.public_surface_only,
-                ..rules.clone()
-            }));
+            *action = Some(WorkAction::SetRules {
+                shown: rules.clone(),
+                rules: Rules {
+                    public_surface_only: !rules.public_surface_only,
+                    ..rules.clone()
+                },
+            });
         }
         y = row.rect.bottom();
         let hint_rect = draw::paint_galley(ui, pos2(x + indent, y), Align2::LEFT_TOP, hint);
@@ -1421,10 +1427,13 @@ impl View<'_> {
                 .map(str::to_owned)
                 .collect();
             if folders != rules.public_folders {
-                *action = Some(WorkAction::SetRules(Rules {
-                    public_folders: folders,
-                    ..rules.clone()
-                }));
+                *action = Some(WorkAction::SetRules {
+                    shown: rules.clone(),
+                    rules: Rules {
+                        public_folders: folders,
+                        ..rules.clone()
+                    },
+                });
             }
         }
         y = field.bottom() + 8.0;
@@ -1437,13 +1446,16 @@ impl View<'_> {
                 .as_ref()
                 .map(|allowed| allowed.modules.clone())
                 .unwrap_or_default();
-            *action = Some(WorkAction::SetRules(Rules {
-                allowed_use: Some(AllowedUse {
-                    enabled: !allowed_on,
-                    modules,
-                }),
-                ..rules.clone()
-            }));
+            *action = Some(WorkAction::SetRules {
+                shown: rules.clone(),
+                rules: Rules {
+                    allowed_use: Some(AllowedUse {
+                        enabled: !allowed_on,
+                        modules,
+                    }),
+                    ..rules.clone()
+                },
+            });
         }
         y = row.rect.bottom();
         let lists_rect = draw::paint_galley(ui, pos2(x + indent, y), Align2::LEFT_TOP, lists_hint);
@@ -1452,10 +1464,13 @@ impl View<'_> {
 
         let row = rule(ui, y, strings::RULE_FAIL_CI, rules.fail_ci, false);
         if row.clicked() {
-            *action = Some(WorkAction::SetRules(Rules {
-                fail_ci: !rules.fail_ci,
-                ..rules.clone()
-            }));
+            *action = Some(WorkAction::SetRules {
+                shown: rules.clone(),
+                rules: Rules {
+                    fail_ci: !rules.fail_ci,
+                    ..rules.clone()
+                },
+            });
         }
         rect.bottom()
     }

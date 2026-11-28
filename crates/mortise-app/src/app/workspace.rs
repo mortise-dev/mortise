@@ -22,8 +22,8 @@ pub enum WorkAction {
     Select(String),
     /// Select a module and show its link with another.
     ShowLink { module: String, other: String },
-    /// Change the rules of the app.
-    SetRules(Rules),
+    /// Change the rules of the app from `shown`, the rules the control was drawn from.
+    SetRules { shown: Rules, rules: Rules },
     /// Copy the path of a file.
     CopyPath(String),
     /// Open the Findings list of the app.
