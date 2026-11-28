@@ -96,6 +96,9 @@ fn counts_the_commits_of_30_days_for_each_module() {
     )
     .unwrap();
     commit_all(&root, 3, "a file moves to another module");
+    // A commit with an old date, in front of the newer ones, does not hide them.
+    touch(&root, "Modules/Shipping/app/Jobs/SyncTracking.php");
+    commit_all(&root, 50, "an old date after newer commits");
 
     let app = read_app(&root).unwrap();
     let Git::Repository { branch, commit } = &app.git else {
@@ -160,7 +163,7 @@ fn counts_the_commits_of_30_days_for_each_module() {
         let output = git.arg("-C").arg(&clone).args(args).output().unwrap();
         String::from_utf8(output.stdout).unwrap()
     };
-    let found = said(&["log", "-1", "--format=%H %ct", "HEAD~4"]);
+    let found = said(&["log", "-1", "--format=%H %ct", "HEAD~5"]);
     let (sha, time) = found.trim().split_once(' ').unwrap();
     let commit = PastCommit {
         commit: sha.to_owned(),

@@ -4,6 +4,7 @@
 //! repository, this data is absent and nothing else is affected.
 
 use std::collections::BTreeMap;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
@@ -70,6 +71,25 @@ fn output(mut command: std::process::Command) -> Option<String> {
 /// Runs git in `root` and gives its output, or `None` when it fails.
 pub(crate) fn git(root: &Path, args: &[&str]) -> Option<String> {
     output(command(root, args))
+}
+
+/// As [`git`], with `input` on its standard input.
+fn git_with_input(root: &Path, args: &[&str], input: &str) -> Option<String> {
+    let mut command = command(root, args);
+    command.stdin(Stdio::piped()).stdout(Stdio::piped());
+    let mut child = command.spawn().ok()?;
+    let mut stdin = child.stdin.take()?;
+    // Git may print before it read every line, so the input is written beside the read.
+    std::thread::scope(|scope| {
+        scope.spawn(move || {
+            let _ = stdin.write_all(input.as_bytes());
+        });
+        let output = child.wait_with_output().ok()?;
+        output
+            .status
+            .success()
+            .then(|| String::from_utf8_lossy(&output.stdout).into_owned())
+    })
 }
 
 /// As [`git`], for a question about one object: git answers from the objects the
@@ -167,7 +187,10 @@ pub(crate) fn read(root: &Path) -> Git {
 /// Counts the commits of the last [`CHURN_DAYS`] days for each folder, and finds
 /// when each was last touched. `folders` are paths relative to `root`, with `/`.
 pub(crate) fn churn(root: &Path, folders: &[String]) -> BTreeMap<String, Churn> {
-    churn_from(root, "HEAD", &format!("{CHURN_DAYS}.days"), None, folders)
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |now| now.as_secs() as i64);
+    churn_from(root, "HEAD", period_before(now), None, folders)
 }
 
 /// As [`churn`], as it was at `commit`, a full SHA committed at `time`: the commits of
@@ -179,12 +202,14 @@ pub(crate) fn churn_at(
     time: i64,
     folders: &[String],
 ) -> BTreeMap<String, Churn> {
-    // A number of this size is seconds since 1970 to git.
-    let since = time - i64::from(CHURN_DAYS) * 86_400;
     // An older commit can carry a later date, such as after a clock was set right. It is
     // not in the 30 days before this one.
-    let until = time.to_string();
-    churn_from(root, commit, &since.to_string(), Some(&until), folders)
+    churn_from(root, commit, period_before(time), Some(time), folders)
+}
+
+/// The start of the [`CHURN_DAYS`] days before `time`. Both are seconds since 1970.
+fn period_before(time: i64) -> i64 {
+    time - i64::from(CHURN_DAYS) * 86_400
 }
 
 /// The end of a `git log` call that gives each commit as a marker line with its time,
@@ -201,15 +226,16 @@ const LOG_OF_FILES: [&str; 6] = [
     "--",
 ];
 
-/// The churn of `folders` in the history of `from`, counting the commits after `since`,
-/// a date as `git log --since` takes it. With `until`, the history is that of a past
-/// commit: no commit after that date counts, and a commit dated before `since` does not
-/// hide older commits that are dated after it, such as after a clock was set right.
+/// The churn of `folders` in the history of `from`, counting the commits dated at
+/// `since` or later, in seconds since 1970. The date of every commit of the history is
+/// read: a commit dated before `since` does not hide older commits that are dated after
+/// it, such as after a clock was set right. With `until`, the history is that of a past
+/// commit, and no commit after that date counts.
 fn churn_from(
     root: &Path,
     from: &str,
-    since: &str,
-    until: Option<&str>,
+    since: i64,
+    until: Option<i64>,
     folders: &[String],
 ) -> BTreeMap<String, Churn> {
     let mut churn: BTreeMap<String, Churn> = BTreeMap::new();
@@ -222,24 +248,43 @@ fn churn_from(
         Some(_) => &["--no-replace-objects"],
         None => &[],
     };
+    // A number of this size is seconds since 1970 to git.
     let until = until.map(|until| format!("--until={until}"));
-    // Git from 2.37 can walk the whole history and keep the commits after a date. An
-    // older Git, and the count of the checkout, stop at the first commit before it.
+    // First the commits of the period, by their date alone. `--since` stops at the first
+    // commit before the date. Git from 2.37 can walk the whole history and keep the
+    // commits after it. An older Git gives every commit, and those before the date are
+    // dropped here.
     let whole = format!("--since-as-filter={since}");
-    let since = format!("--since={since}");
-    let log = |since: &str| {
+    let dated = |since: Option<&str>| {
         let mut args = original.to_vec();
-        args.extend(["log", from, since]);
+        args.extend(["log", from]);
+        args.extend(since);
         args.extend(until.as_deref());
-        args.extend(LOG_OF_FILES);
-        args.extend(folders.iter().map(String::as_str));
+        args.extend(["--format=%H %ct", "--no-show-signature"]);
         git(root, &args)
     };
-    let log = until
-        .as_ref()
-        .and_then(|_| log(&whole))
-        .or_else(|| log(&since))
+    let dated = dated(Some(&whole))
+        .or_else(|| dated(None))
         .unwrap_or_default();
+    let mut commits = String::new();
+    for (commit, time) in dated.lines().filter_map(|line| line.split_once(' ')) {
+        if time.parse::<i64>().is_ok_and(|time| time >= since) {
+            commits.push_str(commit);
+            commits.push('\n');
+        }
+    }
+    // Then the files of those commits only. Asking for the folders in the walk itself
+    // would compare the trees of every commit of the history. Without a commit, git
+    // would take `HEAD`.
+    let log = if commits.is_empty() {
+        String::new()
+    } else {
+        let mut args = original.to_vec();
+        args.extend(["log", "--no-walk", "--stdin"]);
+        args.extend(LOG_OF_FILES);
+        args.extend(folders.iter().map(String::as_str));
+        git_with_input(root, &args, &commits).unwrap_or_default()
+    };
     for commit in log.split('\u{1}').skip(1) {
         let mut lines = commit.lines();
         let Some(time) = lines
@@ -262,7 +307,7 @@ fn churn_from(
         for folder in touched {
             let entry = churn.entry(folder.clone()).or_default();
             entry.commits += 1;
-            // The log is newest first, but a merge can bring an older time.
+            // The commits come in no order of time.
             entry.last_commit = entry.last_commit.max(Some(time));
         }
     }
