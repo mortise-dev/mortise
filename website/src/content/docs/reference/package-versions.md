@@ -36,7 +36,8 @@ because it may lack a feature.
 | Health indicators per module, named `module:{lower case name}:{key}` | No | Yes. The index and the Summary show the runtime status per module |
 
 The picker of the Generate tab says which list it shows when that list is of another minor version
-than the app's, for example "for nwidart/laravel-modules 13.3".
+than the app's: "Built-in 13.3 list" before 13.4, and "Built-in 13.4 list until a read" on 13.5
+and later, until you read the generators of the app.
 
 ## nwidart/laravel-actuator
 

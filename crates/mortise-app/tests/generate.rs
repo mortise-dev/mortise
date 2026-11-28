@@ -128,11 +128,7 @@ fn the_picker_counts_the_generators_and_its_filter_opens_a_form() {
     generate_in(&mut harness, "Billing");
     harness.get_by_label("41 generators for Billing, and New module. Enter opens the form.");
     harness.get_by_role_and_label(Role::Heading, "Billing");
-    assert!(
-        harness
-            .query_by_label("for nwidart/laravel-modules 13.3")
-            .is_none()
-    );
+    assert!(harness.query_by_label_contains("Built-in").is_none());
     // Model is the current row; "Other" is left out while it is empty.
     let model = harness.get_by_role_and_label(Role::ListBoxOption, "Model");
     assert_eq!(model.accesskit_node().toggled(), Some(Toggled::True));
@@ -161,6 +157,8 @@ fn the_picker_counts_the_generators_and_its_filter_opens_a_form() {
             .get_by_role_and_label(Role::TextInput, "Policy name")
             .is_focused()
     );
+    // The form counts the generators as the picker does.
+    harness.get_by_label("41 generators, and New module");
     harness
         .query_by_label_contains("module:make-policy --no-interaction --ansi Billing")
         .unwrap();
@@ -181,22 +179,21 @@ fn the_picker_counts_the_generators_and_its_filter_opens_a_form() {
     common::wait_until(&mut harness, "the package is 13.2.0", |app| {
         app.app().is_some_and(|app| app.package.full() == "13.2.0")
     });
-    harness.get_by_label("for nwidart/laravel-modules 13.3");
+    harness.get_by_label("Built-in 13.3 list");
 }
 
 #[test]
 fn a_13_4_app_reads_its_generators_with_the_line_on_screen() {
-    let (desk, root) = desk();
-    common::package_version(&root, "v13.4.0");
+    // The narrowest window, where the mark must still fit beside the count.
+    let (mut desk, root) = desk();
+    desk.size = eframe::egui::vec2(960.0, 800.0);
+    common::package_version(&root, "v13.5.0");
     let mut harness = desk.start();
     generate_in(&mut harness, "Billing");
-    // The list shipped for 13.4, not marked, and the button with the line it runs.
-    harness.get_by_label("42 generators for Billing, and New module. Enter opens the form.");
-    assert!(
-        harness
-            .query_by_label_contains("for nwidart/laravel-modules")
-            .is_none()
-    );
+    // The list shipped for 13.4, marked beside the count, and the button with the line it runs.
+    let count = "42 generators for Billing, and New module. Enter opens the form.";
+    let mark = "Built-in 13.4 list until a read";
+    assert!(harness.get_by_label(mark).rect().max.x < harness.get_by_label(count).rect().min.x);
     harness
         .query_by_label_contains("module:generators --no-interaction --ansi --json")
         .unwrap();
@@ -209,7 +206,8 @@ fn a_13_4_app_reads_its_generators_with_the_line_on_screen() {
     );
     wait_for(&mut harness, "Read from shop-api at ");
     harness.get_by_role_and_label(Role::Button, "Read again");
-    harness.get_by_label("42 generators for Billing, and New module. Enter opens the form.");
+    harness.get_by_label(count);
+    assert!(harness.query_by_label(mark).is_none());
     // A read stays out of the history.
     assert!(ran(&mut harness, &desk, &root).is_empty());
 }

@@ -29,7 +29,8 @@ The picker lists the generators in groups, in this order: **In the app**, **Data
 Mortise does not place, such as one the app adds itself, goes to a last group, **Other**, sorted by name.
 
 - With a module selected, the line under the filter reads, for example,
-  "41 generators for Billing, and New module. Enter opens the form."
+  "41 generators for Billing, and New module. Enter opens the form." The form of a generator
+  gives the same count beside **Generator**: "41 generators, and New module".
 - With **All modules** selected, the picker lists New module only, with the line
   "Select a module in the index to generate files in it."
 - Typing in **Find a generator** filters by label and by artisan name.
@@ -49,8 +50,13 @@ Mortise reads the version of `nwidart/laravel-modules` from `composer.lock`.
 The 13.4.0 list adds `module:make-health-indicator` to the 13.3.0 list. The options of the other
 generators are the same in both lists, apart from `--dry-run` and `--json`.
 
-When the shipped list is of another minor version than the app's, the picker is marked, for example
-"for nwidart/laravel-modules 13.3".
+When the shipped list is of another minor version than the app's, a mark in the warning colour
+stands after the filter:
+
+- Before 13.4.0, or on a dev, branch or pre-release version: "Built-in 13.3 list". No read exists
+  for these versions, so the mark stays.
+- On 13.5.0 or later: "Built-in 13.4 list until a read". The mark goes away after you read the
+  generators of the app, and stays when the read fails.
 
 ### Read the generators of the app
 

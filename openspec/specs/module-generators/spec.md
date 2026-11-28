@@ -12,7 +12,8 @@ Mortise SHALL describe each generator by its name, group, description, arguments
 the keys of the package's generator description (P3). For an app with 13.4 or later it SHALL use the
 generators read from the app when the user read them, else the description it ships of 13.4.0. For an
 older app it SHALL use the description it ships of the 42 generators of 13.3.0. The picker MUST say
-"for nwidart/laravel-modules 13.x" when the shipped description is of another minor version.
+"Built-in 13.x list" when the shipped description is of another minor version, and "Built-in 13.4 list
+until a read" when the app can be read, until a read of its generators.
 
 #### Scenario: The shipped catalog
 - **WHEN** the Generate tab of Billing opens in an app with package 13.3.0
@@ -20,7 +21,7 @@ older app it SHALL use the description it ships of the 42 generators of 13.3.0. 
 
 #### Scenario: Another version
 - **WHEN** the app's `composer.lock` names `nwidart/laravel-modules` 13.2.0
-- **THEN** the picker is marked "for nwidart/laravel-modules 13.3"
+- **THEN** the picker is marked "Built-in 13.3 list"
 
 #### Scenario: The app's own generators
 - **WHEN** a 13.4 app has a generator of its own and the user reads the generators of the app

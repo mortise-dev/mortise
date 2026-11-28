@@ -16,8 +16,8 @@ use eframe::egui::{
 use mortise_core::{
     AppSnapshot, Catalog, FileAction, FileOutcome, Filled, GeneratedFile, Generator,
     GeneratorReport, Group, MODULE_MAKE, Module, NameRule, ReportedFile, RunnerKind, Severity,
-    app_relative, generator_gives_data, model_flag_of, replace_words, shipped_mark, with_dry_run,
-    with_json,
+    app_relative, generator_gives_data, gives_data, model_flag_of, replace_words, shipped_mark,
+    with_dry_run, with_json,
 };
 
 use crate::app::workspace::WorkAction;
@@ -877,14 +877,7 @@ fn picker(
     // The count line at the right of the field, and the mark of another version.
     let mid = field.center().y;
     let line = match module {
-        Some(module) => strings::generators_for(
-            catalog
-                .generators
-                .iter()
-                .filter(|generator| generator.name != MODULE_MAKE)
-                .count(),
-            &module.name,
-        ),
+        Some(module) => strings::generators_for(file_generators(catalog), &module.name),
         None => strings::SELECT_A_MODULE_TO_GENERATE.to_owned(),
     };
     draw::label(
@@ -901,7 +894,7 @@ fn picker(
             ui,
             pos2(field.right() + 10.0, mid),
             Align2::LEFT_CENTER,
-            &strings::for_package(version),
+            &strings::built_in_list(version, gives_data(&app.package)),
             ty::SECONDARY,
             pal.warn,
         );
@@ -1308,6 +1301,16 @@ fn form(
     (left_bottom.max(right_bottom), asked)
 }
 
+/// The generators of `catalog` that make files in a module: all but New module, which
+/// the picker and the form name apart.
+fn file_generators(catalog: &Catalog) -> usize {
+    catalog
+        .generators
+        .iter()
+        .filter(|generator| generator.name != MODULE_MAKE)
+        .count()
+}
+
 /// "Generator" with the label, the artisan name and "Change" (S9.2). Returns its
 /// bottom and whether "Change" was pressed.
 fn generator_field(
@@ -1319,8 +1322,8 @@ fn generator_field(
     generator: &Generator,
     inputs: &GenerateInputs<'_>,
 ) -> (f32, bool) {
-    let available = strings::available(catalog.generators.len());
-    let top = field_label(ui, pal, min, strings::GENERATOR, &available);
+    let count = strings::generator_count(file_generators(catalog));
+    let top = field_label(ui, pal, min, strings::GENERATOR, &count);
     let rect = Rect::from_min_size(pos2(min.x, top), vec2(width, size::FIELD_H));
     draw::outlined(ui, rect, radius::CONTROL, pal.surface, pal.line_2);
     let mid = rect.center().y;
