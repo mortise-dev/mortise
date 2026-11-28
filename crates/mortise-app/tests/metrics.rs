@@ -303,12 +303,16 @@ fn two_reads_give_a_figure_for_every_module_and_write_nothing() {
     harness.get_by_role_and_label(Role::ColumnHeader, "Route");
     harness.get_by_role_and_label(Role::Cell, "GET /billing/invoices/{invoice}");
     harness.get_by_role_and_label(Role::ColumnHeader, "Jobs/min");
-    // The en dash of a route says why it is one.
-    harness
+    // The en dash of a route says why it is one, on hover and to a screen reader.
+    let dash = harness
         .get_all_by_role_and_label(Role::Cell, "\u{2013}")
         .last()
-        .unwrap()
-        .hover();
+        .unwrap();
+    assert_eq!(
+        dash.accesskit_node().description().as_deref(),
+        Some("Jobs and database time belong to a module, not to a route.")
+    );
+    dash.hover();
     harness.run_steps(12);
     harness.get_by_label("Jobs and database time belong to a module, not to a route.");
 

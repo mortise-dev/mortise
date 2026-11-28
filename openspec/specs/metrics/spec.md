@@ -260,7 +260,7 @@ Figures SHALL be shown only while the newest read is at most 45 s old. Else the 
 
 #### Scenario: A route
 - **WHEN** Billing is selected after two reads
-- **THEN** Jobs/min and Database time of each route read an en dash, with the tooltip "Jobs and database time belong to a module, not to a route."
+- **THEN** Jobs/min and Database time of each route read an en dash, with the tooltip "Jobs and database time belong to a module, not to a route.", which is also the accessible description of the cell
 
 #### Scenario: An app with the label
 - **WHEN** Billing spends 2 s in database operations labelled `module="billing"` and 8 s in requests in the range
@@ -285,7 +285,7 @@ With a module selected in the index, the chart SHALL show that module and the ta
 - **THEN** the chart is titled "Requests per minute, Billing" and the table lists both routes
 
 ### Requirement: The chart follows the selected row
-The chart SHALL show the requests per minute between neighbouring kept reads over the chosen range, with straight segments in 1.5 px ink on a hairline grid, and no segment across a gap. It SHALL show the selected row, else everything in the scope. J, K, Down, Up, Home and End SHALL move the selected row while the table has focus. The chart SHALL have an accessible name and a text summary. While the kept reads began less than the range ago, so the line does not reach the left end of the axis, a line under the chart SHALL read "The chart fills while this tab is open." (not in the spec). The oldest kept read SHALL count as the start of the range when it is less than its own spacing inside it: the pace, or the step of the thinned reads.
+The chart SHALL show the requests per minute between neighbouring kept reads over the chosen range, with straight segments in 1.5 px ink on a hairline grid, and no segment across a gap. It SHALL show the selected row, else everything in the scope. J, K, Down, Up, Home and End SHALL move the selected row while the table has focus. The chart SHALL have an accessible name and a text summary. While the kept reads began less than the range ago, so the line does not reach the left end of the axis, a line under the chart SHALL read "The chart fills while this tab is open." (not in the spec). The line SHALL count as full when the first pair of reads it plots starts less than its own spacing inside the range: the pace, or the step of the thinned reads.
 
 #### Scenario: J moves the chart
 - **WHEN** the table has focus on Catalog and the user presses J
@@ -298,6 +298,10 @@ The chart SHALL show the requests per minute between neighbouring kept reads ove
 #### Scenario: A short session
 - **WHEN** two reads 15 s apart are kept and the range is 15 min
 - **THEN** the line under the chart reads "The chart fills while this tab is open."
+
+#### Scenario: A gap before the newest run
+- **WHEN** two reads are kept, the tab stays closed for 30 min, then two more reads are kept, and the range is 15 min
+- **THEN** the line under the chart still reads "The chart fills while this tab is open."
 
 ### Requirement: The tab says how old the last read is
 The Metrics tab SHALL read "read every 15 s, last read N s ago", where N counts up between reads by the clock of the reads.

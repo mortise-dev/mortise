@@ -633,19 +633,24 @@ impl MetricsStore {
         })
     }
 
-    /// `true` when the kept reads reach back to `span` before the newest read: the oldest kept read
-    /// is less than its own spacing (the pace, or a step once thinned) inside the span. False while
-    /// the reads began less than `span` ago.
+    /// `true` when the line of `span` reaches back to its start: the first pair of reads that
+    /// `steps(span)` plots is less than its own spacing (the pace, or a step once thinned) inside
+    /// the span. False while the reads began less than `span` ago, and while a gap leaves the start
+    /// of the span with no line.
     pub(crate) fn reaches(&self, span: Duration) -> bool {
         let Some((newest, _)) = self.latest else {
             return false;
         };
-        let (oldest, apart) = match (self.coarse.front(), self.fine.front()) {
-            (Some(read), _) => (read, STEP),
-            (None, Some(read)) => (read, self.every),
-            (None, None) => return false,
+        let Some((oldest, _)) = self
+            .since(span)
+            .zip(self.since(span).skip(1))
+            .find(|(before, read)| before.run == read.run && before.covered < read.covered)
+        else {
+            return false;
         };
-        newest.saturating_sub(oldest.at) + apart > span
+        let age = newest.saturating_sub(oldest.at);
+        let apart = if age > FINE { STEP } else { self.every };
+        age + apart > span
     }
 
     /// The steps between neighbouring kept reads from the oldest read that `change(span)` uses to
@@ -1267,6 +1272,12 @@ mod tests {
 
         store.push(secs(91), both(25.0, 53.0)).unwrap();
         assert_eq!(grew(&store, PACE, &route("/b")), Some(count(3.0)));
+
+        // After a gap of 30 min, the line of 15 min holds only the new run at its right end.
+        for at in [1_891, 1_906] {
+            store.push(secs(at), both(30.0, 60.0)).unwrap();
+        }
+        assert!(!store.reaches(secs(900)));
 
         // A gap longer than the fine part moves every read to the coarse part. The run after it
         // carries on from the totals and the covered time of the read before.

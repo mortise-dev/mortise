@@ -729,7 +729,10 @@ fn table(
                     pal.ink,
                 );
                 let named = draw::announce(ui, cell, Role::Cell, &text);
+                // The reason is also the description of the cell, for a screen reader.
                 if let Some(why) = why {
+                    ui.ctx()
+                        .accesskit_node_builder(named.id, |node| node.set_description(why));
                     draw::tooltip(named, pal, why);
                 }
             }
