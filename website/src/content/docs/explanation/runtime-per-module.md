@@ -35,14 +35,15 @@ components.
 
 The package also adds a component named `modules`. It lists each module and gives an error for one that
 is turned on but missing on disk. A module turned off registers no indicator. Since version 1.4.0,
-`nwidart/laravel-actuator` adds a `duration` detail to every component, `modules` too. Mortise reads
-the list with or without it. The `modules` component leaves the app's own components: what it says is
+`nwidart/laravel-actuator` adds a `duration` detail to every component, `modules` too. It says how long
+the check took. Mortise does not read it and does not show it. The `modules` component leaves the app's own components: what it says is
 shown in each module.
 
 ## The worst state wins
 
 A module can have several indicators. The index shows one mark per module, so Mortise needs one status.
-It takes the worst, in the order Spring uses: Down, then Out of service, then Up, then Unknown. One Down
+It takes the worst, in the order `nwidart/laravel-actuator` uses: Down, then Out of service, then Warning,
+then Up, then Unknown. Warning comes with version 1.4.0. One Down
 indicator makes the module Down, even if the others are Up. A module the `modules` component reports
 missing is Down.
 

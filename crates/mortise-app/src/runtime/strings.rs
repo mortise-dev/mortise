@@ -4,6 +4,8 @@ pub const STATUS: &str = "Status";
 pub const UP: &str = "Up";
 pub const DOWN: &str = "Down";
 pub const OUT_OF_SERVICE: &str = "Out of service";
+/// laravel-actuator 1.4.0 and later. Not in the spec.
+pub const WARNING: &str = "Warning";
 pub const RUNTIME_UNKNOWN: &str = "Unknown";
 pub const NO_ANSWER: &str = "No answer";
 pub const NOT_AUTHORIZED: &str = "Not authorized";

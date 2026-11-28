@@ -549,6 +549,8 @@ pub enum RuntimeMark {
     Down,
     /// Out of service: two bars.
     Bars,
+    /// Warning: an exclamation mark.
+    Bang,
     /// Unknown, no answer, not authorized: three dashes.
     Dashes,
 }
@@ -577,6 +579,10 @@ pub fn runtime_mark(ui: &Ui, rect: Rect, mark: RuntimeMark, color: Color32) {
         RuntimeMark::Bars => {
             painter.line_segment([at(3.6, 1.5), at(3.6, 10.5)], line(2.0));
             painter.line_segment([at(8.4, 1.5), at(8.4, 10.5)], line(2.0));
+        }
+        RuntimeMark::Bang => {
+            painter.line_segment([at(6.0, 1.2), at(6.0, 7.6)], line(1.9));
+            painter.line_segment([at(6.0, 9.4), at(6.0, 11.0)], line(1.9));
         }
         RuntimeMark::Dashes => {
             for (from, to) in [(1.0, 3.2), (4.9, 7.1), (8.8, 11.0)] {

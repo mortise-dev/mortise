@@ -75,6 +75,7 @@ impl Brief {
             Status::Up => (RuntimeMark::Up, strings::UP, Tone::Good),
             Status::Down => (RuntimeMark::Down, strings::DOWN, Tone::Bad),
             Status::OutOfService => (RuntimeMark::Bars, strings::OUT_OF_SERVICE, Tone::Warn),
+            Status::Warning => (RuntimeMark::Bang, strings::WARNING, Tone::Warn),
             Status::Unknown => (RuntimeMark::Dashes, strings::RUNTIME_UNKNOWN, Tone::Off),
         };
         Self { mark, word, tone }

@@ -104,7 +104,7 @@ Phase 3 reads the running app per module, over HTTP, from the actuator of the en
 choose. It needs no PHP and writes nothing.
 
 - Runtime status per module. The index marks each module by the worst of its own health
-  indicators: Down, Out of service, Up or Unknown. The Summary of a module has a runtime box with
+  indicators: Down, Out of service, Warning, Up or Unknown. The Summary of a module has a runtime box with
   those indicators and their detail. A module with no indicator of its own has no mark and no box.
 - The Metrics tab. It shows requests, response time, errors, jobs and database time for each
   module, read from the `prometheus` endpoint every 15 s while the tab is open and the window is

@@ -436,7 +436,7 @@ fn milestone_7_states() {
         let mut harness = desk.start();
         save(&format!("s6.5b-{suffix}"), &mut harness);
 
-        for letter in ['c', 'd', 'e', 'f', 'g', 'h', 'i'] {
+        for letter in ['c', 'd', 'e', 'f', 'g', 'h', 'i', 'j'] {
             let stub = common::runtime_state(letter);
             let mut desk = Desk::new();
             desk.theme = theme;
