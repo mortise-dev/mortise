@@ -142,6 +142,13 @@ pub fn wrong_weeks(value: &str) -> String {
     format!("--weeks takes a number from 1, not {value}.")
 }
 
+pub fn wrong_report_root(value: &str) -> String {
+    format!(
+        "--report-root takes the absolute app folder of the machine that wrote the reports, \
+         such as /var/www/html, not {value}."
+    )
+}
+
 pub fn wrong_repository(value: &str) -> String {
     format!("--repository takes owner/name, such as acme/shop-api, not {value}.")
 }

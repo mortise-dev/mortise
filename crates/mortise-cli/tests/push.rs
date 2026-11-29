@@ -338,6 +338,20 @@ fn a_shallow_clone_is_sent_without_commits_per_module_and_says_so() {
         billing["patch_coverage"],
         serde_json::json!({ "covered": 1, "statements": 2 })
     );
+    // Two reports that spell the same file in two ways merge by its path from there.
+    let dotted = reports.path().join("dotted.xml");
+    std::fs::write(&dotted, report(0, 1).replace("/ci/", "/ci/./")).unwrap();
+    let (billing, _) = dry_run(
+        &[
+            &merged[..5],
+            &[dotted.to_str().unwrap(), "--report-root", "/ci"],
+        ]
+        .concat(),
+    );
+    assert_eq!(
+        (&billing["coverage"], &billing["patch_coverage"]),
+        (&both, &both)
+    );
     let (billing, _) = dry_run(&["--base-commit", &first, "--report-root=/ci/Modules"]);
     assert_eq!(
         (&billing["coverage"], &billing["patch_coverage"]),

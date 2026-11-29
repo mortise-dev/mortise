@@ -84,11 +84,15 @@ On a shallow clone `mortise push` SHALL print one notice on standard error that 
 - **THEN** standard error names the report, Billing has null `errors` and 3 baseline entries, and the exit code is 0
 
 ### Requirement: The app folder of the reports is given with a flag
-`mortise push` SHALL take `--report-root <folder>`, the app folder on the machine that wrote the reports, as text. With it, a file of a report SHALL count for a module only when its path, with `.` and `..` resolved by name, starts with the folder of the module from that folder. A relative path SHALL start at the app folder. Without it, the folder of the module SHALL be looked for anywhere in the path, as before.
+`mortise push` SHALL take `--report-root <folder>`, the absolute app folder on the machine that wrote the reports. With it, each file of a report SHALL be named by its path from that folder, with `.` and `..` resolved by name and never past `/`, a drive or a share, before reports merge. A file SHALL count only for the module whose folder starts that path. Without it, the folder of the module SHALL be looked for anywhere in the path, as before.
 
 #### Scenario: The folder of the machine that ran the tests
 - **WHEN** `mortise push --dry-run --pull-request 7 --base-branch main --base-commit <first> --report-root /ci` runs in a full clone whose report names `/ci/Modules/Billing/app/Added.php`
 - **THEN** Billing has `patch_coverage` `{ "covered": 1, "statements": 2 }`
+
+#### Scenario: Two spellings of one file
+- **WHEN** the same push runs with `--report-root /ci` and two reports, one naming `/ci/Modules/Billing/app/Added.php` and one `/ci/./Modules/Billing/app/Added.php`, each running a different one of its two statements
+- **THEN** Billing has `coverage` and `patch_coverage` `{ "covered": 2, "statements": 2 }`
 
 #### Scenario: Another folder
 - **WHEN** the same push runs with `--report-root=/ci/Modules`

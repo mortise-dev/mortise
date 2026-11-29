@@ -19,7 +19,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use check::Format;
-use mortise_core::printable;
+use mortise_core::{ReportRoot, printable};
 
 /// `check` gives 0 or 1 from `mortise_core::CheckExit`. For `push`: sent, or not sent
 /// for a reason that must not fail the build.
@@ -161,19 +161,16 @@ fn folder(path: &mut Option<PathBuf>, command: &str, arg: OsString) -> Result<()
     Ok(())
 }
 
-/// The value of `--report-root`: a folder of another machine, kept as text. It is not
-/// made absolute here, since it names no folder of this computer.
+/// The value of `--report-root`: an absolute folder of another machine. It is not made
+/// absolute here, since it names no folder of this computer.
 fn report_root(
     args: &mut Args<impl Iterator<Item = OsString>>,
     name: &str,
     inline: Option<OsString>,
-) -> Result<String, String> {
-    args.text(
-        name,
-        inline,
-        |text| !text.trim().is_empty(),
-        |_| strings::missing_value(name),
-    )
+) -> Result<ReportRoot, String> {
+    let valid = |text: &str| ReportRoot::parse(text).is_some();
+    let text = args.text(name, inline, valid, strings::wrong_report_root)?;
+    ReportRoot::parse(&text).ok_or_else(|| strings::wrong_report_root(&text))
 }
 
 /// `check [PATH] [--coverage <clover.xml>] [--coverage-limit <0-100>] [--report-root <folder>]

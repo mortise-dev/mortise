@@ -10,8 +10,8 @@ use std::path::{Path, PathBuf};
 
 use mortise_core::{
     CoverageSettings, NoPatchCoverage, PushCi, PushContext, PushGit, ReadCache, ReadError,
-    ReadOptions, Repository, RulesSource, StaticAnalysisRead, TestDurationRead, byte_limit,
-    commit_time, push_document, read_app_cached, read_patch_coverage, read_repository,
+    ReadOptions, ReportRoot, Repository, RulesSource, StaticAnalysisRead, TestDurationRead,
+    byte_limit, commit_time, push_document, read_app_cached, read_patch_coverage, read_repository,
 };
 
 use crate::github::{self, GitHub};
@@ -32,8 +32,8 @@ pub(crate) struct Options {
     pub(crate) phpstan: Option<PathBuf>,
     /// The JUnit report, relative to the current folder. Wins over `mortise.json`.
     pub(crate) junit: Option<PathBuf>,
-    /// The app folder of the machine that made the reports, as text.
-    pub(crate) report_root: Option<String>,
+    /// The app folder of the machine that made the reports.
+    pub(crate) report_root: Option<ReportRoot>,
     /// The environment this run deploys to.
     pub(crate) environment: Option<String>,
     /// Build and print the document; send nothing.

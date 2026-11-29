@@ -248,8 +248,9 @@ milliseconds. Mortise runs no tests. The report is the one given with `--junit`,
 `tests.junit` of `mortise.json` names. Write it in the job before the push:
 `vendor/bin/phpunit --log-junit junit.xml`, or `vendor/bin/pest --log-junit junit.xml`.
 
-- A test case belongs to a module as a file of the coverage report does, also when the tests ran in a
-  container. A test case outside every module counts nowhere.
+- A test case belongs to a module by the rule of
+  [Which module a file of a report counts for](#which-module-a-file-of-a-report-counts-for), also
+  when the tests ran in a container. A test case outside every module counts nowhere.
 - Only a test case inside a `<testsuite>` counts, and only when its `file` ends in `.php`. Pest adds
   `::` and the name of the test after the file. That part is cut. Pest names a PHPUnit test class
   that it runs by the class, not by the file, so such a test counts nowhere. A test case without a
@@ -426,25 +427,31 @@ The last line counts what was sent: "Sent 12 past commits, back to 31 Aug 2026."
 
 ## Which module a file of a report counts for
 
-The coverage report and the report of PHPStan name each file by its path on the machine that wrote
-them. That machine can be a container, so its app folder can differ from the app folder on this
-computer. One rule matches a file to a module, for `modules[].coverage`, `modules[].patch_coverage`,
-`modules[].static_analysis.errors` and the coverage warnings of `mortise check`.
+The coverage report, the report of PHPStan and the JUnit report name each file by its path on the
+machine that wrote them. That machine can be a container, so its app folder can differ from the app
+folder on this computer. One rule matches a file to a module, for `modules[].coverage`,
+`modules[].patch_coverage`, `modules[].static_analysis.errors`, `modules[].test_duration_ms` and the
+coverage warnings of `mortise check`.
 
 - Without `--report-root`, a file counts for a module when the folder of the module, such as
   `Modules/Billing`, is in its path: at its start or after a `/`.
   `/var/www/html/Modules/Billing/app/Models/Invoice.php` counts for Billing. So does a folder of the
   same name deeper in the path, such as `vendor/acme/Modules/Billing/X.php`, and a file under two
   module folders counts for both.
-- With `--report-root <folder>`, a file counts only for the module whose folder holds it from that
-  folder. `.` and `..` are resolved by name first. A relative path starts at the app folder. With
-  `--report-root /var/www/html`, `/var/www/html/Modules/Billing/app/Models/Invoice.php` counts for
-  Billing, and `/var/www/html/vendor/acme/Modules/Billing/X.php` and
-  `/repo/other-app/Modules/Billing/X.php` count for no module.
+- With `--report-root <folder>`, each file is named by its path from that folder, and counts only
+  for the module whose folder starts that path. `.` and `..` are resolved by name first, and a `..`
+  never leaves `/`, the drive or the share. A relative path starts at the folder. A file outside
+  the folder counts nowhere. With `--report-root /var/www/html`,
+  `/var/www/html/Modules/Billing/app/Models/Invoice.php` counts for Billing, and
+  `/var/www/html/vendor/acme/Modules/Billing/X.php` and `/repo/other-app/Modules/Billing/X.php`
+  count for no module. Reports given with `--coverage` more than once merge by that path, so
+  `/var/www/html/./Modules/Billing/X.php` and `/var/www/html/Modules/Billing/X.php` are one file.
 
-The folder names a folder of the other machine, so Mortise does not look for it on this computer.
-Write it as the report does, with `/` or `\` between the parts: the case of each part counts. The
-baseline of PHPStan names its paths from its own folder and needs no flag.
+The folder is the absolute app folder of the other machine: `/var/www/html`, `C:\code\shop` or
+`\\server\share\shop`, with `/` or `\` between the parts. A relative folder is a usage error (exit 2).
+Mortise does not look for the folder on this computer. The case of a drive and a share does not
+count; the case of every other part does. A module whose folder is outside the app folder gets no
+file of a report. The baseline of PHPStan names its paths from its own folder and needs no flag.
 
 ## Related pages
 

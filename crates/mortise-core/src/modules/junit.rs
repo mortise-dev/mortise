@@ -8,8 +8,8 @@ use quick_xml::{Reader, XmlVersion};
 use serde::{Deserialize, Serialize};
 
 use crate::app::{inside_app, read_regular, shown};
-use crate::modules::in_folder;
 use crate::modules::module::Module;
+use crate::modules::{ReportRoot, in_folder};
 
 /// What a read takes from a JUnit report.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -42,11 +42,14 @@ pub(crate) struct TestsSettings {
 
 /// Sets the test duration of each module of the app in `root`, and gives what could not
 /// be read. `in_file` is the `tests` object of `mortise.json`, or why it is ignored.
+/// `report_root` is the app folder of the machine that made the report, when the user
+/// names it.
 pub(crate) fn read(
     root: &Path,
     modules: &mut [Module],
     take: &TestDurationRead,
     in_file: Result<TestsSettings, String>,
+    report_root: Option<&ReportRoot>,
 ) -> Vec<TestDurationFault> {
     let TestDurationRead::Report { report: given } = take else {
         return Vec::new();
@@ -79,12 +82,20 @@ pub(crate) fn read(
             return faults;
         }
     };
-    // The rule of the coverage report: a report made in a container counts too.
+    // The rule of the coverage report. With the app folder of the machine that made it,
+    // each file is named by its path from the app folder, and a file outside it is dropped.
+    let cases: Vec<(String, u64)> = match report_root {
+        None => cases,
+        Some(report_root) => cases
+            .into_iter()
+            .filter_map(|(file, nanos)| Some((report_root.path_in_app(&file)?, nanos)))
+            .collect(),
+    };
     for module in modules {
         let folder = shown(root, &module.dir);
         let nanos = cases
             .iter()
-            .filter(|(file, _)| in_folder(file, &folder, None))
+            .filter(|(file, _)| in_folder(file, &folder, report_root.is_some()))
             .fold(0_u64, |sum, (_, nanos)| sum.saturating_add(*nanos));
         // Rounded once, after the sum: half a millisecond goes up.
         let millis = nanos.saturating_add(500_000) / 1_000_000;

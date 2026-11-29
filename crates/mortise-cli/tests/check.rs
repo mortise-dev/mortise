@@ -85,6 +85,17 @@ fn without_a_problem_the_check_passes_unless_warnings_fail_it() {
     // The report was made in `/var/www/html`. From another folder no file of it counts.
     let output = check(&[path, "--fail-on", "warnings", "--report-root", "/srv/shop"]);
     assert_eq!(output.status.code(), Some(0), "{}", stdout(&output));
+    // A relative folder names no folder of that machine.
+    let output = check(&[path, "--report-root", "."]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(
+        stderr(&output).contains(
+            "--report-root takes the absolute app folder of the machine that wrote the \
+             reports, such as /var/www/html, not ."
+        ),
+        "{}",
+        stderr(&output)
+    );
 }
 
 #[test]

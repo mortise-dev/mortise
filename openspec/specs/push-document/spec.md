@@ -101,7 +101,7 @@ Each module of the push document SHALL carry `static_analysis`: `errors`, the me
 
 #### Scenario: The app folder of the report is given
 - **WHEN** the read is given `/var/www/html` as the app folder of the machine that made the reports
-- **THEN** the counts of Billing stay; given `/var/www`, no file of either report counts for Billing
+- **THEN** the counts of Billing stay; given `/var/www`, no file of the coverage, PHPStan or JUnit report counts for Billing
 
 #### Scenario: A read that takes no static analysis
 - **WHEN** the window or `mortise check` reads an app with a report and a baseline

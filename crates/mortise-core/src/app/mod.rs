@@ -19,7 +19,7 @@ use crate::modules::kind::Kinds;
 use crate::modules::layout::Layout;
 use crate::modules::module::{Module, ModuleState, ReadCache, find_modules};
 use crate::modules::phpstan::{self, StaticAnalysisFault, StaticAnalysisRead};
-use crate::modules::{in_folder, report_root};
+use crate::modules::{ReportRoot, in_folder};
 use crate::package::PackageData;
 
 #[cfg(feature = "watch")]
@@ -229,10 +229,10 @@ pub struct CoverageReport {
     /// them. They never leave the computer.
     #[serde(skip)]
     pub(crate) files: Vec<clover::FileCoverage>,
-    /// The app folder of the machine that made the report, from
-    /// [`ReadOptions::report_root`], as `in_folder` takes it.
+    /// The paths of `files` are from the app folder, as [`ReadOptions::report_root`] gave
+    /// them.
     #[serde(skip)]
-    pub(crate) root: Option<String>,
+    pub(crate) from_app: bool,
 }
 
 /// Everything Mortise knows about an app from one read of its folder.
@@ -590,9 +590,10 @@ pub struct ReadOptions {
     /// What the read takes from a JUnit report. Nothing, unless the caller asks.
     pub test_durations: TestDurationRead,
     /// The app folder of the machine that made the reports, given for this read only. A file
-    /// of a report then counts only for the module whose folder holds it from there. `None`
-    /// looks for the folder of the module anywhere in the path of the file.
-    pub report_root: Option<String>,
+    /// of a report then counts only for the module whose folder holds it from there, and
+    /// two reports merge by that path. `None` looks for the folder of the module anywhere in
+    /// the path of the file.
+    pub report_root: Option<ReportRoot>,
 }
 
 impl Default for ReadOptions {
@@ -724,9 +725,22 @@ pub fn read_app_cached(
     } else {
         clover::Lines::Skip
     };
+    // With the app folder of the machine that made a report, each file is named by its
+    // path from the app folder, before any merge. A file outside it is dropped.
+    let report_root = options.report_root.as_ref();
+    let from_app = |files: Vec<clover::FileCoverage>| match report_root {
+        None => files,
+        Some(report_root) => files
+            .into_iter()
+            .filter_map(|mut file| {
+                file.path = report_root.path_in_app(&file.path)?;
+                Some(file)
+            })
+            .collect(),
+    };
     let parse = |path: PathBuf| {
         let xml = read_regular(&path).ok()?;
-        Some((path, clover::read_report(&xml, lines).0))
+        Some((path, from_app(clover::read_report(&xml, lines).0)))
     };
     let named = in_file.report.as_ref().or(options.coverage_report.as_ref());
     // A report given for this read must be read; a fault is an error, not a fallback.
@@ -744,7 +758,7 @@ pub fn read_app_cached(
             let read = |path: &Path, lines| {
                 let xml = std::fs::read(path).map_err(|error| fault(path, error.to_string()))?;
                 match clover::read_report(&xml, lines) {
-                    (files, None) => Ok(files),
+                    (files, None) => Ok(from_app(files)),
                     (_, Some(message)) => Err(fault(path, message)),
                 }
             };
@@ -781,11 +795,10 @@ pub fn read_app_cached(
         .as_ref()
         .and_then(|check_report| check_report.as_ref().map(|(path, _)| path.clone()));
     let (report_path, report) = report.unzip();
-    let report_root = options.report_root.as_deref().map(report_root);
     let coverage_of = |report: Option<&Vec<clover::FileCoverage>>, folder: &str| {
         let mut total: Option<Coverage> = None;
         for file in report? {
-            if in_folder(&file.path, folder, report_root.as_deref()) {
+            if in_folder(&file.path, folder, report_root.is_some()) {
                 total.get_or_insert_default().add(file.coverage);
             }
         }
@@ -914,10 +927,15 @@ pub fn read_app_cached(
         &mut modules,
         &options.static_analysis,
         phpstan_in_file,
-        report_root.as_deref(),
+        report_root,
     );
-    let test_duration_faults =
-        junit::read(&root, &mut modules, &options.test_durations, tests_in_file);
+    let test_duration_faults = junit::read(
+        &root,
+        &mut modules,
+        &options.test_durations,
+        tests_in_file,
+        report_root,
+    );
 
     let findings = findings::find(&Subject {
         root: &root,
@@ -999,7 +1017,7 @@ pub fn read_app_cached(
             } else {
                 Vec::new()
             },
-            root: report_root,
+            from_app: report_root.is_some(),
         }),
         git,
         co_changes,

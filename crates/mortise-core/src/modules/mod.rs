@@ -12,90 +12,107 @@ pub(crate) mod module;
 pub(crate) mod phpstan;
 pub(crate) mod target;
 
-use std::borrow::Cow;
-
 /// True when `path`, a file as a report names it with `/` between the parts, is in
 /// `folder`, a module's folder relative to the app. One rule for every report that names
 /// files.
 ///
-/// `root` is the app folder of the machine that made the report, as [`report_root`] gives
-/// it, when the user names it. The path then counts only when it starts with `folder` from
-/// `root`, after `.` and `..` are resolved by name. A relative path starts at the app folder.
+/// `from_app` says that `path` is the path from the app folder that [`ReportRoot::path_in_app`]
+/// gave. It then counts only when it starts with `folder`.
 ///
-/// Without `root`, the folder of the machine is not known: it can be a container. The
-/// folder is then looked for inside the path: at its start, or after any `/`.
-pub(crate) fn in_folder(path: &str, folder: &str, root: Option<&str>) -> bool {
-    let starts = |path: &str, at: usize| {
-        path[at..].starts_with(folder) && path[at + folder.len()..].starts_with('/')
-    };
-    match root {
-        Some(root) => from_root(path, root).is_some_and(|path| starts(&path, 0)),
-        None => {
-            starts(path, 0)
-                || path
-                    .match_indices(folder)
-                    .any(|(at, _)| path[..at].ends_with('/') && starts(path, at))
-        }
-    }
+/// Otherwise the app folder of the machine that made the report is not known: it can be a
+/// container. The folder is then looked for inside the path: at its start, or after any `/`.
+pub(crate) fn in_folder(path: &str, folder: &str, from_app: bool) -> bool {
+    let starts =
+        |at: usize| path[at..].starts_with(folder) && path[at + folder.len()..].starts_with('/');
+    starts(0)
+        || !from_app
+            && path
+                .match_indices(folder)
+                .any(|(at, _)| path[..at].ends_with('/') && starts(at))
 }
 
-/// The app folder of the machine that made a report, as the user names it, in the form
-/// [`in_folder`] compares: `/` between the parts, `.` and `..` resolved by name.
-pub(crate) fn report_root(given: &str) -> String {
-    resolved(&given.replace('\\', "/")).into_owned()
+/// The app folder of the machine that made the reports, which the user names, such as
+/// `/var/www/html` in a container. It names a folder of another machine, so it is kept as
+/// text and never looked for on this computer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReportRoot {
+    /// `/`, a drive such as `c:`, or a share such as `//server/share`.
+    anchor: String,
+    parts: Vec<String>,
 }
 
-/// `path`, a file as a report names it, from `root`, which [`report_root`] gave, after `.`
-/// and `..` are resolved by name. A relative path is from the app folder already. `None`
-/// when the path is absolute and not under `root`.
-pub(crate) fn from_root<'a>(path: &'a str, root: &str) -> Option<Cow<'a, str>> {
-    fn rest<'p>(path: &'p str, root: &str) -> Option<&'p str> {
-        // `/var/www/x` or `C:/code/x`.
-        let absolute = path.starts_with('/')
-            || path
-                .split('/')
-                .next()
-                .is_some_and(|first| first.len() == 2 && first.ends_with(':'));
-        if !absolute {
-            return Some(path);
-        }
-        let rest = path.strip_prefix(root)?;
-        if root.ends_with('/') {
-            Some(rest)
-        } else {
-            rest.strip_prefix('/')
-        }
+impl ReportRoot {
+    /// The folder in `text`, with `/` or `\` between the parts. `None` when it is relative:
+    /// the paths of a report are absolute.
+    pub fn parse(text: &str) -> Option<Self> {
+        let (anchor, parts) = split(text);
+        (!anchor.is_empty()).then_some(Self { anchor, parts })
     }
-    match resolved(path) {
-        Cow::Borrowed(path) => rest(path, root).map(Cow::Borrowed),
-        Cow::Owned(path) => rest(&path, root).map(|rest| Cow::Owned(rest.to_owned())),
-    }
-}
 
-/// `path` with `.`, `..` and empty parts resolved by name. A path that starts with `/`
-/// keeps it. A `..` at the start stays, so it matches no folder below the start.
-fn resolved(path: &str) -> Cow<'_, str> {
-    let parts = || path.split('/').enumerate();
-    if !parts().any(|(at, part)| matches!(part, "." | "..") || (part.is_empty() && at > 0)) {
-        return Cow::Borrowed(path);
-    }
-    let mut kept: Vec<&str> = Vec::new();
-    for part in path.split('/') {
-        match part {
-            "" | "." => {}
-            ".." if kept.last().is_some_and(|last| *last != "..") => {
-                kept.pop();
+    /// The path of `path`, a file as a report names it, from the app folder, with `/`
+    /// between the parts. `.` and `..` are resolved by name, and a `..` never leaves the
+    /// drive, the share or `/`. A relative path is from this folder. `None` when the file
+    /// is not under this folder.
+    pub(crate) fn path_in_app(&self, path: &str) -> Option<String> {
+        let (anchor, parts) = split(path);
+        let parts = if anchor.is_empty() {
+            let mut full = self.parts.clone();
+            for part in &parts {
+                step(&mut full, part, true);
             }
-            part => kept.push(part),
-        }
+            full
+        } else if anchor == self.anchor {
+            parts
+        } else {
+            return None;
+        };
+        Some(parts.strip_prefix(&self.parts[..])?.join("/"))
     }
-    let start = if path.starts_with('/') { "/" } else { "" };
-    Cow::Owned(format!("{start}{}", kept.join("/")))
+}
+
+/// The anchor and the parts of `path`, with `/` or `\` between the parts, and `.` and `..`
+/// resolved by name. The anchor is `/`, a drive such as `c:`, a share such as
+/// `//server/share`, or empty for a relative path. A drive and a share are in lower case,
+/// as Windows compares them.
+fn split(path: &str) -> (String, Vec<String>) {
+    let path = path.replace('\\', "/");
+    let (anchor, rest) = if let Some(unc) = path.strip_prefix("//") {
+        let mut names = unc.splitn(3, '/');
+        let (server, share) = (names.next().unwrap_or(""), names.next().unwrap_or(""));
+        (
+            format!("//{server}/{share}").to_lowercase(),
+            names.next().unwrap_or(""),
+        )
+    } else if let Some(rest) = path.strip_prefix('/') {
+        ("/".to_owned(), rest)
+    } else if path.as_bytes().get(1) == Some(&b':') && path.as_bytes()[0].is_ascii_alphabetic() {
+        (path[..2].to_ascii_lowercase(), &path[2..])
+    } else {
+        (String::new(), path.as_str())
+    };
+    let mut parts = Vec::new();
+    for part in rest.split('/') {
+        step(&mut parts, part, !anchor.is_empty());
+    }
+    (anchor, parts)
+}
+
+/// Adds `part` to `parts`. A `..` removes the last part. With nothing to remove, it is
+/// dropped after an anchor and kept in a relative path.
+fn step(parts: &mut Vec<String>, part: &str, anchored: bool) {
+    match part {
+        "" | "." => {}
+        ".." if parts.last().is_some_and(|last| last != "..") => {
+            parts.pop();
+        }
+        ".." if anchored => {}
+        part => parts.push(part.to_owned()),
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{in_folder, report_root};
+    use super::{ReportRoot, in_folder};
 
     #[test]
     fn a_folder_is_found_at_the_start_of_a_path_or_after_a_slash() {
@@ -107,7 +124,7 @@ mod tests {
             // The second place counts when the first is only the start of a name.
             "/ci/MyModules/Billing/Modules/Billing/Invoice.php",
         ] {
-            assert!(in_folder(inside, folder, None), "{inside}");
+            assert!(in_folder(inside, folder, false), "{inside}");
         }
         for outside in [
             "/var/www/html/Modules/BillingMore/app/Invoice.php",
@@ -115,20 +132,26 @@ mod tests {
             "/var/www/html/Modules/Billing",
             "/var/www/html/app/Invoice.php",
         ] {
-            assert!(!in_folder(outside, folder, None), "{outside}");
+            assert!(!in_folder(outside, folder, false), "{outside}");
         }
     }
 
     #[test]
-    fn with_the_root_of_the_report_a_path_counts_only_from_that_root() {
-        let root = report_root("/repo/shop/");
-        let billing = |path: &str| in_folder(path, "Modules/Billing", Some(&root));
+    fn from_the_root_of_the_report_a_path_counts_only_under_it() {
+        let root = ReportRoot::parse("/repo/shop/").unwrap();
+        let billing = |path: &str| {
+            root.path_in_app(path)
+                .is_some_and(|path| in_folder(&path, "Modules/Billing", true))
+        };
         for inside in [
             "/repo/shop/Modules/Billing/app/Invoice.php",
             "/repo/shop/./Modules/Billing//app/Invoice.php",
             "/repo/shop/Modules/Other/../Billing/app/Invoice.php",
-            // A relative path is from the app folder.
+            // `..` stops at `/`.
+            "/../repo/shop/Modules/Billing/app/Invoice.php",
+            // A relative path is from the root.
             "Modules/Billing/app/Invoice.php",
+            "../shop/Modules/Billing/app/Invoice.php",
         ] {
             assert!(billing(inside), "{inside}");
         }
@@ -141,29 +164,58 @@ mod tests {
             // Another app in the same report.
             "/repo/other-app/Modules/Billing/app/Invoice.php",
             "/repo/shopping/Modules/Billing/app/Invoice.php",
+            "../../Modules/Billing/app/Invoice.php",
             // `..` is resolved before the folder is compared.
             "/repo/shop/Modules/Billing/../Other/X.php",
-            "../shop/Modules/Billing/app/Invoice.php",
+            // A share or a drive is not `/`.
+            "//repo/shop/Modules/Billing/X.php",
+            "C:/repo/shop/Modules/Billing/X.php",
         ] {
             assert!(!billing(outside), "{outside}");
         }
-        assert!(in_folder(
-            "/repo/shop/Modules/Billing/../Other/X.php",
-            "Modules/Other",
-            Some(&root)
-        ));
-        // A report made on Windows, and the root given with `\`.
-        let windows = report_root(r"C:\code\shop");
-        assert!(in_folder(
-            "C:/code/shop/Modules/Billing/app/Invoice.php",
-            "Modules/Billing",
-            Some(&windows)
-        ));
+        assert_eq!(
+            root.path_in_app("/repo/shop/Modules/Billing/../Other/X.php")
+                .as_deref(),
+            Some("Modules/Other/X.php")
+        );
+
+        // A report made on Windows, and the root given with `\`. The drive and the share
+        // keep their place, and their case does not count.
+        let drive = ReportRoot::parse(r"C:\code\shop").unwrap();
+        let file = "Modules/Billing/app/Invoice.php";
+        assert_eq!(
+            drive
+                .path_in_app(&format!("c:/code/shop/{file}"))
+                .as_deref(),
+            Some(file)
+        );
+        assert_eq!(drive.path_in_app(&format!("D:/../code/shop/{file}")), None);
+        assert_eq!(
+            drive
+                .path_in_app(&format!("C:/../code/shop/{file}"))
+                .as_deref(),
+            Some(file)
+        );
+        let share = ReportRoot::parse(r"\\Server\share\shop").unwrap();
+        assert_eq!(
+            share
+                .path_in_app(&format!("//server/share/shop/{file}"))
+                .as_deref(),
+            Some(file)
+        );
+        assert_eq!(
+            share.path_in_app(&format!("/server/share/shop/{file}")),
+            None
+        );
+        assert_eq!(
+            share.path_in_app(&format!("//server/share/../other/shop/{file}")),
+            None
+        );
         // The root `/`.
-        assert!(in_folder(
-            "/Modules/Billing/app/Invoice.php",
-            "Modules/Billing",
-            Some(&report_root("/"))
-        ));
+        let top = ReportRoot::parse("/").unwrap();
+        assert_eq!(top.path_in_app(&format!("/{file}")).as_deref(), Some(file));
+        // A relative root names no folder of the machine.
+        assert_eq!(ReportRoot::parse("."), None);
+        assert_eq!(ReportRoot::parse("shop"), None);
     }
 }

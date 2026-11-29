@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::app::{inside_app, lexical, read_regular, shown};
-use crate::modules::in_folder;
 use crate::modules::module::Module;
+use crate::modules::{ReportRoot, in_folder};
 
 /// What PHPStan says of one module, as counts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -71,14 +71,14 @@ fn text(path: &Path) -> String {
 /// Sets the static analysis of each module of the app in `root`, and gives what could
 /// not be read, and the report `mortise.json` names when [`inside_app`] takes it,
 /// absolute. `in_file` is the `phpstan` object of `mortise.json`, or why it is ignored.
-/// `report_root` is the app folder of the machine that made the report, as `in_folder`
-/// takes it.
+/// `report_root` is the app folder of the machine that made the report, when the user
+/// names it.
 pub(crate) fn read(
     root: &Path,
     modules: &mut [Module],
     take: &StaticAnalysisRead,
     in_file: Result<PhpstanSettings, String>,
-    report_root: Option<&str>,
+    report_root: Option<&ReportRoot>,
 ) -> (Vec<StaticAnalysisFault>, Option<PathBuf>) {
     let given = match take {
         StaticAnalysisRead::Nothing => return (Vec::new(), None),
@@ -114,6 +114,15 @@ pub(crate) fn read(
             let json = read_regular(&path).map_err(|error| error.to_string())?;
             read_report(&json)
         });
+        // With the app folder of the machine that made it, each file is named by its path
+        // from the app folder. A file outside it is dropped.
+        let files = files.map(|files| match report_root {
+            None => files,
+            Some(report_root) => files
+                .into_iter()
+                .filter_map(|(file, messages)| Some((report_root.path_in_app(&file)?, messages)))
+                .collect(),
+        });
         files
             .map_err(|message| faults.push(StaticAnalysisFault::Report { file, message }))
             .ok()
@@ -124,7 +133,7 @@ pub(crate) fn read(
             let folder = shown(root, &module.dir);
             files
                 .iter()
-                .filter(|(file, _)| in_folder(file, &folder, report_root))
+                .filter(|(file, _)| in_folder(file, &folder, report_root.is_some()))
                 .fold(0_u32, |sum, (_, messages)| sum.saturating_add(*messages))
         };
         modules.iter().map(count).collect::<Vec<u32>>()
