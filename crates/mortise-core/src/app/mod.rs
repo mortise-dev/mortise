@@ -84,12 +84,24 @@ pub(crate) fn reach(root: &Path, path: &Path) -> Option<PathBuf> {
     } else {
         path.to_owned()
     };
-    let share = root.components().next();
+    // A server and a share are found in any case.
+    let server = |part: Component<'_>| match part {
+        Component::Prefix(prefix) => match prefix.kind() {
+            Prefix::UNC(host, share) | Prefix::VerbatimUNC(host, share) => Some(format!(
+                r"{}\{}",
+                host.to_string_lossy().to_lowercase(),
+                share.to_string_lossy().to_lowercase()
+            )),
+            _ => None,
+        },
+        _ => None,
+    };
+    let share = root.components().next().and_then(server);
     let refused = !path.is_absolute()
         || path.components().any(|part| match part {
             Component::Prefix(prefix) => {
                 !matches!(prefix.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_))
-                    && Some(part) != share
+                    && (server(part).is_none() || server(part) != share)
             }
             Component::Normal(name) => cfg!(windows) && is_device(&name.to_string_lossy()),
             _ => false,
@@ -1068,9 +1080,11 @@ mod tests {
             assert_eq!(reach(root, Path::new(named)), Some(PathBuf::from(named)));
         }
         // Another server than the share of the app folder is refused on its text. The
-        // same share passes the text and is walked: not run here, it needs a server.
+        // same share, in any case, passes the text and is walked: not run here, it needs
+        // a server.
         let root = Path::new(r"\\host\share\app");
         assert_eq!(reach(root, Path::new(r"\\other\share\Modules")), None);
+        assert_eq!(reach(root, Path::new(r"\\host\other\Modules")), None);
     }
 
     #[cfg(unix)]
