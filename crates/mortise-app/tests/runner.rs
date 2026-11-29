@@ -307,6 +307,46 @@ fn the_history_moves_with_up_and_down_and_enter_runs_the_selected_command() {
 }
 
 #[test]
+fn presentation_mode_shows_the_home_folder_as_a_tilde_in_the_output() {
+    let (mut desk, root) = desk(&fake(""), &[]);
+    // A line of JSON that names the app, as `--json` writes it; the desk is the home folder.
+    let written = serde_json::json!({ "path": root }).to_string();
+    let started_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64
+        - 1_000;
+    let entry = Entry {
+        id: started_ms as u64,
+        args: vec!["module:list".to_owned()],
+        label: "module:list".to_owned(),
+        started_ms,
+        ended: Ended::Done { ms: 186 },
+        cut: false,
+    };
+    History::open(&desk.data_dir(), &root)
+        .record(entry, std::slice::from_ref(&written))
+        .unwrap();
+    let shown = |desk: &mut Desk, presenting: bool| {
+        desk.presenting = presenting;
+        let mut harness = desk.start();
+        chord(&mut harness, Modifiers::COMMAND | Modifiers::SHIFT, Key::H);
+        wait_for(&mut harness, "\"path\": ");
+        let row = harness.get_by_label_contains("\"path\": ");
+        row.accesskit_node().value().unwrap()
+    };
+    let as_written = serde_json::to_string(&root).unwrap();
+    assert_eq!(shown(&mut desk, false), format!("  \"path\": {as_written}"));
+    // `"/tmp/desk` of `"/tmp/desk/shop-api"` becomes `"~`.
+    let home = serde_json::to_string(desk.path()).unwrap();
+    let shortened = format!("\"~{}", &as_written[home.len() - 1..]);
+    assert_eq!(shown(&mut desk, true), format!("  \"path\": {shortened}"));
+    // Only the drawer changes: the history keeps the line as written.
+    let kept = History::open(&desk.data_dir(), &root).output(started_ms as u64);
+    assert_eq!(kept, vec![written]);
+}
+
+#[test]
 fn a_command_that_does_not_start_offers_the_settings_of_php() {
     let (desk, root) = desk("mortise-no-such-php artisan", &[]);
     let mut harness = desk.start();

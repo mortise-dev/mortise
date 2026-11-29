@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use eframe::egui::{self, Theme};
 use egui_kittest::Harness;
 use mortise_app::app::chrome::Chrome;
-use mortise_app::app::{Config, MortiseApp};
+use mortise_app::app::{Config, MortiseApp, Presentation};
 use mortise_core::testing::{Reply, StubActuator};
 use mortise_core::{AppEntry, Credentials, Environment, MetricsClock, Pace, Secrets, Settings};
 
@@ -55,6 +55,8 @@ pub struct Desk {
     /// asked already: the check runs on a thread whose repaint would land in any
     /// `Harness::run` of the test.
     pub checks_at_start: bool,
+    /// Presentation mode, with the folder of the desk as the home folder.
+    pub presenting: bool,
 }
 
 impl Desk {
@@ -74,6 +76,7 @@ impl Desk {
             // As the real window: updates are there, and nothing newer exists.
             updates: Some(FakeRelease::offering(None)),
             checks_at_start: false,
+            presenting: false,
         }
     }
 
@@ -162,6 +165,9 @@ impl Desk {
             pace: self.pace,
             updates: self.updates.clone(),
             metrics_clock: self.metrics_clock.clone(),
+            presentation: self.presenting.then(|| Presentation {
+                home: Some(self.path().to_path_buf()),
+            }),
         };
         let mut harness = Harness::builder()
             .with_size(self.size)

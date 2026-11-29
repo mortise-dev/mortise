@@ -637,6 +637,9 @@ pub struct Inputs<'a> {
     /// True while a command runs in any app: the bar is one for the window, so
     /// Close stays off then.
     pub any_running: bool,
+    /// In presentation mode, the home folder: the output shows it as `~` (deviation S89).
+    /// `None` shows the output as written.
+    pub home: Option<&'a Path>,
     /// True while the keyboard is in use: focus rings are drawn.
     pub keyboard: bool,
     pub mac: bool,
@@ -1300,6 +1303,7 @@ fn current_body(
         &current.output,
         &notes,
         true,
+        inputs.home,
     );
 
     if let Some((text, galley)) = sentence {
@@ -1452,7 +1456,8 @@ fn scroll_bar_room(ui: &Ui) -> f32 {
 
 /// Lines of output in `rect`, as rows of the runner line height: only the rows in
 /// view are laid out, so a long output stays quick. `first` is a line before the
-/// output, `notes` lines after it, both dim.
+/// output, `notes` lines after it, both dim. With `home`, the output shows that
+/// folder as `~`; `first` and `notes` stay as they are.
 #[allow(clippy::too_many_arguments)]
 fn output_rows(
     ui: &mut Ui,
@@ -1463,6 +1468,7 @@ fn output_rows(
     output: &Output,
     notes: &[String],
     stick: bool,
+    home: Option<&Path>,
 ) {
     let skip = usize::from(first.is_some());
     let rows = skip + output.rows.len() + notes.len();
@@ -1472,6 +1478,7 @@ fn output_rows(
             text: text.to_owned(),
         }]
     };
+    let homes = home.map(home_forms).unwrap_or_default();
     let room = scroll_bar_room(ui);
     ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
         ui.spacing_mut().item_spacing = Vec2::ZERO;
@@ -1489,8 +1496,10 @@ fn output_rows(
                         let line = first.unwrap_or_default();
                         (dim(line), line.to_owned())
                     } else if let Some(spans) = output.rows.get(row - skip) {
+                        let mut spans = spans.clone();
+                        shorten_home(&mut spans, &homes);
                         let plain = spans.iter().map(|span| span.text.as_str()).collect();
-                        (spans.clone(), plain)
+                        (spans, plain)
                     } else {
                         let note = &notes[row - skip - output.rows.len()];
                         (dim(note), note.clone())
@@ -1588,6 +1597,7 @@ fn history_body(
             output,
             &[],
             false,
+            inputs.home,
         );
     }
 }
@@ -1655,9 +1665,124 @@ fn result_of(ended: &Ended) -> (Mark, String) {
     }
 }
 
+/// The forms of `home` that output writes: as it is, in a JSON string as serde writes
+/// it, and as PHP writes it, with `/` escaped too. A trailing separator is dropped.
+/// None for a root, which every path starts with.
+fn home_forms(home: &Path) -> Vec<String> {
+    if home.parent().is_none() {
+        return Vec::new();
+    }
+    let plain = home.display().to_string();
+    let plain = plain.trim_end_matches(['/', '\\']).to_owned();
+    let json = serde_json::to_string(&plain).unwrap_or_default();
+    let json = json.trim_matches('"').to_owned();
+    let php = json.replace('/', "\\/");
+    let mut forms = vec![plain, json, php];
+    forms.dedup();
+    forms
+}
+
+/// Shows the home folder as `~` where a path starts with it, as `tilde()` does for a
+/// path. The match is made on the whole line, so a style that changes inside a path
+/// does not hide it; the `~` takes the style of the first character of the folder.
+fn shorten_home(spans: &mut [Span], homes: &[String]) {
+    let line: String = spans.iter().map(|span| span.text.as_str()).collect();
+    let ranges = home_ranges(&line, homes);
+    if ranges.is_empty() {
+        return;
+    }
+    let mut at = 0;
+    for span in spans {
+        let mut text = String::with_capacity(span.text.len());
+        for (i, c) in span.text.char_indices() {
+            let i = at + i;
+            match ranges.iter().find(|range| range.contains(&i)) {
+                Some(range) if range.start == i => text.push('~'),
+                Some(_) => {}
+                None => text.push(c),
+            }
+        }
+        at += span.text.len();
+        span.text = text;
+    }
+}
+
+/// The byte ranges of `line` that hold one of `homes` at the start of a path. A path
+/// in quotes ends at a separator or at its closing quote, so a sibling folder such as
+/// `"/home/sam backup"` is not one.
+fn home_ranges(line: &str, homes: &[String]) -> Vec<std::ops::Range<usize>> {
+    // A character that can be part of a name in a path.
+    let in_name = |c: char| c.is_alphanumeric() || "._-~".contains(c);
+    let separator = |c: char| c == '/' || c == '\\';
+    let mut ranges: Vec<std::ops::Range<usize>> = Vec::new();
+    for home in homes {
+        for (start, _) in line.match_indices(home.as_str()) {
+            let end = start + home.len();
+            let before = line[..start].chars().last();
+            let after = line[end..].chars().next();
+            let starts = before.is_none_or(|c| !in_name(c) && !separator(c));
+            let ends = match (before, after) {
+                (_, None) => true,
+                (_, Some(c)) if separator(c) => true,
+                (Some(quote @ ('"' | '\'')), Some(c)) => c == quote,
+                (_, Some(c)) => !in_name(c),
+            };
+            let taken = ranges
+                .iter()
+                .any(|range| range.start < end && start < range.end);
+            if starts && ends && !taken {
+                ranges.push(start..end);
+            }
+        }
+    }
+    ranges
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_home_folder_is_shortened_only_where_a_path_starts_with_it() {
+        let shown = |home: &str, texts: &[&str]| -> String {
+            let mut spans: Vec<Span> = texts
+                .iter()
+                .map(|text| Span {
+                    style: Style::Text,
+                    text: (*text).to_owned(),
+                })
+                .collect();
+            shorten_home(&mut spans, &home_forms(Path::new(home)));
+            spans.into_iter().map(|span| span.text).collect()
+        };
+        let home = "/Users/sam";
+        assert_eq!(
+            shown(home, &[r#"  "path": "/Users/sam/code/shop-api","#]),
+            r#"  "path": "~/code/shop-api","#
+        );
+        assert_eq!(shown(home, &["cd /Users/sam && ls"]), "cd ~ && ls");
+        // A trailing separator of the home folder, and a style that changes in the path.
+        assert_eq!(shown("/Users/sam/", &["/Users/", "sam/code"]), "~/code");
+        // Another folder that starts with the same letters, a sibling in quotes, the
+        // folder inside another, and a root.
+        assert_eq!(shown(home, &["/Users/sam", "uel/x"]), "/Users/samuel/x");
+        assert_eq!(
+            shown(home, &[r#""/Users/sam backup/x""#]),
+            r#""/Users/sam backup/x""#
+        );
+        assert_eq!(shown(home, &["/mnt/Users/sam/x"]), "/mnt/Users/sam/x");
+        assert_eq!(shown("/", &["/x"]), "/x");
+        // JSON as PHP writes it, and a quote that JSON escapes.
+        assert_eq!(shown(home, &[r#""\/Users\/sam\/code""#]), r#""~\/code""#);
+        assert_eq!(
+            shown(r#"/Users/s"m"#, &[r#""/Users/s\"m/code""#]),
+            r#""~/code""#
+        );
+        // A folder of Windows, as written and in JSON.
+        let home = r"C:\Users\sam";
+        assert_eq!(shown(home, &[r"C:\Users\sam\code"]), r"~\code");
+        assert_eq!(shown(home, &[r#""C:\\Users\\sam\\code""#]), r#""~\\code""#);
+    }
 
     #[test]
     fn the_harpoon_is_drawn_as_an_arrow() {
