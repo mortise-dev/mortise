@@ -131,6 +131,13 @@ impl Layout {
             LayoutKey::StatusesFile,
             &mut layout.statuses_file,
         );
+        // Each path as a read opens it, so that the layout and the modules agree. A path
+        // that a read does not open is kept as the config gives it.
+        for path in [&mut layout.modules_dir, &mut layout.statuses_file] {
+            if let Some(reached) = crate::app::reach(root, path) {
+                *path = reached;
+            }
+        }
 
         (layout, Some(config))
     }

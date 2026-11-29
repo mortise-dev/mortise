@@ -529,10 +529,23 @@ fn a_file_or_a_folder_of_the_app_is_not_opened_through_a_link() {
     let php = php.replace("base_path('Modules')", "base_path('../Modules')");
     std::fs::write(&config, php).unwrap();
     symlink(&reached, base.path().join("shop")).unwrap();
-    assert_eq!(
-        read_app(&base.path().join("shop")).unwrap().modules.len(),
-        6
+    let snapshot = read_app(&base.path().join("shop")).unwrap();
+    assert_eq!(snapshot.modules.len(), 6);
+    // The layout names the folder that the modules were read from.
+    assert!(
+        snapshot.modules[0]
+            .dir
+            .starts_with(&snapshot.layout.modules_dir)
     );
+
+    // Outside the app folder, a link below the folder it shares with the app is not
+    // followed either.
+    symlink(outside.path(), outside.path().join("again")).unwrap();
+    let php = std::fs::read_to_string(&config)
+        .unwrap()
+        .replace("base_path('../Modules')", "base_path('../again/Modules')");
+    std::fs::write(&config, php).unwrap();
+    assert!(read_app(&reached).unwrap().modules.is_empty());
 
     std::fs::remove_file(reached.join("composer.lock")).unwrap();
     symlink(

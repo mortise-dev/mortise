@@ -66,83 +66,72 @@ pub(crate) fn is_file_in(base: &Path, name: &str) -> bool {
 /// of the app in `root` names. `None` when it opens nothing there.
 ///
 /// Inside the app folder the path must pass [`inside_app`], and the path it checked is
-/// opened. Outside, it is a layout the user chose. On Unix it is the folder that the
-/// system reaches, which follows `link/..` to the parent of the target. On Windows,
-/// which resolves `..` on the text, the path is refused on its text when it is not
-/// absolute, when it is on a server other than the share of the app folder, or when a
-/// part is a device or a short name such as `SHOPAP~1`, which can name the app folder.
+/// opened. Outside, it is a layout the user chose, read where the system finds it, but no
+/// part below the deepest folder it shares with the app folder may be a link. On Windows
+/// a junction counts as a link. The parts are asked for one by one, without following a
+/// link, so a junction, a short name or another spelling of a folder never leads past a
+/// link. Before that walk, the text refuses what the walk itself would open: a path that
+/// is not absolute, a server other than the share of the app folder, a device of Windows.
 pub(crate) fn reach(root: &Path, path: &Path) -> Option<PathBuf> {
-    use std::path::Component;
-    let (root, given) = (lexical(root), path);
-    let path = lexical(given);
-    if let Some(inside) = inside_part(&root, &path) {
-        return inside_app(&root, &inside).ok();
+    use std::path::{Component, Prefix};
+    let root = lexical(root);
+    if let Ok(inside) = lexical(path).strip_prefix(&root) {
+        return inside_app(&root, inside).ok();
     }
-    if !cfg!(windows) {
-        let reached = real_root(given).ok()?;
-        // The spelling of the config is kept when it names the same folder.
-        let same = std::fs::canonicalize(&path).is_ok_and(|real| real == reached);
-        return Some(if same { path } else { reached });
-    }
-    let share = root.components().next().map(spelling);
+    // Windows resolves `..` on the text. Unix resolves it as it walks, below.
+    let path = if cfg!(windows) {
+        lexical(path)
+    } else {
+        path.to_owned()
+    };
+    let share = root.components().next();
     let refused = !path.is_absolute()
         || path.components().any(|part| match part {
             Component::Prefix(prefix) => {
-                let disk = matches!(
-                    prefix.kind(),
-                    std::path::Prefix::Disk(_) | std::path::Prefix::VerbatimDisk(_)
-                );
-                !disk && Some(spelling(part)) != share
+                !matches!(prefix.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_))
+                    && Some(part) != share
             }
-            Component::Normal(name) => {
-                let name = name.to_string_lossy();
-                is_device(&name) || is_short_name(&name)
-            }
+            Component::Normal(name) => cfg!(windows) && is_device(&name.to_string_lossy()),
             _ => false,
         });
-    (!refused).then_some(path)
-}
-
-/// The part of `path` inside the folder `root`, or `None` when `path` is outside it.
-/// Windows finds a name in any case and without the dots and spaces at its end, so the
-/// parts are compared in that form there.
-fn inside_part(root: &Path, path: &Path) -> Option<PathBuf> {
-    if !cfg!(windows) {
-        return path.strip_prefix(root).ok().map(Path::to_owned);
+    if refused {
+        return None;
     }
+    // The folders that the path shares with the app folder, as written: the user chose them.
+    let shared = path
+        .components()
+        .zip(root.components())
+        .take_while(|(part, of_root)| part == of_root)
+        .count();
     let mut parts = path.components();
-    for part in root.components() {
-        if spelling(part) != spelling(parts.next()?) {
-            return None;
+    let mut walked: PathBuf = parts.by_ref().take(shared).collect();
+    let mut below = 0;
+    for part in parts {
+        match part {
+            Component::Normal(name) => {
+                walked.push(name);
+                below += 1;
+                if std::fs::symlink_metadata(&walked).is_ok_and(|found| found.is_symlink()) {
+                    return None;
+                }
+            }
+            Component::ParentDir if below > 0 => {
+                walked.pop();
+                below -= 1;
+            }
+            // Unix follows `link/..` to the parent of the target: a shared folder that is
+            // a link is resolved first, where the system would go.
+            Component::ParentDir => {
+                if std::fs::symlink_metadata(&walked).is_ok_and(|found| found.is_symlink()) {
+                    walked = std::fs::canonicalize(&walked).ok()?;
+                }
+                walked.pop();
+            }
+            Component::Prefix(_) | Component::RootDir => walked.push(part),
+            Component::CurDir => {}
         }
     }
-    Some(parts.as_path().to_owned())
-}
-
-/// One part of a path in the form that Windows compares: in lower case, without dots
-/// and spaces at its end, and a verbatim `\\?\C:` or `\\?\UNC\` as `C:` or `\\`.
-fn spelling(part: std::path::Component<'_>) -> String {
-    use std::path::{Component, Prefix};
-    let text = match part {
-        Component::Prefix(prefix) => match prefix.kind() {
-            Prefix::Disk(drive) | Prefix::VerbatimDisk(drive) => format!("{}:", char::from(drive)),
-            Prefix::UNC(server, share) | Prefix::VerbatimUNC(server, share) => format!(
-                r"\\{}\{}",
-                server.to_string_lossy(),
-                share.to_string_lossy()
-            ),
-            _ => part.as_os_str().to_string_lossy().into_owned(),
-        },
-        _ => part.as_os_str().to_string_lossy().into_owned(),
-    };
-    text.trim_end_matches(['.', ' ']).to_lowercase()
-}
-
-/// True for a short name of Windows, such as `SHOPAP~1`: a `~` and a digit.
-fn is_short_name(name: &str) -> bool {
-    name.split('~')
-        .skip(1)
-        .any(|rest| rest.starts_with(|c: char| c.is_ascii_digit()))
+    Some(walked)
 }
 
 /// The file in the app in `root` that `named` stands for, a path that a file of the
@@ -1066,32 +1055,34 @@ mod tests {
             // Relative to the current folder of the drive, or of the current drive.
             "C:Modules",
             r"\Modules",
-            // A short name can be the app folder.
-            r"C:\ci\APP~1\Modules",
         ] {
             assert_eq!(reach(root, Path::new(named)), None, "{named}");
         }
-        for named in [r"C:\ci\shared\Modules", r"D:\Modules", r"\\?\D:\Modules"] {
+        // A short name, as on the runners of GitHub, is a name like another.
+        let root = Path::new(r"C:\Users\RUNNER~1\AppData\Local\Temp\app");
+        for named in [
+            r"C:\Users\RUNNER~1\AppData\Local\Temp\shared\Modules",
+            r"D:\Modules",
+            r"\\?\D:\Modules",
+        ] {
             assert_eq!(reach(root, Path::new(named)), Some(PathBuf::from(named)));
         }
-        // Another spelling of the app folder is the app folder, checked as such.
-        for named in [
-            r"C:\ci\app\Modules",
-            r"c:\CI\App\Modules",
-            r"C:\ci\app.\Modules",
-            r"C:\ci\app \Modules",
-            r"\\?\C:\ci\app\Modules",
-        ] {
-            assert_eq!(
-                reach(root, Path::new(named)),
-                Some(root.join("Modules")),
-                "{named}"
-            );
-        }
-        // The user opened the app on that share.
+        // Another server than the share of the app folder is refused on its text. The
+        // same share passes the text and is walked: not run here, it needs a server.
         let root = Path::new(r"\\host\share\app");
-        assert!(reach(root, Path::new(r"\\HOST\share\shared\Modules")).is_some());
         assert_eq!(reach(root, Path::new(r"\\other\share\Modules")), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_beside_the_app_that_is_not_there_yet_is_reached_to_be_watched() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path().join("app");
+        std::fs::create_dir(&root).unwrap();
+        assert_eq!(
+            reach(&root, &root.join("../Modules")),
+            Some(folder.path().join("Modules"))
+        );
     }
 
     #[test]
