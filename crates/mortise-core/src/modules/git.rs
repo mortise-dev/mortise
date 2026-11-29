@@ -393,7 +393,9 @@ pub(crate) fn read(root: &Path) -> Git {
 
 /// Counts the commits of the last [`CHURN_DAYS`] days for each folder, finds when each
 /// was last touched, and counts the commits that touched two modules. `folders` are
-/// paths relative to `root`, with `/`. `names` holds the module name of each folder.
+/// paths relative to `root` with `/`, or whole paths for a folder outside `root`.
+/// `names` holds the module name of each folder. A folder outside the repository has
+/// no churn and counts for no pair.
 pub(crate) fn history(root: &Path, folders: &[String], names: &[&str]) -> History {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -429,10 +431,10 @@ fn period_before(time: i64) -> i64 {
 }
 
 /// The end of a `git log` call that gives each commit as a marker with its time, then
-/// the files it touched, relative to the app folder. Each part ends with a NUL, so a
-/// path is as it is: git would otherwise put a path with a quote or a tab in quotes.
-/// [`each_commit`] reads the output.
-const LOG_OF_FILES: [&str; 8] = [
+/// the files it touched, relative to the top of the repository. Each part ends with a
+/// NUL, so a path is as it is: git would otherwise put a path with a quote or a tab in
+/// quotes. [`each_commit`] reads the output.
+const LOG_OF_FILES: [&str; 7] = [
     "--format=%x01%ct",
     "-z",
     // The first commit of a repository lists its files, whatever `log.showRoot` says.
@@ -440,7 +442,6 @@ const LOG_OF_FILES: [&str; 8] = [
     // A setting can print the state of the signature, and start a program for it.
     "--no-show-signature",
     "--name-only",
-    "--relative",
     // A moved file counts for the folder it left and the one it joined. Finding a
     // rename compares file contents, which a clone without blobs has to download.
     "--no-renames",
@@ -522,12 +523,23 @@ fn history_from(
 ) -> History {
     let mut churn: BTreeMap<String, Churn> = BTreeMap::new();
     let mut together: BTreeMap<[&str; 2], u32> = BTreeMap::new();
-    if folders.is_empty() {
+    // Git walks from the top of the repository, so a module folder beside the app folder
+    // counts too. Each folder that is in the repository, by its place in `folders`, and
+    // its path from the top.
+    let Some((top, inside)) = from_top(root, folders) else {
+        return History {
+            churn,
+            co_changes: None,
+        };
+    };
+    if inside.is_empty() {
         return History {
             churn,
             co_changes: Some(Vec::new()),
         };
     }
+    let paths: Vec<String> = inside.iter().map(|(_, path)| path.clone()).collect();
+    let root = top.as_path();
 
     // A past commit is counted in its own history, not in one that stands in for it.
     let original: &[&str] = match until {
@@ -570,13 +582,14 @@ fn history_from(
         let mut args = original.to_vec();
         args.extend(["log", "--no-walk", "--stdin"]);
         args.extend(LOG_OF_FILES);
-        args.extend(folders.iter().map(String::as_str));
+        args.extend(paths.iter().map(String::as_str));
         let log = git_with_input(root, &args, &commits);
         read &= log.is_some();
         log.unwrap_or_default()
     };
-    each_commit(&log, folders, |time, touched| {
-        for folder in touched {
+    each_commit(&log, &paths, |time, touched| {
+        let touched: Vec<usize> = touched.iter().map(|path| inside[*path].0).collect();
+        for folder in &touched {
             let entry = churn.entry(folders[*folder].clone()).or_default();
             entry.commits += 1;
             // The commits come in no order of time.
@@ -589,7 +602,8 @@ fn history_from(
     // A folder that was quiet in the window: when was it touched at all? As in the
     // window, a commit counts also on a branch whose change a merge did not keep, and
     // a merge does not.
-    for folder in folders {
+    for (folder, path) in &inside {
+        let folder = &folders[*folder];
         if churn.contains_key(folder) {
             continue;
         }
@@ -597,7 +611,7 @@ fn history_from(
         args.extend(["log", "-1", "--full-history", "--no-merges"]);
         args.extend(["--format=%ct", "--no-show-signature", from]);
         args.extend(until.as_deref());
-        args.extend(["--", folder]);
+        args.extend(["--", path]);
         let last = git(root, &args).and_then(|time| time.trim().parse().ok());
         churn.insert(
             folder.clone(),
@@ -617,15 +631,56 @@ fn history_from(
     }
 }
 
+/// The top folder of the repository of `root`, as the file system names it.
+fn top(root: &Path) -> Option<PathBuf> {
+    git(root, &["rev-parse", "--show-toplevel"])
+        .and_then(|top| std::fs::canonicalize(top.trim_end_matches(['\n', '\r'])).ok())
+}
+
+/// `path` relative to `top`, with `/`, as git prints a path. Empty for `top` itself.
+/// `None` when `path` is not below `top`.
+fn below(top: &Path, path: &Path) -> Option<String> {
+    let parts: Vec<String> = path
+        .strip_prefix(top)
+        .ok()?
+        .components()
+        .map(|part| part.as_os_str().to_string_lossy().into_owned())
+        .collect();
+    Some(parts.join("/"))
+}
+
+/// The top of the repository of `root`, and each of `folders` that is below it, as its
+/// place in `folders` and its path from the top. `folders` are as [`history`] takes them.
+/// `None` when git cannot name the top.
+fn from_top(root: &Path, folders: &[String]) -> Option<(PathBuf, Vec<(usize, String)>)> {
+    let top = top(root)?;
+    let prefix = below(&top, &std::fs::canonicalize(root).ok()?)?;
+    let inside = folders
+        .iter()
+        .enumerate()
+        .filter_map(|(place, folder)| {
+            let path = if Path::new(folder).is_absolute() {
+                // A folder outside the app, by the path the file system reads today.
+                below(&top, &std::fs::canonicalize(folder).ok()?)?
+            } else if prefix.is_empty() {
+                // A folder of the app, which a past commit may hold and the checkout not.
+                folder.clone()
+            } else {
+                format!("{prefix}/{folder}")
+            };
+            (!path.is_empty()).then_some((place, path))
+        })
+        .collect();
+    Some((top, inside))
+}
+
 /// For each folder in `dirs`, the files git cannot restore: changed, staged,
 /// added, deleted and untracked. Ignored files are left out. `None` for a folder
 /// git cannot tell about: outside the repository of `root`, a repository of its
 /// own such as a submodule, or every folder when git fails.
 pub(crate) fn uncommitted(root: &Path, dirs: &[PathBuf]) -> Vec<Option<u32>> {
     let unknown = vec![None; dirs.len()];
-    let Some(top) = git(root, &["rev-parse", "--show-toplevel"])
-        .and_then(|top| std::fs::canonicalize(top.trim_end_matches(['\n', '\r'])).ok())
-    else {
+    let Some(top) = top(root) else {
         return unknown;
     };
     // Each folder relative to the top of the repository, with `/`, as git prints
@@ -643,13 +698,7 @@ pub(crate) fn uncommitted(root: &Path, dirs: &[PathBuf]) -> Vec<Option<u32>> {
             if nested {
                 return None;
             }
-            let parts: Vec<String> = dir
-                .strip_prefix(&top)
-                .ok()?
-                .components()
-                .map(|part| part.as_os_str().to_string_lossy().into_owned())
-                .collect();
-            (!parts.is_empty()).then(|| parts.join("/"))
+            below(&top, &dir).filter(|folder| !folder.is_empty())
         })
         .collect();
     let mut counts: Vec<Option<u32>> = relative
