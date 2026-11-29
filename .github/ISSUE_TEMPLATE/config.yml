@@ -3,3 +3,6 @@ contact_links:
   - name: Mortise Cloud
     url: https://mortisecloud.com
     about: History, comparison over time, several apps and teams belong to Mortise Cloud, the paid service beside Mortise.
+  - name: A security problem
+    url: https://github.com/mortise-dev/mortise/security/advisories/new
+    about: Report a vulnerability in private. Do not open a public issue for it.

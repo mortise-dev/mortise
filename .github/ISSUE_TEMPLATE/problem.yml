@@ -1,6 +1,6 @@
 name: A problem
 description: Mortise shows something wrong, fails, or does not match what the docs say.
-labels: ["bug"]
+type: Bug
 body:
   - type: markdown
     attributes:
