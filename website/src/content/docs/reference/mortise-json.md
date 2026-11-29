@@ -82,19 +82,33 @@ tab, the Findings tab and `mortise check`.
 
 ### The rule own tables only
 
-- A module owns a table when a migration in its migrations folder creates it with `Schema::create`.
-  A table that no module creates, such as one of the app's own migrations, belongs to the app.
+- A module owns a table when a migration directly in its migrations folder creates it with
+  `Schema::create`. A migration in a folder under it, such as `database/migrations/archive`, owns
+  nothing, as the migrator does not load it. A table that no module creates, such as one of the app's
+  own migrations, belongs to the app.
 - A file of another module reads the table when it names it as a string literal in `DB::table('orders')`,
   `Schema::table('orders', ...)`, `->from('orders')`, `->join('orders', ...)` and the other joins, or
-  `protected $table = 'orders'` of a model. `'orders as o'` names `orders`. A join other than `crossJoin` with one argument,
-  such as the `join` of a collection, reads nothing.
-- Mortise compares the names of tables, not the connections they are on. Two modules that create a
-  table of one name on two databases share it as far as the rule sees.
+  the `$table` property of a model, protected or public. `'orders as o'` names `orders`.
 - Each pair of a module and a module whose tables it reads is one problem, counted on the module that
   reads, with its files and tables. A module never reads its own table.
 - Tests, names built at run time and raw SQL give no finding. A module that is off breaks no rule.
 - The rule is off without the key, so an upgrade of Mortise does not fail a build that passed.
   An older Mortise warns that it does not know the key.
+
+#### Known gaps
+
+Mortise reads the source without running PHP, so it cannot see types or the database. The rule can
+be wrong in these cases:
+
+- **The `join` of a collection.** A join other than `crossJoin` with one argument reads nothing, so
+  `collect($labels)->join(', ')` is no read. With two arguments, `collect($labels)->join('orders', ' and ')`
+  reads `orders` as a query would.
+- **A `$table` property of a class that is not an Eloquent model.** Any class that extends another
+  class and has a protected or public `$table` with a string counts as a model, such as
+  `class InvoiceLayout extends BaseLayout { protected $table = 'invoices'; }`.
+- **The database connection.** Mortise compares the names of tables, not the connections they are on.
+  Two modules that create a table of one name on two databases share it as far as the rule sees
+  ([issue 195](https://github.com/mortise-dev/mortise/issues/195)).
 
 The Boundary tab has the switch of this rule. Its findings appear in the Boundary tab, the Findings
 tab and `mortise check`.

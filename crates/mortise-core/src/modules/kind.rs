@@ -120,11 +120,15 @@ impl Kinds {
 }
 
 impl Kinds {
-    /// True when the file is in the migrations folder that the package's config names,
-    /// not in another folder that only carries its name, such as `app/Migrations`.
+    /// True when the file is directly in the migrations folder that the package's config
+    /// names, not in another folder that only carries its name, such as `app/Migrations`.
+    /// The migrator loads only the files directly in the folder, not those of a folder under it.
     pub(crate) fn is_migration(&self, relative: &str) -> bool {
         let file = parts(relative);
-        self.generator_kind(&file[..file.len().saturating_sub(1)]) == Some(MIGRATIONS)
+        let folder = &file[..file.len().saturating_sub(1)];
+        self.folders
+            .iter()
+            .any(|(parts, kind)| *kind == MIGRATIONS && parts.as_slice() == folder)
     }
 
     /// The kind of the longest generator folder that holds `folder`, as path parts.
@@ -167,6 +171,9 @@ mod tests {
         assert!(kinds.is_migration("database/migrations/2026_01_01_000000_create_orders.php"));
         assert_eq!(kinds.of("app/Migrations/Provisioner.php"), "Migrations");
         assert!(!kinds.is_migration("app/Migrations/Provisioner.php"));
+        assert!(
+            !kinds.is_migration("database/migrations/archive/2025_01_01_000000_create_orders.php")
+        );
         assert_eq!(
             kinds.of("resources/views/components/card.blade.php"),
             "Views"

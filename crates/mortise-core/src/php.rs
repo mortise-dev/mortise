@@ -12,13 +12,13 @@ use mago_names::ResolvedNames;
 use mago_names::resolver::NameResolver;
 use mago_span::HasSpan;
 use mago_syntax::cst::{
-    Argument, ArgumentList, ArrayElement, Attribute, AttributeList, Binary, BinaryOperator, Call,
-    Class, ClassConstantAccess, ClassLikeMember, ClassLikeMemberSelector, Enum, Expression,
-    Extends, FunctionCall, Hint, Identifier, Implements, Instantiation, Interface, Literal,
-    LocalIdentifier, Method, MethodCall, Modifier, NullSafeMethodCall, PartialArgument, Property,
-    PropertyConcreteItem, PropertyItem, Sequence, Statement, StaticMethodCall,
-    StaticMethodPartialApplication, StaticPropertyAccess, TokenSeparatedSequence, Trait, TraitUse,
-    TriviaKind, Use, UseItems,
+    AnonymousClass, Argument, ArgumentList, ArrayElement, Attribute, AttributeList, Binary,
+    BinaryOperator, Call, Class, ClassConstantAccess, ClassLikeMember, ClassLikeMemberSelector,
+    Enum, Expression, Extends, FunctionCall, Hint, Identifier, Implements, Instantiation,
+    Interface, Literal, LocalIdentifier, Method, MethodCall, Modifier, NullSafeMethodCall,
+    PartialArgument, Property, PropertyConcreteItem, PropertyItem, Sequence, Statement,
+    StaticMethodCall, StaticMethodPartialApplication, StaticPropertyAccess, TokenSeparatedSequence,
+    Trait, TraitUse, TriviaKind, Use, UseItems,
 };
 use mago_syntax::parser::{parse_file_content, parse_file_with_settings};
 use mago_syntax::settings::ParserSettings;
@@ -418,25 +418,27 @@ impl<'a, 'arena> TableReader<'a, 'arena> {
         }
     }
 
-    /// `protected $table = 'orders';` of a model: a class that extends another, with
-    /// the property as Eloquent declares it, protected, not static and without a type.
-    fn model_table(&mut self, class: &Class<'_>) {
-        if class.extends.is_none() {
+    /// `protected $table = 'orders';` of a model: a class, named or anonymous, that
+    /// extends another, with the property protected or public, not static and without a
+    /// type, as Eloquent lets a model declare it.
+    fn model_table(&mut self, extends: bool, members: &Sequence<'_, ClassLikeMember<'_>>) {
+        if !extends {
             return;
         }
-        for member in class.members.iter() {
+        for member in members.iter() {
             let ClassLikeMember::Property(Property::Plain(property)) = member else {
                 continue;
             };
-            let protected = property
+            // A model may widen the property to public.
+            let visible = property
                 .modifiers
                 .iter()
-                .any(|modifier| matches!(modifier, Modifier::Protected(_)));
+                .any(|modifier| matches!(modifier, Modifier::Protected(_) | Modifier::Public(_)));
             let is_static = property
                 .modifiers
                 .iter()
                 .any(|modifier| matches!(modifier, Modifier::Static(_)));
-            if !protected || is_static || property.hint.is_some() {
+            if !visible || is_static || property.hint.is_some() {
                 continue;
             }
             for item in property.items.iter() {
@@ -513,7 +515,11 @@ impl<'ast, 'arena> MutWalker<'ast, 'arena, ()> for TableReader<'_, 'arena> {
     }
 
     fn walk_in_class(&mut self, class: &'ast Class<'arena>, _: &mut ()) {
-        self.model_table(class);
+        self.model_table(class.extends.is_some(), &class.members);
+    }
+
+    fn walk_in_anonymous_class(&mut self, class: &'ast AnonymousClass<'arena>, _: &mut ()) {
+        self.model_table(class.extends.is_some(), &class.members);
     }
 }
 
@@ -933,7 +939,7 @@ class Totals extends Model
         Schema::table('orders', fn ($table) => null);
         Schema::connection('reports')->table('order_totals', fn ($table) => null);
         $query->from('carts as c')->crossJoin('taxes')?->rightJoinWhere('fees', 'a', '=', 'b');
-        $query->join('payments', 'a', '=', 'b')->JOIN(callback: null, table: 'credits');
+        $query->join('payments', 'a', '=', 'b')->JOIN(first: 'a', table: 'credits');
         DB::connection('reports')?->table(('ledgers'));
         DB::table('accounts as account history');
         Schema::create('notes', fn ($table) => null);
@@ -964,6 +970,13 @@ class Section extends Base
 {
     public string $table = 'sections';
 }
+
+class Receipt extends Model
+{
+    public $table = 'receipts';
+}
+
+$archive = new class extends Model { protected $table = 'archives'; };
 "#;
         let analysis = analyze(source.as_bytes());
         let tables: Vec<(&str, u32)> = analysis
@@ -985,6 +998,8 @@ class Section extends Base
                 ("credits", 16),
                 ("ledgers", 17),
                 ("accounts", 18),
+                ("receipts", 50),
+                ("archives", 53),
             ]
         );
         assert_eq!(analysis.creates, ["notes"]);

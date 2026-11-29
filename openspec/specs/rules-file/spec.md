@@ -129,14 +129,14 @@ SHALL NOT edit the lists. The first change SHALL ask before `mortise.json` is cr
 - **THEN** the rule gives no result and no finding
 
 ### Requirement: A module owns the tables its migrations create
-A module SHALL own a table when a migration in its migrations folder creates it with `Schema::create` in its `up` method, by a string literal. A table that no module creates SHALL belong to the app and give no finding. A module SHALL never read its own table, also when another module creates it too.
+A module SHALL own a table when a migration directly in its migrations folder creates it with `Schema::create` in its `up` method, by a string literal. A table that no module creates SHALL belong to the app and give no finding. A module SHALL never read its own table, also when another module creates it too.
 
 #### Scenario: A table of the app
 - **WHEN** a module of `fixtures/tables` reads `users`, which only the app's own migrations create
 - **THEN** the read gives no finding
 
 ### Requirement: What reads a table
-A file of a module outside its tests SHALL read a table when it names it by a string literal in `DB::table`, `Schema::table`, `->from`, a join that takes a table and a second argument, or the protected `$table` property of a model. The name SHALL be the text before ` as `: ASCII letters, digits and `_ $ . -`, at most 255 characters. A name built at run time and raw SQL SHALL read nothing.
+A file of a module outside its tests SHALL read a table when it names it by a string literal in `DB::table`, `Schema::table`, `->from`, a join that takes a table and a second argument, or the protected or public `$table` property of a model, named or anonymous. The name SHALL be the text before ` as `: ASCII letters, digits and `_ $ . -`, at most 255 characters. A name built at run time and raw SQL SHALL read nothing.
 
 #### Scenario: A name built at run time
 - **WHEN** a file calls `DB::table($name)`, `DB::table('invoice'.'s')` or `DB::select('select * from invoices')`
