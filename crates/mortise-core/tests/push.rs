@@ -11,8 +11,8 @@ use std::path::{Path, PathBuf};
 use mortise_core::Detail;
 
 use mortise_core::{
-    AppSnapshot, Counted, PushBackfill, PushCi, PushContext, PushGit, PushLimit, ReadCache,
-    ReadOptions, StaticAnalysis, StaticAnalysisFault, StaticAnalysisRead, commit_time,
+    AppSnapshot, CoChange, Counted, PushBackfill, PushCi, PushContext, PushGit, PushLimit,
+    ReadCache, ReadOptions, StaticAnalysis, StaticAnalysisFault, StaticAnalysisRead, commit_time,
     push_document, read_app, read_app_cached,
 };
 use serde_json::{Value, json};
@@ -224,6 +224,9 @@ fn the_document_of_shop_api_keeps_its_shape() {
         module.as_object_mut().unwrap().remove("public_classes");
         module.as_object_mut().unwrap().remove("static_analysis");
     }
+    let snapshot = older["snapshot"].as_object_mut().unwrap();
+    // The envelope names a shallow clone.
+    assert_eq!(snapshot.remove("co_changes"), Some(Value::Null));
     assert_valid(&older);
 
     // A document of a run that sends past commits names a branch, a commit time and no deploy.
@@ -537,6 +540,114 @@ fn git(folder: &Path, time: i64, args: &[&str]) -> String {
         String::from_utf8_lossy(&output.stderr)
     );
     String::from_utf8(output.stdout).unwrap().trim().to_owned()
+}
+
+#[test]
+fn the_pairs_of_modules_that_change_in_the_same_commits_are_sent() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/shop-api");
+    let folder = tempfile::tempdir().unwrap();
+    let app = folder.path().join("shop-api");
+    copy_dir(&fixture, &app);
+    // Git prints a path with a quote or a line break in its own way. Here the modules
+    // folder starts with a line break and each changed file has a quote in its name.
+    // Windows allows no such name.
+    let (modules, name) = if cfg!(windows) {
+        ("Modules", "changed.txt")
+    } else {
+        ("\nModules", "changed \"again\".txt")
+    };
+    std::fs::rename(app.join("Modules"), app.join(modules)).unwrap();
+    let config = app.join("config/modules.php");
+    let php = std::fs::read_to_string(&config).unwrap();
+    let named = format!("base_path('{modules}')");
+    std::fs::write(&config, php.replace("base_path('Modules')", &named)).unwrap();
+
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    let day = 86_400;
+    // The first commit changes every module. It counts for each pair, also when a
+    // setting of git hides the files of a first commit.
+    git(&app, now - 25 * day, &["init", "-q"]);
+    git(&app, now - 25 * day, &["config", "log.showRoot", "false"]);
+    git(&app, now - 25 * day, &["add", "-A"]);
+    git(&app, now - 25 * day, &["commit", "-q", "-m", "first"]);
+    // Each commit changes one file in each of two modules.
+    let mut time = now - 20 * day;
+    let mut together = |first: &str, second: &str, commits: u32| {
+        for _ in 0..commits {
+            time += 60;
+            for module in [first, second] {
+                let file = app.join(modules).join(module).join(name);
+                std::fs::write(file, time.to_string()).unwrap();
+            }
+            git(&app, time, &["add", "-A"]);
+            git(&app, time, &["commit", "-q", "-m", "change"]);
+        }
+    };
+    // No link joins Billing and Catalog. Notifications uses Billing, and Checkout and
+    // Shipping use each other.
+    together("Catalog", "Billing", 2);
+    together("Notifications", "Billing", 2);
+    together("Checkout", "Shipping", 3);
+    together("Catalog", "Users", 1);
+
+    let full = || PushContext {
+        git: PushGit {
+            shallow: false,
+            ..context().git
+        },
+        ..context()
+    };
+    let read = read_app(&app).unwrap();
+    let document = push_document(read.clone(), full());
+    let value = serde_json::to_value(&document).unwrap();
+    assert_valid(&value);
+    // The most commits first, then by the names. Two commits are too few for a pair.
+    assert_eq!(
+        value["snapshot"]["co_changes"],
+        json!([
+            { "modules": ["Checkout", "Shipping"], "commits": 4, "linked": true },
+            { "modules": ["Billing", "Catalog"], "commits": 3, "linked": false },
+            { "modules": ["Billing", "Notifications"], "commits": 3, "linked": true }
+        ])
+    );
+    // A shallow clone holds a part of the commits only.
+    assert_eq!(
+        push_document(read.clone(), context()).snapshot.co_changes,
+        None
+    );
+
+    // Of more than 100 pairs, the 100 with the most commits stay.
+    let mut many = read;
+    let pair = |n: u32| CoChange {
+        modules: [format!("Module{n:03}"), "Other".to_owned()],
+        commits: 3 + n,
+    };
+    many.co_changes = Some((0..150).map(pair).collect());
+    let many = push_document(many, full()).snapshot.co_changes.unwrap();
+    let commits: Vec<u32> = many.iter().map(|pair| pair.commits).collect();
+    assert_eq!(commits, (53..=152).rev().collect::<Vec<u32>>());
+
+    // The schema bounds the member.
+    let with = |co_changes: Value| {
+        let mut value = value.clone();
+        value["snapshot"]["co_changes"] = co_changes;
+        validate(&value)
+    };
+    let pair = |modules: Value, commits: u32| json!({ "modules": modules, "commits": commits, "linked": false });
+    assert_eq!(with(json!([])), Ok(()));
+    for wrong in [
+        json!([pair(json!(["Billing"]), 3)]),
+        json!([pair(json!(["Billing", "Billing"]), 3)]),
+        json!([pair(json!(["Billing", "Catalog", "Users"]), 3)]),
+        json!([pair(json!(["Billing", "Catalog"]), 0)]),
+        json!([{ "modules": ["Billing", "Catalog"], "commits": 3 }]),
+        Value::Array(vec![pair(json!(["Billing", "Catalog"]), 3); 101]),
+    ] {
+        assert!(with(wrong.clone()).is_err(), "{wrong} is valid");
+    }
 }
 
 #[test]

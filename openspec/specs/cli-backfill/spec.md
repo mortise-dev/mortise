@@ -98,6 +98,13 @@ The `static_analysis` of a module in a document of a past commit SHALL have null
 - **WHEN** a past commit of shop-api holds `phpstan-baseline.neon`
 - **THEN** Billing has null `errors` and 3 baseline entries in its document
 
+### Requirement: Each document counts the pairs of its own 30 days
+The member `co_changes` of each document SHALL count the commits that the churn of that document counts: those of the 30 days up to the committer date of its commit.
+
+#### Scenario: One commit across the modules
+- **WHEN** one commit of the 30 days before a past commit changes every module, and no other commit changes two modules
+- **THEN** `co_changes` of that document is an empty list
+
 ### Requirement: The default branch has three sources
 The default branch SHALL be `--branch`, else the branch that is checked out, else, with a detached `HEAD`, the branch of a GitHub Actions run whose commit is the one checked out. Without any of them the tool SHALL exit 2, except on a dry run, which writes no document.
 

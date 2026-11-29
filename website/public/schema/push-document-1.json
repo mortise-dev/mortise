@@ -39,7 +39,7 @@
         "base_branch": { "type": ["string", "null"], "maxLength": 255 },
         "base_commit": { "oneOf": [{ "$ref": "#/$defs/sha" }, { "type": "null" }], "description": "The tip of the base branch the pull request was merged with." },
         "pull_request": { "type": ["integer", "null"], "minimum": 1 },
-        "shallow": { "type": "boolean", "description": "True when the clone was shallow. Churn is then null for every module." },
+        "shallow": { "type": "boolean", "description": "True when the clone was shallow. Churn is then null for every module, and `snapshot.co_changes` is null." },
         "committed_at": { "type": ["string", "null"], "format": "date-time", "description": "Optional. The committer date of `commit`, in UTC. Null when git gives none." }
       },
       "if": { "properties": { "pull_request": { "type": "integer" } } },
@@ -445,7 +445,31 @@
         "rules": { "$ref": "#/$defs/rules" },
         "rules_source": { "$ref": "#/$defs/rules_source" },
         "findings": { "$ref": "#/$defs/findings" },
-        "coverage_limit": { "$ref": "#/$defs/percent" }
+        "coverage_limit": { "$ref": "#/$defs/percent" },
+        "co_changes": {
+          "description": "Optional. The pairs of modules that changed in the same commits of the 30 days of `churn`: the pairs with at least 3 such commits, the most commits first, then by the names, and at most 100 of them. A commit that changed more than 10 modules counts for no pair. Null when the clone was shallow or git gave no history. An empty list means that no pair is left.",
+          "oneOf": [
+            { "type": "array", "maxItems": 100, "items": { "$ref": "#/$defs/co_change" } },
+            { "type": "null" }
+          ]
+        }
+      }
+    },
+    "co_change": {
+      "description": "Two modules, and the commits that changed a file in the folders of both.",
+      "type": "object",
+      "required": ["modules", "commits", "linked"],
+      "properties": {
+        "modules": {
+          "description": "The names of the two modules, the first before the second in byte order.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/name" },
+          "minItems": 2,
+          "maxItems": 2,
+          "uniqueItems": true
+        },
+        "commits": { "type": "integer", "minimum": 1 },
+        "linked": { "type": "boolean", "description": "True when a link of `links` joins the two modules, in either direction." }
       }
     }
   }

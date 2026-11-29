@@ -70,7 +70,7 @@ pub use metrics::sample::{LiveMetrics, MetricsClock, MetricsState, NotKept};
 pub use modules::clover::Coverage;
 pub use modules::code::{ALL_CODE, propose_codes, propose_monogram};
 pub use modules::composer::Version;
-pub use modules::git::{CHURN_DAYS, Churn, Git};
+pub use modules::git::{CHURN_DAYS, Churn, CoChange, Git};
 pub use modules::kind::{OTHER, TESTS};
 pub use modules::layout::{Layout, LayoutKey, read_layout};
 pub use modules::module::{KindCount, Manifest, Module, ModuleState, Progress, ReadCache};
@@ -87,9 +87,10 @@ pub use palette::matcher::fuzzy;
 pub use palette::recent::{Ran, RecentRun, recent_runs};
 #[cfg(feature = "push")]
 pub use push::{
-    Counted, MAX_ALLOWED_NAME, MAX_TEXT, PastCommit, PastError, PushBackfill, PushCi, PushContext,
-    PushDocument, PushGit, PushLimit, PushSnapshot, PushTool, Repository, SCHEMA_VERSION,
-    byte_limit, commit_time, push_document, read_past_app, read_repository, weekly_commits,
+    Counted, MAX_ALLOWED_NAME, MAX_TEXT, PastCommit, PastError, PushBackfill, PushCi, PushCoChange,
+    PushContext, PushDocument, PushGit, PushLimit, PushSnapshot, PushTool, Repository,
+    SCHEMA_VERSION, byte_limit, commit_time, push_document, read_past_app, read_repository,
+    weekly_commits,
 };
 pub use report::{
     ReportLine, module_report_text, printable, report_lines, report_summary, report_text,
