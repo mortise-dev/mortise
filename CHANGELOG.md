@@ -2,6 +2,42 @@
 
 All notable changes to this project are listed here.
 <!-- git-cliff: end of header -->
+## [1.4.0] - 2026-11-29
+
+### Features
+
+- *(app)* Close the runner bar after a run (#143)
+- *(rules)* Say when mortise.json has a rule this version does not know (#148)
+- *(app)* Copy the findings as text in the format of mortise check (#150)
+- *(app)* Light a neighbour and its link on hover or focus in the Boundary graph (#152)
+- *(metrics)* Mark a failing route and sort it first (#154)
+- *(boundary)* Show the exit code mortise check would give under the rules (#155)
+- *(app)* Add a presentation mode for screenshots and recordings (#153)
+- *(app)* List only the open app in the palette in presentation mode (#159)
+- *(core)* Report two module folders that carry one module name (#166)
+
+### Bug fixes
+
+- *(runtime)* Keep the modules component out of the app box with laravel-actuator 1.4 and later (#125)
+- *(app)* Keep the buttons of a generator form in place when the name is typed (#126)
+- *(runtime)* Read the health answer of laravel-actuator 1.4 and later (#132)
+- *(app)* Mark each rule a file of a link breaks (#127)
+- *(core)* Count the commits per module over the whole period (#128)
+- *(app)* Select Custom in Add app when no way to run PHP was found (#141)
+- *(app)* Say the allowed-use list once in the summary alert (#140)
+- *(app)* Name every rule a link breaks in the graph box and the Summary (#142)
+- *(app)* Give the picker and the form one generator count, and a clearer version mark (#133)
+- *(core)* A rule switch in the window changes only its own key in mortise.json (#131)
+- *(app)* Read the rules of a graph neighbour to a screen reader (#146)
+- *(app)* Open metrics on 15 min and say why a chart or a figure is empty (#144)
+- *(app)* Give each index row its own id when two folders carry one module name (#163)
+- *(runtime)* Show a health detail that is a JSON string as the app wrote it (#161)
+- *(app)* Open a long runtime detail in a scrollable popup on click (#164)
+
+### Documentation
+
+- Say which destructive actions a module has and which All modules has (#151)
+
 ## [1.3.0] - 2026-11-28
 
 ### Features
