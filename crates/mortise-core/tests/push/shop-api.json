@@ -58,6 +58,13 @@
         "priority": 0,
         "manifest": "Valid",
         "surface": null,
+        "public_classes": [
+          "Modules\\Billing\\Contracts\\InvoiceNumbering",
+          "Modules\\Billing\\Contracts\\PaymentGateway",
+          "Modules\\Billing\\Events\\InvoiceIssued",
+          "Modules\\Billing\\Events\\InvoicePaid",
+          "Modules\\Billing\\Events\\PaymentFailed"
+        ],
         "namespace": "Modules\\Billing",
         "files": 19,
         "lines": 203,
@@ -128,6 +135,9 @@
         "priority": 0,
         "manifest": "Valid",
         "surface": null,
+        "public_classes": [
+          "Modules\\Catalog\\Contracts\\ProductLookup"
+        ],
         "namespace": "Modules\\Catalog",
         "files": 10,
         "lines": 90,
@@ -179,6 +189,11 @@
         "priority": 0,
         "manifest": "Valid",
         "surface": null,
+        "public_classes": [
+          "Modules\\Checkout\\Contracts\\OrderLookup",
+          "Modules\\Checkout\\Events\\OrderPaid",
+          "Modules\\Checkout\\Events\\OrderShipped"
+        ],
         "namespace": "Modules\\Checkout",
         "files": 20,
         "lines": 212,
@@ -246,6 +261,7 @@
         "priority": 0,
         "manifest": "Valid",
         "surface": null,
+        "public_classes": [],
         "namespace": "Modules\\Inventory",
         "files": 9,
         "lines": 75,
@@ -293,6 +309,7 @@
         "priority": 0,
         "manifest": "Valid",
         "surface": null,
+        "public_classes": [],
         "namespace": "Modules\\Notifications",
         "files": 9,
         "lines": 68,
@@ -336,6 +353,10 @@
         "priority": 0,
         "manifest": "Valid",
         "surface": null,
+        "public_classes": [
+          "Modules\\Shipping\\Contracts\\RateCalculator",
+          "Modules\\Shipping\\Contracts\\ShipmentRequester"
+        ],
         "namespace": "Modules\\Shipping",
         "files": 14,
         "lines": 128,
@@ -405,6 +426,9 @@
           "routes": [],
           "commands": []
         },
+        "public_classes": [
+          "Modules\\Users\\Contracts\\UserLookup"
+        ],
         "namespace": "Modules\\Users",
         "files": 10,
         "lines": 85,

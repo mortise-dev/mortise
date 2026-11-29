@@ -104,28 +104,83 @@ pub(crate) struct ModuleSource<'a> {
     pub(crate) files: Vec<(String, &'a [ClassRef])>,
     /// The classes, interfaces, traits and enums the module declares.
     pub(crate) declared: BTreeSet<&'a str>,
+    /// Those of `declared` that a file outside the tests declares.
+    pub(crate) declared_outside_tests: BTreeSet<&'a str>,
+}
+
+impl ModuleSource<'_> {
+    /// True when another module may name `class` under the rule public surface only.
+    /// `inside` is the class name after the namespace of the module.
+    fn offers(&self, rules: &Rules, class: &str, inside: &str) -> bool {
+        match self.surface {
+            Some(surface) => surface.has_class(class),
+            None => rules.is_public(inside),
+        }
+    }
+}
+
+/// The modules that have a namespace, to find the module a class belongs to.
+struct Owners<'m, 'a>(Vec<&'m ModuleSource<'a>>);
+
+impl<'m, 'a> Owners<'m, 'a> {
+    fn new(modules: &'m [ModuleSource<'a>]) -> Self {
+        // Longest namespace first, so that `Modules\Billing\Tax` wins over `Modules\Billing`.
+        let mut owners: Vec<&ModuleSource<'_>> = modules
+            .iter()
+            .filter(|module| !module.namespace.is_empty())
+            .collect();
+        owners.sort_by_key(|module| std::cmp::Reverse(module.namespace.len()));
+        Self(owners)
+    }
+
+    /// The module whose namespace `class` is in, and the class name after that namespace.
+    fn of<'c>(&self, class: &'c str) -> Option<(&'m ModuleSource<'a>, &'c str)> {
+        self.0.iter().find_map(|module| {
+            let inside = class.strip_prefix(module.namespace)?.strip_prefix('\\')?;
+            Some((*module, inside))
+        })
+    }
+}
+
+/// For each module, the classes it declares outside its tests that another module may
+/// name under the rule public surface only, sorted by byte order. `None` when the rule is
+/// off or the module is off: no reference into the module is then internal.
+///
+/// The test is the one that sets [`Reference::internal`], so the two never disagree.
+pub(crate) fn public_classes(
+    modules: &[ModuleSource<'_>],
+    rules: &Rules,
+) -> Vec<Option<Vec<String>>> {
+    let owners = Owners::new(modules);
+    modules
+        .iter()
+        .map(|module| {
+            (rules.public_surface_only && module.on).then(|| {
+                module
+                    .declared_outside_tests
+                    .iter()
+                    .filter(|class| {
+                        // A class in the namespace of another module is judged as its class.
+                        owners.of(class).is_some_and(|(owner, inside)| {
+                            std::ptr::eq(owner, module) && owner.offers(rules, class, inside)
+                        })
+                    })
+                    .map(|class| (*class).to_owned())
+                    .collect()
+            })
+        })
+        .collect()
 }
 
 /// Finds the links between modules and the circles among them.
 pub(crate) fn build(modules: &[ModuleSource<'_>], rules: &Rules) -> (Vec<Link>, Vec<Cycle>) {
-    // Longest namespace first, so that `Modules\Billing\Tax` wins over `Modules\Billing`.
-    let mut owners: Vec<&ModuleSource<'_>> = modules
-        .iter()
-        .filter(|module| !module.namespace.is_empty())
-        .collect();
-    owners.sort_by_key(|module| std::cmp::Reverse(module.namespace.len()));
-    let owner_of = |class: &str| -> Option<(&ModuleSource<'_>, String)> {
-        owners.iter().find_map(|module| {
-            let inside = class.strip_prefix(module.namespace)?.strip_prefix('\\')?;
-            Some((*module, inside.to_owned()))
-        })
-    };
+    let owners = Owners::new(modules);
 
     let mut found: BTreeMap<(String, String), Vec<Reference>> = BTreeMap::new();
     for module in modules {
         for (file, refs) in &module.files {
             for named in *refs {
-                let Some((owner, inside)) = owner_of(&named.class) else {
+                let Some((owner, inside)) = owners.of(&named.class) else {
                     continue;
                 };
                 // A module using itself is not a link.
@@ -153,10 +208,7 @@ pub(crate) fn build(modules: &[ModuleSource<'_>], rules: &Rules) -> (Vec<Link>, 
                         internal: rules.public_surface_only
                             && module.on
                             && owner.on
-                            && !match owner.surface {
-                                Some(surface) => surface.has_class(&named.class),
-                                None => rules.is_public(&inside),
-                            },
+                            && !owner.offers(rules, &named.class, inside),
                     });
             }
         }
@@ -400,6 +452,7 @@ mod tests {
                 .map(|(file, refs)| ((*file).to_owned(), refs.as_slice()))
                 .collect(),
             declared: BTreeSet::new(),
+            declared_outside_tests: BTreeSet::new(),
         }
     }
 
@@ -501,6 +554,72 @@ mod tests {
                 (r"Modules\Billing\Models\Invoice", false),
             ]
         );
+    }
+
+    #[test]
+    fn the_public_classes_of_a_module_are_those_a_reference_may_name() {
+        fn declares<'a>(module: &mut ModuleSource<'a>, classes: &[&'a str]) {
+            module.declared = classes.iter().copied().collect();
+            module.declared_outside_tests = module.declared.clone();
+        }
+        // An entry in another case, and one that no file declares.
+        let surface = AcceptedSurface {
+            classes: vec![
+                r"Modules\Users\models\user".to_owned(),
+                r"Modules\Users\Gone".to_owned(),
+            ],
+            ..AcceptedSurface::default()
+        };
+        let mut users = source("Users", r"Modules\Users", &[]);
+        users.surface = Some(&surface);
+        declares(
+            &mut users,
+            &[
+                r"Modules\Users\Models\User",
+                r"Modules\Users\Contracts\Lookup",
+            ],
+        );
+        let mut billing = source("Billing", r"Modules\Billing", &[]);
+        declares(
+            &mut billing,
+            &[
+                r"Modules\Billing\Events\Paid",
+                r"Modules\Billing\Contracts\Gateway",
+                r"Modules\Billing\Models\Invoice",
+                r"Modules\Billing\Invoice",
+                // In the namespace of the module Tax, so a reference to it is judged there.
+                r"Modules\Billing\Tax\Contracts\Rate",
+                r"Other\Contracts\Thing",
+            ],
+        );
+        // Declared by a test file only.
+        billing.declared.insert(r"Modules\Billing\Contracts\Fake");
+        let mut tax = source("Tax", r"Modules\Billing\Tax", &[]);
+        declares(&mut tax, &[r"Modules\Billing\Tax\Contracts\Vat"]);
+        let mut off = source("Off", r"Modules\Off", &[]);
+        declares(&mut off, &[r"Modules\Off\Contracts\Thing"]);
+        off.on = false;
+        let modules = [users, billing, tax, off];
+
+        let list =
+            |classes: &[&str]| Some(classes.iter().map(|class| (*class).to_owned()).collect());
+        assert_eq!(
+            public_classes(&modules, &Rules::default()),
+            [
+                list(&[r"Modules\Users\Models\User"]),
+                list(&[
+                    r"Modules\Billing\Contracts\Gateway",
+                    r"Modules\Billing\Events\Paid"
+                ]),
+                list(&[r"Modules\Billing\Tax\Contracts\Vat"]),
+                None,
+            ]
+        );
+        let rules = Rules {
+            public_surface_only: false,
+            ..Rules::default()
+        };
+        assert_eq!(public_classes(&modules, &rules), [None, None, None, None]);
     }
 
     #[test]

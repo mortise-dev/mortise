@@ -109,7 +109,8 @@ fn assert_valid(value: &Value) {
 #[test]
 fn the_document_of_shop_api_keeps_its_shape() {
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/shop-api");
-    let mut document = push_document(read_app(&fixture).unwrap(), context());
+    let app = read_app(&fixture).unwrap();
+    let mut document = push_document(app.clone(), context());
     // When the checkout wrote the report: the time the cloud's example was made.
     document.snapshot.coverage_report.as_mut().unwrap().written = Some(1_795_369_951);
     let mut written = serde_json::to_string_pretty(&document).unwrap();
@@ -128,10 +129,63 @@ fn the_document_of_shop_api_keeps_its_shape() {
     let value: Value = serde_json::from_str(&written).unwrap();
     assert_valid(&value);
 
-    // A document of Mortise 1.0.0 has neither member and stays valid.
+    // Billing has no accepted surface, so its folders `Contracts` and `Events` count.
+    // No other module names `InvoiceNumbering`. Users has an accepted surface.
+    let modules = &document.snapshot.modules;
+    let public = |name: &str| {
+        let module = modules.iter().find(|module| module.name == name).unwrap();
+        module.public_classes.clone().unwrap()
+    };
+    assert_eq!(
+        public("Billing"),
+        [
+            r"Modules\Billing\Contracts\InvoiceNumbering",
+            r"Modules\Billing\Contracts\PaymentGateway",
+            r"Modules\Billing\Events\InvoiceIssued",
+            r"Modules\Billing\Events\InvoicePaid",
+            r"Modules\Billing\Events\PaymentFailed",
+        ]
+    );
+    assert_eq!(public("Users"), [r"Modules\Users\Contracts\UserLookup"]);
+    // A class is in a list exactly when a reference to it is not internal.
+    let mut internal = 0;
+    for link in &document.snapshot.links {
+        for reference in &link.refs {
+            let listed = public(&link.to).contains(&reference.class);
+            assert_eq!(listed, !reference.internal, "{}", reference.class);
+            internal += usize::from(reference.internal);
+        }
+    }
+    assert!(internal > 0);
+
+    // A list over a limit of the cloud is null, not cut, and the other lists stay.
+    let mut large = app;
+    let module = |name: &str| {
+        modules
+            .iter()
+            .position(|module| module.name == name)
+            .unwrap()
+    };
+    let (billing, users) = (module("Billing"), module("Users"));
+    large.modules[billing].public_classes =
+        Some(vec![r"Modules\Billing\Contracts\A".into(); 1_001]);
+    large.modules[users].public_classes = Some(vec!["a".repeat(1_025)]);
+    let large = push_document(large, context()).snapshot.modules;
+    assert_eq!(large[billing].public_classes, None);
+    assert_eq!(large[users].public_classes, None);
+    let catalog = module("Catalog");
+    assert_eq!(
+        large[catalog].public_classes,
+        modules[catalog].public_classes
+    );
+
+    // A document of Mortise 1.0.0 has none of these members and stays valid.
     let mut older = value.clone();
     older["git"].as_object_mut().unwrap().remove("committed_at");
     older.as_object_mut().unwrap().remove("backfill");
+    for module in older["snapshot"]["modules"].as_array_mut().unwrap() {
+        module.as_object_mut().unwrap().remove("public_classes");
+    }
     assert_valid(&older);
 
     // A document of a run that sends past commits names a branch, a commit time and no deploy.

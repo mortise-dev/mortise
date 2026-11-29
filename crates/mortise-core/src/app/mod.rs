@@ -506,6 +506,17 @@ pub fn read_app_cached(
         total
     };
 
+    // The classes that the files of a module declare, with or without those of its tests.
+    fn declared(module: &crate::modules::module::FoundModule, tests: bool) -> BTreeSet<&str> {
+        module
+            .scan
+            .sources
+            .iter()
+            .filter(|source| tests || !source.is_test)
+            .flat_map(|source| &source.analysis.declares)
+            .map(|declared| declared.class.as_str())
+            .collect()
+    }
     // Which module uses which, checked against the rules of the app.
     let sources: Vec<ModuleSource<'_>> = found
         .iter()
@@ -528,21 +539,12 @@ pub fn read_app_cached(
                     )
                 })
                 .collect(),
-            declared: module
-                .scan
-                .sources
-                .iter()
-                .flat_map(|source| {
-                    source
-                        .analysis
-                        .declares
-                        .iter()
-                        .map(|declared| declared.class.as_str())
-                })
-                .collect(),
+            declared: declared(module, true),
+            declared_outside_tests: declared(module, false),
         })
         .collect();
     let (links, cycles) = links::build(&sources, &rules);
+    let public_classes = links::public_classes(&sources, &rules);
     drop(sources);
 
     let git = git::read(&root);
@@ -559,25 +561,29 @@ pub fn read_app_cached(
         .zip(codes)
         .zip(&folders)
         .zip(uncommitted)
-        .map(|(((module, code), folder), uncommitted)| Module {
-            name: module.name,
-            code,
-            dir: module.dir,
-            state: module.state,
-            description: module.description,
-            priority: module.priority,
-            manifest: module.manifest,
-            surface: module.surface,
-            namespace: module.namespace,
-            files: module.scan.files,
-            lines: module.scan.lines,
-            kinds: module.scan.kinds,
-            commands: module.scan.commands.into_iter().collect(),
-            tests: module.scan.tests,
-            coverage: coverage_of(report.as_ref(), folder),
-            churn: churn.get(folder).copied(),
-            uncommitted,
-        })
+        .zip(public_classes)
+        .map(
+            |((((module, code), folder), uncommitted), public_classes)| Module {
+                name: module.name,
+                code,
+                dir: module.dir,
+                state: module.state,
+                description: module.description,
+                priority: module.priority,
+                manifest: module.manifest,
+                surface: module.surface,
+                public_classes,
+                namespace: module.namespace,
+                files: module.scan.files,
+                lines: module.scan.lines,
+                kinds: module.scan.kinds,
+                commands: module.scan.commands.into_iter().collect(),
+                tests: module.scan.tests,
+                coverage: coverage_of(report.as_ref(), folder),
+                churn: churn.get(folder).copied(),
+                uncommitted,
+            },
+        )
         .collect();
 
     let findings = findings::find(&Subject {

@@ -66,6 +66,11 @@ pub struct Module {
     /// The accepted public surface: the `surface` key of `module.json`. `None` when
     /// the module has none, or it cannot be read as one.
     pub surface: Option<AcceptedSurface>,
+    /// The classes, interfaces, traits and enums the module declares outside its tests
+    /// that another module may name under the rule public surface only, sorted. `None`
+    /// when the rule is off or the module is off.
+    #[serde(default)]
+    pub public_classes: Option<Vec<String>>,
     /// The namespace the module's classes share: `Modules\Billing`. From the
     /// module's `composer.json`, else from the config and the module's name.
     pub namespace: String,

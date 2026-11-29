@@ -132,6 +132,14 @@ on `actions/checkout`." It still sends the document and exits 0.
 `2026-11-24T14:01:52Z`. It is `null` when the repository does not hold that commit. The author date
 is not sent. `backfill` is `null`: only [`mortise backfill`](#mortise-backfill) sets it.
 
+`modules[].public_classes` lists the classes, interfaces, traits and enums that a module declares
+outside its tests and that another module may name under the rule public surface only: by the
+`surface` key of its `module.json`, or else by the public folders. Each entry is a full class name,
+also when no other module names the class yet. The list holds no path and no line. An internal class
+that no module names is not sent. The member is `null` when the rule is off, when the module is off,
+and when the module has more than 1,000 public classes or one name is longer than 1,024 characters.
+An empty list means that the module offers no class.
+
 ### Schema of the push document
 
 The JSON Schema of the push document is public. Schema version 1 is at
