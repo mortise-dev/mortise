@@ -2,7 +2,10 @@
 //! draws no command line, so none of this text is in the spec. The sentences of the
 //! findings are in `mortise-core/src/report/strings.rs`.
 
-use mortise_core::{Check, Counted, MAX_ALLOWED_NAME, MAX_TEXT, PastError, PushLimit, ReadError};
+use mortise_core::{
+    Check, Counted, MAX_ALLOWED_NAME, MAX_TEXT, PastError, PushLimit, ReadError,
+    StaticAnalysisFault,
+};
 
 pub const HELP: &str = "\
 Mortise checks the boundary rules of a Laravel app that uses nwidart/laravel-modules,
@@ -22,6 +25,8 @@ Options of check:
 
 Options of push:
   --coverage <clover.xml>     The coverage report. Wins over mortise.json
+  --phpstan <report.json>     The report of phpstan analyse --error-format=json.
+                              Wins over mortise.json
   --environment <name>        This run deploys the commit to this environment
   --dry-run                   Print the document and send nothing. Needs no token
   --output <file>             Write the document to this file
@@ -149,6 +154,50 @@ pub fn coverage_ignored(message: &str) -> String {
     format!(
         "mortise: the coverage block of mortise.json is ignored: {message}. The default coverage applies."
     )
+}
+
+/// A file of PHPStan that gave no count. The push goes on without the count. `commit`
+/// is the past commit that a backfill read it from.
+///
+/// `mortise: the PHPStan report build/phpstan.json cannot be read: it has no files object. ...`
+pub fn static_analysis_fault(fault: &StaticAnalysisFault, commit: Option<&str>) -> String {
+    // A past commit cannot be written again.
+    let (of_commit, write_again, write_list) = match commit {
+        Some(commit) => (format!(" of commit {commit}"), "", ""),
+        None => (
+            String::new(),
+            " Write it again with phpstan analyse --generate-baseline, and keep it in the \
+             app folder.",
+            " Write its includes as a list with one file on each line.",
+        ),
+    };
+    // A file name and a message come from the app. Neither can start a workflow command.
+    let from_app = |text: &str| no_command(text);
+    match fault {
+        StaticAnalysisFault::Settings { message } => format!(
+            "mortise: the phpstan block of mortise.json is ignored: {}. \
+             Correct it, or give the report with --phpstan.",
+            from_app(message)
+        ),
+        StaticAnalysisFault::Config { file, message } => format!(
+            "mortise: the PHPStan config {}{of_commit} cannot be read: {}. The baseline \
+             entries are left out.{write_list}",
+            from_app(file),
+            from_app(message)
+        ),
+        StaticAnalysisFault::Report { file, message } => format!(
+            "mortise: the PHPStan report {} cannot be read: {}. The errors are left out. \
+             Give --phpstan the file that phpstan analyse --error-format=json wrote.",
+            from_app(file),
+            from_app(message)
+        ),
+        StaticAnalysisFault::Baseline { file, message } => format!(
+            "mortise: the PHPStan baseline {}{of_commit} cannot be read: {}. The baseline \
+             entries are left out.{write_again}",
+            from_app(file),
+            from_app(message)
+        ),
+    }
 }
 
 pub fn unknown_rules(names: &[String]) -> String {

@@ -76,6 +76,13 @@ On a shallow clone `mortise push` SHALL print one notice on standard error that 
 - **WHEN** `--commit` names a commit that the repository does not hold
 - **THEN** `git.committed_at` is null, and the document is sent
 
+### Requirement: The PHPStan report is given with a flag
+`mortise push` SHALL take `--phpstan <path>`, the JSON report of PHPStan relative to the current folder, which SHALL win over `phpstan.report` of `mortise.json`. It SHALL read the baseline of the app with or without the flag. For a report, a baseline or a `phpstan` object that cannot be read, it SHALL print one warning on standard error, and the push SHALL go on with that count null.
+
+#### Scenario: A report that cannot be read
+- **WHEN** `mortise push --dry-run --phpstan artisan` runs on shop-api
+- **THEN** standard error names the report, Billing has null `errors` and 3 baseline entries, and the exit code is 0
+
 ### Requirement: A flag does not take a flag as its value
 A value given as a separate argument SHALL NOT start with `-`; such a value is a usage error. A value after `=` may start with `-`.
 

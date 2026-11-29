@@ -74,6 +74,7 @@ pub use modules::git::{CHURN_DAYS, Churn, Git};
 pub use modules::kind::{OTHER, TESTS};
 pub use modules::layout::{Layout, LayoutKey, read_layout};
 pub use modules::module::{KindCount, Manifest, Module, ModuleState, Progress, ReadCache};
+pub use modules::phpstan::{StaticAnalysis, StaticAnalysisFault, StaticAnalysisRead};
 pub use modules::target::Target;
 pub use package::{
     DataError, FileAction, FileResult, GeneratorReport, LangModule, LangReport, Locale,

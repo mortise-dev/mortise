@@ -1,0 +1,32 @@
+{
+    "totals": { "errors": 0, "file_errors": 6 },
+    "files": {
+        "/var/www/html/Modules/Billing/app/Models/Invoice.php": {
+            "errors": 2,
+            "messages": [
+                { "message": "Method Modules\\Billing\\Models\\Invoice::total() has no return type specified.", "line": 31, "ignorable": true, "identifier": "missingType.return" },
+                { "message": "Access to an undefined property Modules\\Billing\\Models\\Invoice::$paid_at.", "line": 44, "ignorable": true, "identifier": "property.notFound" }
+            ]
+        },
+        "/var/www/html/Modules/Billing/app/Console/SendInvoices.php": {
+            "errors": 1,
+            "messages": [
+                { "message": "Method Modules\\Billing\\Console\\SendInvoices::handle() has no return type specified.", "line": 18, "ignorable": true, "identifier": "missingType.return" }
+            ]
+        },
+        "/var/www/html/Modules/Catalog/app/Models/Product.php": {
+            "errors": 1,
+            "messages": [
+                { "message": "Access to an undefined property Modules\\Catalog\\Models\\Product::$price.", "line": 22, "ignorable": true, "identifier": "property.notFound" }
+            ]
+        },
+        "/var/www/html/app/Providers/AppServiceProvider.php": {
+            "errors": 2,
+            "messages": [
+                { "message": "Call to an undefined method Illuminate\\Foundation\\Application::booted().", "line": 12, "ignorable": true, "identifier": "method.notFound" },
+                { "message": "Method App\\Providers\\AppServiceProvider::boot() has no return type specified.", "line": 20, "ignorable": true, "identifier": "missingType.return" }
+            ]
+        }
+    },
+    "errors": []
+}

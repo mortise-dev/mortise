@@ -129,10 +129,30 @@ fn a_dry_run_on_a_pull_request_fills_the_envelope_and_sends_nothing() {
         "--base-commit",
         SHA,
     ];
-    let output = push(&[&["--dry-run", path][..], &flags].concat(), &without_event);
+    // `artisan` is no report of PHPStan: a warning, no errors, and the push goes on.
+    let no_report = fixture().join("artisan");
+    let phpstan = ["--phpstan", no_report.to_str().unwrap()];
+    let output = push(
+        &[&["--dry-run", path][..], &flags, &phpstan].concat(),
+        &without_event,
+    );
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     let document: Value = serde_json::from_str(&stdout(&output)).unwrap();
     assert_eq!(document["git"]["pull_request"], 7);
+    assert!(
+        stderr(&output).contains(
+            "mortise: the PHPStan report artisan cannot be read: expected value at line 1 \
+             column 1. The errors are left out."
+        ),
+        "{}",
+        stderr(&output)
+    );
+    let modules = document["snapshot"]["modules"].as_array().unwrap();
+    let billing = modules.iter().find(|module| module["name"] == "Billing");
+    assert_eq!(
+        billing.unwrap()["static_analysis"],
+        serde_json::json!({ "errors": null, "baseline": 3 })
+    );
     let output = push(&["--dry-run", path], &without_event);
     assert_eq!(output.status.code(), Some(2));
     assert!(stderr(&output).contains("GITHUB_EVENT_PATH is not set"));

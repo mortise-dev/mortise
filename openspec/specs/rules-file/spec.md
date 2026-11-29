@@ -1,7 +1,7 @@
 # rules-file Specification
 
 ## Purpose
-Defines the keys of `mortise.json` beyond the rules: whether a broken rule fails CI, and the coverage settings a team shares.
+Defines the keys of `mortise.json` beyond the rules: whether a broken rule fails CI, the coverage settings a team shares, and the PHPStan report that `mortise push` reads.
 
 ## Requirements
 
@@ -22,6 +22,13 @@ Defines the keys of `mortise.json` beyond the rules: whether a broken rule fails
 #### Scenario: A limit over 100
 - **WHEN** `mortise.json` sets custom rules and `"coverage": { "limit": 101 }`
 - **THEN** the custom rules apply, the coverage comes from the settings, and a save keeps the rules and the coverage block
+
+### Requirement: The phpstan object of mortise.json
+`mortise.json` SHALL accept an optional `phpstan` object with an optional `report`: the JSON report of PHPStan, as a relative path inside the app folder. Only a read that takes the static analysis SHALL look at it. A `phpstan` that cannot be read SHALL be ignored on its own: the rules, `ci` and `coverage` stay as read. Saving the rules from the window SHALL keep the object as it is.
+
+#### Scenario: A phpstan that is a list
+- **WHEN** `mortise.json` sets `"phpstan": ["build/phpstan.json"]` and `mortise push` reads the app
+- **THEN** the snapshot has a fault with the message `phpstan is not a JSON object`, and no report is read
 
 ### Requirement: Each section of mortise.json is an object
 `rules`, `rules.public-surface-only`, `rules.allowed-use`, `rules.allowed-use.modules`, `ci` and `coverage` SHALL be read only from JSON objects. A list in their place SHALL NOT be read field by field. Each list of `rules.allowed-use.modules` SHALL be a list of strings. A value of another type SHALL make the file read as invalid, with the defaults and the parser's message.

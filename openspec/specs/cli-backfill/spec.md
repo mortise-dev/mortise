@@ -87,6 +87,17 @@ Each document SHALL carry the commit, its committer date as `git.committed_at`, 
 - **WHEN** a module had 3 commits in the 30 days before a past commit, all older than 30 days now
 - **THEN** the document of that commit gives the module 3 commits
 
+### Requirement: A past commit has its baseline and no errors of PHPStan
+The `static_analysis` of a module in a document of a past commit SHALL have null `errors`, also when `mortise.json` of the commit names a report, and `baseline` from the baseline of that commit.
+
+#### Scenario: A baseline outside the app folder
+- **WHEN** the config of a past commit includes a baseline outside the app folder
+- **THEN** the file is not opened, as in a push, standard error names it, and `baseline` is null
+
+#### Scenario: A commit with a baseline
+- **WHEN** a past commit of shop-api holds `phpstan-baseline.neon`
+- **THEN** Billing has null `errors` and 3 baseline entries in its document
+
 ### Requirement: The default branch has three sources
 The default branch SHALL be `--branch`, else the branch that is checked out, else, with a detached `HEAD`, the branch of a GitHub Actions run whose commit is the one checked out. Without any of them the tool SHALL exit 2, except on a dry run, which writes no document.
 

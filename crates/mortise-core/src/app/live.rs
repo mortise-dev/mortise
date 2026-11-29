@@ -34,8 +34,9 @@ enum Command {
     Changed,
     /// Watch the files of the app, or stop watching.
     Watch(bool),
-    /// Read with other options from now on, and read again.
-    Options(ReadOptions),
+    /// Read with other options from now on, and read again. In a box: the options are
+    /// far larger than the other commands, most of all on Windows.
+    Options(Box<ReadOptions>),
     Stop,
 }
 
@@ -115,7 +116,7 @@ impl LiveApp {
 
     /// Changes what the user set for the app, and reads it again.
     pub fn set_options(&self, options: ReadOptions) {
-        let _ = self.commands.send(Command::Options(options));
+        let _ = self.commands.send(Command::Options(Box::new(options)));
     }
 
     /// Starts or stops reading the app again when its files change.
@@ -171,7 +172,7 @@ impl Worker {
                 }
                 Command::Changed => self.read(),
                 Command::Options(options) => {
-                    self.options = options;
+                    self.options = *options;
                     self.read();
                 }
                 Command::Watch(true) => self.start_watching(),

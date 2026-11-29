@@ -236,6 +236,9 @@ pub(crate) fn run(options: &Options) -> u8 {
         if let RulesSource::Invalid(message) = &app.rules_source {
             say(&strings::backfill_invalid_rules(short, message));
         }
+        for fault in &app.static_analysis_faults {
+            say(&strings::static_analysis_fault(fault, Some(short)));
+        }
         let context = PushContext {
             generated_at: push::utc(jiff::Timestamp::now()),
             tool_version: env!("CARGO_PKG_VERSION").to_owned(),

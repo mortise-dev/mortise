@@ -11,8 +11,9 @@ use std::path::{Path, PathBuf};
 use mortise_core::Detail;
 
 use mortise_core::{
-    Counted, PushBackfill, PushCi, PushContext, PushGit, PushLimit, commit_time, push_document,
-    read_app,
+    AppSnapshot, Counted, PushBackfill, PushCi, PushContext, PushGit, PushLimit, ReadCache,
+    ReadOptions, StaticAnalysis, StaticAnalysisFault, StaticAnalysisRead, commit_time,
+    push_document, read_app, read_app_cached,
 };
 use serde_json::{Value, json};
 
@@ -107,10 +108,45 @@ fn assert_valid(value: &Value) {
     }
 }
 
+/// Reads the app in `root` as `mortise push` does, with this report of PHPStan given.
+fn read_as_push(root: &Path, report: Option<&str>) -> AppSnapshot {
+    let options = ReadOptions {
+        static_analysis: StaticAnalysisRead::All {
+            report: report.map(PathBuf::from),
+        },
+        ..ReadOptions::default()
+    };
+    read_app_cached(
+        root,
+        &Default::default(),
+        &options,
+        &mut ReadCache::default(),
+    )
+    .unwrap()
+}
+
+/// The static analysis of the module `name`.
+fn static_analysis(app: &AppSnapshot, name: &str) -> Option<(Option<u32>, Option<u32>)> {
+    let module = app.modules.iter().find(|module| module.name == name);
+    module
+        .unwrap()
+        .static_analysis
+        .map(|StaticAnalysis { errors, baseline }| (errors, baseline))
+}
+
 #[test]
 fn the_document_of_shop_api_keeps_its_shape() {
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/shop-api");
-    let app = read_app(&fixture).unwrap();
+    let app = read_as_push(&fixture, Some("build/phpstan.json"));
+    assert_eq!(app.static_analysis_faults, []);
+    // The messages and the baseline counts of the files under each module's folder. The
+    // report and the baseline also name a file of the app itself, which counts nowhere.
+    assert_eq!(static_analysis(&app, "Billing"), Some((Some(3), Some(3))));
+    assert_eq!(static_analysis(&app, "Catalog"), Some((Some(1), Some(0))));
+    assert_eq!(static_analysis(&app, "Users"), Some((Some(0), Some(4))));
+    // A read that does not ask for it, as the window's, opens neither file.
+    let plain = read_app(&fixture).unwrap();
+    assert_eq!(static_analysis(&plain, "Billing"), None);
     let mut document = push_document(app.clone(), context());
     // When the checkout wrote the report: the time the cloud's example was made.
     document.snapshot.coverage_report.as_mut().unwrap().written = Some(1_795_369_951);
@@ -186,6 +222,7 @@ fn the_document_of_shop_api_keeps_its_shape() {
     older.as_object_mut().unwrap().remove("backfill");
     for module in older["snapshot"]["modules"].as_array_mut().unwrap() {
         module.as_object_mut().unwrap().remove("public_classes");
+        module.as_object_mut().unwrap().remove("static_analysis");
     }
     assert_valid(&older);
 
@@ -308,6 +345,93 @@ fn the_rule_allowed_use_needs_no_new_schema_version() {
         assert!(valid.is_err(), "{limit:?} is valid");
         assert_eq!(over, limit);
     }
+}
+
+#[test]
+fn a_file_of_phpstan_that_cannot_be_read_gives_a_fault_and_no_count() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/shop-api");
+    let folder = tempfile::tempdir().unwrap();
+    let app = folder.path();
+    copy_dir(&fixture, app);
+    let write = |file: &str, text: &str| std::fs::write(app.join(file), text).unwrap();
+
+    // Without a report given, the one that `mortise.json` names is read.
+    write(
+        "mortise.json",
+        r#"{"phpstan": {"report": "build/phpstan.json"}}"#,
+    );
+    let read = read_as_push(app, None);
+    assert_eq!(read.static_analysis_faults, []);
+    assert_eq!(static_analysis(&read, "Billing"), Some((Some(3), Some(3))));
+
+    // The report given wins. It is the text of PHPStan, not its JSON: no module has
+    // errors, and the baseline stays.
+    write("build/text.json", "Note: Using configuration file.");
+    let read = read_as_push(app, Some("build/text.json"));
+    assert_eq!(
+        read.static_analysis_faults,
+        [StaticAnalysisFault::Report {
+            file: "build/text.json".into(),
+            message: "expected value at line 1 column 1".into(),
+        }]
+    );
+    assert_eq!(static_analysis(&read, "Billing"), Some((None, Some(3))));
+    // A report that is no file, such as a folder or a pipe, is not opened.
+    let read = read_as_push(app, Some("build"));
+    let [StaticAnalysisFault::Report { message, .. }] = &read.static_analysis_faults[..] else {
+        panic!("{:?}", read.static_analysis_faults);
+    };
+    assert_eq!(message, "it is not a file");
+
+    // A path that a file of the app holds is opened only inside the app folder.
+    write(
+        "mortise.json",
+        r#"{"phpstan": {"report": "../phpstan.json"}}"#,
+    );
+    write("phpstan.neon", "includes:\n    - ../team-baseline.neon\n");
+    let read = read_as_push(app, None);
+    let inside = "it is not a relative path inside the app folder";
+    assert_eq!(
+        read.static_analysis_faults,
+        [
+            StaticAnalysisFault::Report {
+                file: "../phpstan.json".into(),
+                message: inside.into(),
+            },
+            StaticAnalysisFault::Baseline {
+                file: "../team-baseline.neon".into(),
+                message: inside.into(),
+            },
+        ]
+    );
+    assert_eq!(static_analysis(&read, "Billing"), None);
+
+    // A `phpstan` that is no object names no report. A baseline that the config
+    // includes and that is not there leaves no count at all: the member is null.
+    write("mortise.json", r#"{"phpstan": ["build/phpstan.json"]}"#);
+    write("phpstan.neon", "includes:\n    - gone-baseline.neon\n");
+    let read = read_as_push(app, None);
+    let [
+        StaticAnalysisFault::Settings { message },
+        StaticAnalysisFault::Baseline { file, .. },
+    ] = &read.static_analysis_faults[..]
+    else {
+        panic!("{:?}", read.static_analysis_faults);
+    };
+    assert_eq!(message, "phpstan is not a JSON object");
+    assert_eq!(file, "gone-baseline.neon");
+    assert_eq!(static_analysis(&read, "Billing"), None);
+    let document = serde_json::to_value(push_document(read, context())).unwrap();
+    assert_eq!(
+        document["snapshot"]["modules"][0]["static_analysis"],
+        Value::Null
+    );
+    assert_valid(&document);
+    // The schema refuses an object without a count: the member is null then.
+    let mut document = document;
+    document["snapshot"]["modules"][0]["static_analysis"] =
+        json!({ "errors": null, "baseline": null });
+    assert!(validate(&document).is_err());
 }
 
 fn copy_dir(from: &Path, to: &Path) {
