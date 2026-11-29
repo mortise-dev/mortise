@@ -478,6 +478,8 @@ pub fn check(check: Check) -> &'static str {
         // Not in the spec.
         Check::AllowedUse => "Allowed use",
         Check::ValidManifest => "Valid module.json",
+        // Not in the spec.
+        Check::UniqueModuleName => "Module names",
         Check::NamespaceMatchesFolder => "Namespace",
         Check::NoStaleStatus => "Statuses file",
         Check::CoverageLimit => "Coverage limit",

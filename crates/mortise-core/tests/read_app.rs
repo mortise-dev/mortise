@@ -867,9 +867,9 @@ Modules/Checkout: warning: Checkout lacks 2 keys in fr.
         ]
     );
 
-    // Two rules and five checks ran. Three of the seven found nothing.
+    // Two rules and six checks ran. Four of the eight found nothing.
     // Translations looked at the one module with two locales.
-    assert_eq!(findings.rules_and_checks(), (2, 5));
+    assert_eq!(findings.rules_and_checks(), (2, 6));
     let translations = findings.checks.last().unwrap();
     assert_eq!(
         (
@@ -889,6 +889,7 @@ Modules/Checkout: warning: Checkout lacks 2 keys in fr.
         quiet,
         [
             (Check::ValidManifest, 7),
+            (Check::UniqueModuleName, 7),
             (Check::NamespaceMatchesFolder, 7),
             (Check::NoStaleStatus, 7)
         ]
@@ -899,7 +900,7 @@ Modules/Checkout: warning: Checkout lacks 2 keys in fr.
         (module.checked, module.locales) = (false, BTreeMap::new());
     }
     let app = read_app_cached(&root, &BTreeMap::new(), &options, &mut cache).unwrap();
-    assert_eq!(app.findings.rules_and_checks(), (2, 4));
+    assert_eq!(app.findings.rules_and_checks(), (2, 5));
 }
 
 #[test]
@@ -956,7 +957,7 @@ fn a_module_with_a_list_uses_only_the_modules_of_its_list() {
         .collect();
     assert_eq!(broken, [("Audit", "Billing")]);
     // Three rules ran. The modules with a list are the ones checked.
-    assert_eq!(findings.rules_and_checks(), (3, 3));
+    assert_eq!(findings.rules_and_checks(), (3, 4));
     let result = &findings.checks[2];
     assert_eq!(
         (result.check, result.checked, result.findings),
@@ -971,7 +972,7 @@ fn a_module_with_a_list_uses_only_the_modules_of_its_list() {
     let app = read_app(copy.path()).unwrap();
     assert!(app.findings.list.is_empty());
     assert_eq!(app.problem_links().count(), 0);
-    assert_eq!(app.findings.rules_and_checks(), (2, 3));
+    assert_eq!(app.findings.rules_and_checks(), (2, 4));
     assert_eq!(app.rules.allowed_use.unwrap().modules.len(), 3);
 }
 
@@ -999,11 +1000,24 @@ fn finds_broken_files_of_the_package() {
     let statuses = app.path().join("modules_statuses.json");
     let json = std::fs::read_to_string(&statuses).unwrap();
     std::fs::write(&statuses, json.replace("{", "{\n    \"Legacy\": true,")).unwrap();
+    // A copy of a module that carries its name, in other case, as the package compares names.
+    let copy = modules.join("ShippingCopy");
+    copy_dir(&modules.join("Shipping"), &copy);
+    let manifest = copy.join("module.json");
+    let json = std::fs::read_to_string(&manifest).unwrap();
+    std::fs::write(&manifest, json.replace(r#""Shipping""#, r#""shipping""#)).unwrap();
+    let composer = copy.join("composer.json");
+    let json = std::fs::read_to_string(&composer).unwrap();
+    std::fs::write(
+        &composer,
+        json.replace(r"Modules\\Shipping\\", r"Modules\\ShippingCopy\\"),
+    )
+    .unwrap();
 
     let app = read_app(app.path()).unwrap();
     // A module with a broken module.json is still listed by its folder,
     // and the folder name matches its entry in the statuses file.
-    assert_eq!(app.modules.len(), 7);
+    assert_eq!(app.modules.len(), 8);
     let users = app.modules.iter().find(|module| module.name == "Users");
     assert_eq!(users.unwrap().state, ModuleState::On);
     let by_check = |check: Check| -> Vec<_> {
@@ -1026,6 +1040,36 @@ fn finds_broken_files_of_the_package() {
             line: 3,
         }
     );
+
+    let shared = by_check(Check::UniqueModuleName);
+    assert_eq!(shared.len(), 1);
+    assert_eq!(shared[0].severity, Severity::Problem);
+    assert_eq!(shared[0].module.as_deref(), Some("Shipping"));
+    assert_eq!(
+        shared[0].detail,
+        Detail::SharedModuleName {
+            folders: vec!["Modules/Shipping".into(), "Modules/ShippingCopy".into()]
+        }
+    );
+    // Users has no valid module.json, so it gives no name to compare.
+    let result = app
+        .findings
+        .checks
+        .iter()
+        .find(|result| result.check == Check::UniqueModuleName)
+        .unwrap();
+    assert_eq!((result.checked, result.findings), (7, 1));
+    // One line on the module.json of each folder.
+    let sentence = "problem: Modules/Shipping and Modules/ShippingCopy carry the module name \
+                    Shipping. The package loads only one of them. Give each a name of its own \
+                    in its module.json.";
+    let text = mortise_core::report_text(&app);
+    for folder in ["Modules/Shipping", "Modules/ShippingCopy"] {
+        assert!(
+            text.contains(&format!("{folder}/module.json: {sentence}\n")),
+            "{text}"
+        );
+    }
 
     let namespace = by_check(Check::NamespaceMatchesFolder);
     assert_eq!(namespace.len(), 1);
@@ -1072,7 +1116,7 @@ fn a_rule_that_is_off_is_not_checked_and_no_report_means_no_coverage_check() {
     let app = read_app(app.path()).unwrap();
     assert_eq!(app.rules_source, mortise_core::RulesSource::File);
     assert!(app.findings.list.is_empty(), "{:?}", app.findings.list);
-    assert_eq!(app.findings.rules_and_checks(), (0, 3));
+    assert_eq!(app.findings.rules_and_checks(), (0, 4));
     assert!(
         !app.findings
             .checks

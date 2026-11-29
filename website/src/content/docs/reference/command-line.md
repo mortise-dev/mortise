@@ -56,7 +56,7 @@ Modules/Checkout/app/Http/Controllers/OrderController.php:5: problem: Checkout r
 Modules/Checkout/app/Listeners/CreateInvoiceOnPaid.php:5: problem: Checkout reads Modules\Billing\Models\Invoice directly. Billing offers Contracts and Events.
 Modules/Checkout/app/Services/InvoiceSync.php:5: problem: Checkout reads Modules\Billing\Models\Invoice directly. Billing offers Contracts and Events.
 Modules/Notifications: warning: Notifications is 39% covered. The limit is 50%.
-2 problems, 1 warning. 7 modules checked against 2 rules and 4 checks.
+2 problems, 1 warning. 7 modules checked against 2 rules and 5 checks.
 ```
 
 - A circle is placed on the first reference of the link from its module to the next module of the

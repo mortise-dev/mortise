@@ -201,6 +201,11 @@ pub fn push_document(app: AppSnapshot, context: PushContext) -> PushDocument {
             | Detail::NoManifestName { file }
             | Detail::StaleStatus { file, .. } => relative_text(&root, file),
             Detail::NamespaceMismatch { folder, .. } => relative_text(&root, folder),
+            Detail::SharedModuleName { folders } => {
+                for folder in folders {
+                    relative_text(&root, folder);
+                }
+            }
             Detail::CircularUse { .. }
             | Detail::ReadsInternals { .. }
             | Detail::OutsideAllowedUse { .. }
@@ -293,12 +298,13 @@ impl PushDocument {
                 .findings
                 .list
                 .iter()
-                .filter_map(|finding| match &finding.detail {
+                .flat_map(|finding| match &finding.detail {
                     Detail::InvalidManifest { file, .. }
                     | Detail::NoManifestName { file }
-                    | Detail::StaleStatus { file, .. } => Some(file.clone()),
-                    Detail::NamespaceMismatch { folder, .. } => Some(folder.clone()),
-                    _ => None,
+                    | Detail::StaleStatus { file, .. } => vec![file.clone()],
+                    Detail::NamespaceMismatch { folder, .. } => vec![folder.clone()],
+                    Detail::SharedModuleName { folders } => folders.clone(),
+                    _ => Vec::new(),
                 });
         std::iter::once(self.app_path.clone())
             .chain(layout.into_iter().map(path))

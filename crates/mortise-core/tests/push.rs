@@ -159,6 +159,12 @@ fn the_document_of_shop_api_keeps_its_shape() {
     assert!(deploy.is_err(), "a deploy");
 
     // The example was read from a full clone, so its churn is there and ours is not.
+    // It is older than the check of module names, which the cloud stores as a check it does not know.
+    let mut value = value;
+    value["snapshot"]["findings"]["checks"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|result| result["check"] != "UniqueModuleName");
     holds(
         &value,
         &json("example-shop-api.json"),

@@ -109,7 +109,7 @@ For a finding of the rule allowed use, `mortise check` SHALL give one line per f
 
 #### Scenario: The fixture layered
 - **WHEN** `mortise check fixtures/layered` runs
-- **THEN** it prints one problem line for each of the two files of Audit that use Billing, one warning line on `mortise.json` for Reports, and the summary "1 problem, 1 warning. 5 modules checked against 3 rules and 3 checks.", and exits 1
+- **THEN** it prints one problem line for each of the two files of Audit that use Billing, one warning line on `mortise.json` for Reports, and the summary "1 problem, 1 warning. 5 modules checked against 3 rules and 4 checks.", and exits 1
 
 #### Scenario: GitHub
 - **WHEN** `mortise check --format github fixtures/layered` runs

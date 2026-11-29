@@ -192,6 +192,21 @@ pub fn report_lines(finding: &Finding, app: &AppSnapshot) -> Vec<ReportLine> {
         Detail::NoManifestName { file } => {
             vec![line(file, None, true, strings::no_manifest_name(module))]
         }
+        // Each folder, on its module.json, which holds the name.
+        Detail::SharedModuleName { folders } => {
+            let sentence = strings::shared_module_name(module, folders);
+            folders
+                .iter()
+                .map(|folder| {
+                    line(
+                        &format!("{folder}/module.json"),
+                        None,
+                        true,
+                        sentence.clone(),
+                    )
+                })
+                .collect()
+        }
         Detail::NamespaceMismatch { namespace, folder } => vec![line(
             folder,
             None,

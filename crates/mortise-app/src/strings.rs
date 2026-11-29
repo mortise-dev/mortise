@@ -399,6 +399,13 @@ pub fn finding(finding: &mortise_core::Finding, app: &AppSnapshot, name: &str) -
         }
         // Not in the spec.
         Detail::NoManifestName { file } => format!("{file} has no name. The package needs one."),
+        // Not in the spec. `Modules/Blog and Modules/BlogCopy carry the module name Blog.
+        // The package loads only one of them. Give each a name of its own in its module.json.`
+        Detail::SharedModuleName { folders } => format!(
+            "{} carry the module name {module}. The package loads only one of them. \
+             Give each a name of its own in its module.json.",
+            list_of(folders)
+        ),
         // `Blog declares the namespace Modules\Blogs. Its folder is Modules/Blog.`
         Detail::NamespaceMismatch { namespace, folder } => {
             format!("{module} declares the namespace {namespace}. Its folder is {folder}.")

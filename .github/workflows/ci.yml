@@ -268,7 +268,7 @@ jobs:
           cat "$out/text"
           grep -qxF 'Modules/Checkout/app/Listeners/RequestShipment.php:6: problem: Checkout and Shipping use each other. 2 files in Checkout, 4 files in Shipping.' "$out/text"
           test "$(grep -cF 'problem: Checkout reads Modules\Billing\Models\Invoice directly.' "$out/text")" -eq 3
-          grep -qxF '2 problems, 1 warning. 7 modules checked against 2 rules and 4 checks.' "$out/text"
+          grep -qxF '2 problems, 1 warning. 7 modules checked against 2 rules and 5 checks.' "$out/text"
           grep -qF '::error file=Modules/Checkout/app/Services/InvoiceSync.php,line=5,title=Public surface only::' "$out/github"
           # No path names a drive or a root or holds a backslash. A path in text ends at the first space.
           if grep -E '^([A-Za-z]:|/|[^ ]*\\)' "$out/text" || grep -E 'file=([A-Za-z]:|/|[^,]*\\)' "$out/github"; then
@@ -289,7 +289,7 @@ jobs:
             exit 1
           fi
           grep -qxF 'Modules/Audit/app/Listeners/RecordCharge.php:5: problem: Audit uses Billing. mortise.json lets Audit use no module.' "$out"
-          grep -qxF '1 problem, 1 warning. 5 modules checked against 3 rules and 3 checks.' "$out"
+          grep -qxF '1 problem, 1 warning. 5 modules checked against 3 rules and 4 checks.' "$out"
           if grep -E '^([A-Za-z]:|/|[^ ]*\\)' "$out"; then
             echo "::error::A path in the output is not relative with /."
             exit 1

@@ -20,6 +20,7 @@ Findings are not the runtime status: that is what the running app reports throug
 | Rule: allowed use | Warning | `allowed-use` names a module that the app does not have | "mortise.json names Reports in allowed-use, and the app has no module of that name. Correct the name in mortise.json." |
 | Valid module.json | Problem | A `module.json` is not valid JSON | "Modules/Loyalty/module.json is not valid JSON: unexpected end of file at line 14." |
 | Valid module.json | Problem | A `module.json` has no `name` | "Modules/Loyalty/module.json has no name. The package needs one." |
+| Module names | Problem | Two module folders carry one module name, without regard to the case of ASCII letters | "Modules/Blog and Modules/BlogCopy carry the module name Blog. The package loads only one of them. Give each a name of its own in its module.json." |
 | Namespace | Problem | The namespace a module declares does not end in the name of its folder | "Blog declares the namespace Modules\Blogs. Its folder is Modules/Blog." |
 | Statuses file | Problem | The statuses file lists a module that has no folder | "modules_statuses.json lists Legacy, which has no folder." |
 | Coverage limit | Warning | A module that is not off is covered less than the limit of the app | "Notifications is 39% covered. The limit for shop-api is 50%." |
@@ -40,6 +41,8 @@ Notes on each check:
 - **Translations** comes from the report of `module:lang`. It runs only after you run **Check translations** on the Actions tab.
   With two locales the sentence names both ("2 keys in en are missing in fr"). With more it names the locale only ("4 keys are missing in de").
   Missing files are counted too ("1 key and 2 files in en are missing in fr").
+- **Module names** looks at each `module.json` that is valid. The package keeps its modules by the lower case name,
+  so of two folders with one name it loads only one, and says nothing. A folder copied without a new name raises this finding.
 - **Statuses file** is a finding of the app itself. It counts on no module.
 
 The rules are set on the [Boundary](/mortise/reference/boundary/) tab and kept in [mortise.json](/mortise/reference/mortise-json/).
@@ -63,7 +66,7 @@ from **Show all 3 findings**, from <kbd>F</kbd>, and from the palette row "Findi
 **Back to Summary** and <kbd>Esc</kbd> close it.
 **Copy as text**, left of **Back to Summary**, copies the findings in the format of `mortise check`:
 one line per file, such as `Modules/Notifications: warning: Notifications is 39% covered. The limit is 50%.`,
-then the summary line "2 problems, 1 warning. 7 modules checked against 2 rules and 4 checks."
+then the summary line "2 problems, 1 warning. 7 modules checked against 2 rules and 5 checks."
 The copy holds what the window shows, so it can also hold translation warnings that CI does not see.
 
 <Screen id="s6.4-findings" alt="The list titled Findings in shop-api, with a group of problems, a group of warnings, and the box Checks without a finding." />
@@ -103,11 +106,12 @@ with what it looked at:
 | Rule: public surface | "Other modules use only a module's public surface" | "7 modules" |
 | Rule: allowed use | "A module uses only the modules of its list" | "3 modules": the modules with a list |
 | Valid module.json | "Every module.json is valid JSON" | "7 modules" |
+| Module names | "Each module name has one folder" | "7 modules" |
 | Namespace | "Declared namespace matches the folder" | "7 modules" |
 | Statuses file | "No entry in modules_statuses.json without a module" | "7 entries" |
 | Coverage limit | "Every module is covered 50% or more" | "7 modules" |
 | Translations | "Translations are complete", then `module:lang` | "5 modules with lang files" |
 
-An app with no finding says "No findings. 7 modules checked against 2 rules and 4 checks."
+An app with no finding says "No findings. 7 modules checked against 2 rules and 5 checks."
 
 <Screen id="s6.4-findings-package-data" alt="The Findings list with a translation warning and a To do group that lists a waiting migration." />
