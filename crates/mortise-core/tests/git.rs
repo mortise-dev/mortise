@@ -364,6 +364,32 @@ fn an_app_in_a_subfolder_of_a_repository_is_counted_by_its_own_paths() {
         .unwrap();
     assert_eq!(pair.commits, 4);
 
+    // A link in the app to the same folder, under a name that git would read as a pattern.
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink("../../outside/Modules", root.join(":Modules")).unwrap();
+        std::fs::write(
+            &config,
+            "<?php return ['paths' => ['modules' => base_path(':Modules')]];",
+        )
+        .unwrap();
+        let linked = read_app(&root).unwrap();
+        assert_eq!(churn(&linked, "Billing").unwrap().commits, 4);
+        assert_eq!(linked.co_changes, app.co_changes);
+        std::fs::remove_file(root.join(":Modules")).unwrap();
+        std::fs::write(
+            &config,
+            "<?php return ['paths' => ['modules' => base_path('../../outside/Modules')]];",
+        )
+        .unwrap();
+    }
+
+    // A repository of its own inside the repository: the outer history has none of its files.
+    git(&outside.join("Modules"), 0, &["init", "-q"]);
+    let app = read_app(&root).unwrap();
+    assert_eq!(churn(&app, "Billing"), None);
+    std::fs::remove_dir_all(outside.join("Modules/.git")).unwrap();
+
     // The modules folder outside the repository: git knows nothing of it.
     let elsewhere = dir.path().join("elsewhere");
     std::fs::create_dir_all(&elsewhere).unwrap();

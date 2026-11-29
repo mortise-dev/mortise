@@ -5,8 +5,9 @@
 //! repository, this data is absent and nothing else is affected.
 
 use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::Stdio;
 
 use serde::{Deserialize, Serialize};
@@ -98,9 +99,8 @@ pub(crate) fn git(root: &Path, args: &[&str]) -> Option<String> {
     output(command(root, args))
 }
 
-/// As [`git`], with `input` on its standard input.
-fn git_with_input(root: &Path, args: &[&str], input: &str) -> Option<String> {
-    let mut command = command(root, args);
+/// The output of `command`, with `input` on its standard input, or `None` when it fails.
+fn output_with_input(mut command: std::process::Command, input: &str) -> Option<String> {
     command.stdin(Stdio::piped()).stdout(Stdio::piped());
     let mut child = command.spawn().ok()?;
     let mut stdin = child.stdin.take()?;
@@ -392,15 +392,45 @@ pub(crate) fn read(root: &Path) -> Git {
 }
 
 /// Counts the commits of the last [`CHURN_DAYS`] days for each folder, finds when each
-/// was last touched, and counts the commits that touched two modules. `folders` are
-/// paths relative to `root` with `/`, or whole paths for a folder outside `root`.
-/// `names` holds the module name of each folder. A folder outside the repository has
-/// no churn and counts for no pair.
-pub(crate) fn history(root: &Path, folders: &[String], names: &[&str]) -> History {
+/// was last touched, and counts the commits that touched two modules. `folders` name
+/// the folders as the churn is kept, and `dirs` are the same folders on disk, also
+/// outside `root`. `names` holds the module name of each folder. A folder that is not
+/// in the repository of `root`, or that is in a repository of its own, has no churn and
+/// counts for no pair.
+pub(crate) fn history(
+    root: &Path,
+    folders: &[String],
+    dirs: &[PathBuf],
+    names: &[&str],
+) -> History {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |now| now.as_secs() as i64);
-    history_from(root, "HEAD", period_before(now), None, folders, names)
+    let found = prefix(root).and_then(|prefix| {
+        // The folders as the file system reads them, also through a link.
+        let base = std::fs::canonicalize(root).ok()?;
+        let found = dirs.iter().map(|dir| {
+            let dir = std::fs::canonicalize(dir).ok()?;
+            let found = in_repository(&prefix, from_base(&base, &dir)?)?;
+            // A `.git` in the folder or above it, below the top, starts another repository.
+            let depth = found.path.split('/').count();
+            let mut below_top = dir.ancestors().take(depth);
+            if below_top.any(|folder| folder.join(".git").exists()) {
+                return None;
+            }
+            Some(found)
+        });
+        Some(found.collect())
+    });
+    history_from(
+        root,
+        "HEAD",
+        period_before(now),
+        None,
+        folders,
+        found,
+        names,
+    )
 }
 
 /// As [`history`], as it was at `commit`, a full SHA committed at `time`: the commits of
@@ -413,6 +443,18 @@ pub(crate) fn history_at(
     folders: &[String],
     names: &[&str],
 ) -> History {
+    // The folders of a past commit, which the checkout may not hold: by their names.
+    let found = prefix(root).map(|prefix| {
+        let found = folders.iter().map(|folder| {
+            let folder = Path::new(folder);
+            let parts = folder.components().map(|part| match part {
+                Component::Normal(name) => Some(name.to_owned()),
+                _ => None,
+            });
+            in_repository(&prefix, parts.collect::<Option<_>>()?)
+        });
+        found.collect()
+    });
     // An older commit can carry a later date, such as after a clock was set right. It is
     // not in the 30 days before this one.
     history_from(
@@ -421,8 +463,74 @@ pub(crate) fn history_at(
         period_before(time),
         Some(time),
         folders,
+        found,
         names,
     )
+}
+
+/// A module folder in the repository.
+#[derive(Debug)]
+struct Found {
+    /// The folder relative to the app folder, with `/` and `..`, as git takes a path.
+    pathspec: OsString,
+    /// The folder relative to the top of the repository, with `/`, as `git log` prints it.
+    path: String,
+}
+
+/// The folder of the app relative to the top of its repository, as names. Empty at the
+/// top. `None` when git cannot tell.
+fn prefix(root: &Path) -> Option<Vec<String>> {
+    let prefix = git(root, &["rev-parse", "--show-prefix"])?;
+    // Only the line break that ends the output: a name can end with one too.
+    let prefix = prefix.strip_suffix('\n')?;
+    let prefix = match cfg!(windows) {
+        true => prefix.strip_suffix('\r').unwrap_or(prefix),
+        false => prefix,
+    };
+    Some(
+        prefix
+            .split('/')
+            .filter(|name| !name.is_empty())
+            .map(str::to_owned)
+            .collect(),
+    )
+}
+
+/// The names that lead from `base` to `dir`, both whole paths, with `..` for each step up.
+/// `None` when the two have no common start, such as on two drives.
+fn from_base(base: &Path, dir: &Path) -> Option<Vec<OsString>> {
+    let base: Vec<Component<'_>> = base.components().collect();
+    let dir: Vec<Component<'_>> = dir.components().collect();
+    let common = base.iter().zip(&dir).take_while(|(a, b)| a == b).count();
+    if common == 0 {
+        return None;
+    }
+    let up = (common..base.len()).map(|_| OsString::from(".."));
+    let down = dir[common..].iter().map(|part| part.as_os_str().to_owned());
+    Some(up.chain(down).collect())
+}
+
+/// The folder at `parts` from the app folder, whose path from the top of the repository
+/// starts with `prefix`. `None` when it is the top or is above it.
+fn in_repository(prefix: &[String], parts: Vec<OsString>) -> Option<Found> {
+    let mut path = prefix.to_vec();
+    let mut pathspec = OsString::new();
+    for part in parts {
+        match part.to_str() {
+            Some("..") => {
+                path.pop()?;
+            }
+            _ => path.push(part.to_string_lossy().into_owned()),
+        }
+        if !pathspec.is_empty() {
+            pathspec.push("/");
+        }
+        pathspec.push(part);
+    }
+    (!path.is_empty() && !pathspec.is_empty()).then(|| Found {
+        pathspec,
+        path: path.join("/"),
+    })
 }
 
 /// The start of the [`CHURN_DAYS`] days before `time`. Both are seconds since 1970.
@@ -512,40 +620,45 @@ fn each_commit(log: &str, folders: &[String], mut count: impl FnMut(i64, &[usize
 /// `since` or later, in seconds since 1970. The date of every commit of the history is
 /// read: a commit dated before `since` does not hide older commits that are dated after
 /// it, such as after a clock was set right. With `until`, the history is that of a past
-/// commit, and no commit after that date counts.
+/// commit, and no commit after that date counts. `found` holds where git finds each of
+/// `folders`, and is `None` when git cannot tell for any.
 fn history_from(
     root: &Path,
     from: &str,
     since: i64,
     until: Option<i64>,
     folders: &[String],
+    found: Option<Vec<Option<Found>>>,
     names: &[&str],
 ) -> History {
     let mut churn: BTreeMap<String, Churn> = BTreeMap::new();
     let mut together: BTreeMap<[&str; 2], u32> = BTreeMap::new();
-    // Git walks from the top of the repository, so a module folder beside the app folder
-    // counts too. Each folder that is in the repository, by its place in `folders`, and
-    // its path from the top.
-    let Some((top, inside)) = from_top(root, folders) else {
+    let Some(found) = found else {
         return History {
             churn,
             co_changes: None,
         };
     };
+    // Each folder in the repository, by its place in `folders`.
+    let inside: Vec<(usize, Found)> = found
+        .into_iter()
+        .enumerate()
+        .filter_map(|(place, found)| Some((place, found?)))
+        .collect();
     if inside.is_empty() {
         return History {
             churn,
             co_changes: Some(Vec::new()),
         };
     }
-    let paths: Vec<String> = inside.iter().map(|(_, path)| path.clone()).collect();
-    let root = top.as_path();
+    let paths: Vec<String> = inside.iter().map(|(_, found)| found.path.clone()).collect();
 
+    // A path is a path: a name that starts with `:` or holds `*` is no pattern.
+    let mut options = vec!["--literal-pathspecs"];
     // A past commit is counted in its own history, not in one that stands in for it.
-    let original: &[&str] = match until {
-        Some(_) => &["--no-replace-objects"],
-        None => &[],
-    };
+    if until.is_some() {
+        options.push("--no-replace-objects");
+    }
     // A number of this size is seconds since 1970 to git.
     let until = until.map(|until| format!("--until={until}"));
     // First the commits of the period, by their date alone. `--since` stops at the first
@@ -554,7 +667,7 @@ fn history_from(
     // dropped here.
     let whole = format!("--since-as-filter={since}");
     let dated = |since: Option<&str>| {
-        let mut args = original.to_vec();
+        let mut args = options.to_vec();
         args.extend(["log", from]);
         args.extend(since);
         args.extend(until.as_deref());
@@ -579,11 +692,12 @@ fn history_from(
     let log = if commits.is_empty() {
         String::new()
     } else {
-        let mut args = original.to_vec();
+        let mut args = options.to_vec();
         args.extend(["log", "--no-walk", "--stdin"]);
         args.extend(LOG_OF_FILES);
-        args.extend(paths.iter().map(String::as_str));
-        let log = git_with_input(root, &args, &commits);
+        let mut command = command(root, &args);
+        command.args(inside.iter().map(|(_, found)| &found.pathspec));
+        let log = output_with_input(command, &commits);
         read &= log.is_some();
         log.unwrap_or_default()
     };
@@ -602,17 +716,19 @@ fn history_from(
     // A folder that was quiet in the window: when was it touched at all? As in the
     // window, a commit counts also on a branch whose change a merge did not keep, and
     // a merge does not.
-    for (folder, path) in &inside {
+    for (folder, found) in &inside {
         let folder = &folders[*folder];
         if churn.contains_key(folder) {
             continue;
         }
-        let mut args = original.to_vec();
+        let mut args = options.to_vec();
         args.extend(["log", "-1", "--full-history", "--no-merges"]);
         args.extend(["--format=%ct", "--no-show-signature", from]);
         args.extend(until.as_deref());
-        args.extend(["--", path]);
-        let last = git(root, &args).and_then(|time| time.trim().parse().ok());
+        args.push("--");
+        let mut command = command(root, &args);
+        command.arg(&found.pathspec);
+        let last = output(command).and_then(|time| time.trim().parse().ok());
         churn.insert(
             folder.clone(),
             Churn {
@@ -631,56 +747,15 @@ fn history_from(
     }
 }
 
-/// The top folder of the repository of `root`, as the file system names it.
-fn top(root: &Path) -> Option<PathBuf> {
-    git(root, &["rev-parse", "--show-toplevel"])
-        .and_then(|top| std::fs::canonicalize(top.trim_end_matches(['\n', '\r'])).ok())
-}
-
-/// `path` relative to `top`, with `/`, as git prints a path. Empty for `top` itself.
-/// `None` when `path` is not below `top`.
-fn below(top: &Path, path: &Path) -> Option<String> {
-    let parts: Vec<String> = path
-        .strip_prefix(top)
-        .ok()?
-        .components()
-        .map(|part| part.as_os_str().to_string_lossy().into_owned())
-        .collect();
-    Some(parts.join("/"))
-}
-
-/// The top of the repository of `root`, and each of `folders` that is below it, as its
-/// place in `folders` and its path from the top. `folders` are as [`history`] takes them.
-/// `None` when git cannot name the top.
-fn from_top(root: &Path, folders: &[String]) -> Option<(PathBuf, Vec<(usize, String)>)> {
-    let top = top(root)?;
-    let prefix = below(&top, &std::fs::canonicalize(root).ok()?)?;
-    let inside = folders
-        .iter()
-        .enumerate()
-        .filter_map(|(place, folder)| {
-            let path = if Path::new(folder).is_absolute() {
-                // A folder outside the app, by the path the file system reads today.
-                below(&top, &std::fs::canonicalize(folder).ok()?)?
-            } else if prefix.is_empty() {
-                // A folder of the app, which a past commit may hold and the checkout not.
-                folder.clone()
-            } else {
-                format!("{prefix}/{folder}")
-            };
-            (!path.is_empty()).then_some((place, path))
-        })
-        .collect();
-    Some((top, inside))
-}
-
 /// For each folder in `dirs`, the files git cannot restore: changed, staged,
 /// added, deleted and untracked. Ignored files are left out. `None` for a folder
 /// git cannot tell about: outside the repository of `root`, a repository of its
 /// own such as a submodule, or every folder when git fails.
 pub(crate) fn uncommitted(root: &Path, dirs: &[PathBuf]) -> Vec<Option<u32>> {
     let unknown = vec![None; dirs.len()];
-    let Some(top) = top(root) else {
+    let Some(top) = git(root, &["rev-parse", "--show-toplevel"])
+        .and_then(|top| std::fs::canonicalize(top.trim_end_matches(['\n', '\r'])).ok())
+    else {
         return unknown;
     };
     // Each folder relative to the top of the repository, with `/`, as git prints
@@ -698,7 +773,13 @@ pub(crate) fn uncommitted(root: &Path, dirs: &[PathBuf]) -> Vec<Option<u32>> {
             if nested {
                 return None;
             }
-            below(&top, &dir).filter(|folder| !folder.is_empty())
+            let parts: Vec<String> = dir
+                .strip_prefix(&top)
+                .ok()?
+                .components()
+                .map(|part| part.as_os_str().to_string_lossy().into_owned())
+                .collect();
+            (!parts.is_empty()).then(|| parts.join("/"))
         })
         .collect();
     let mut counts: Vec<Option<u32>> = relative
