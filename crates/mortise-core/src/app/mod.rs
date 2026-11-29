@@ -19,7 +19,7 @@ use crate::modules::kind::Kinds;
 use crate::modules::layout::Layout;
 use crate::modules::module::{Module, ModuleState, ReadCache, find_modules};
 use crate::modules::phpstan::{self, StaticAnalysisFault, StaticAnalysisRead};
-use crate::modules::{ReportRoot, in_folder};
+use crate::modules::{ReportRoot, in_folder, report_folder};
 use crate::package::PackageData;
 
 #[cfg(feature = "watch")]
@@ -233,6 +233,10 @@ pub struct CoverageReport {
     /// them.
     #[serde(skip)]
     pub(crate) from_app: bool,
+    /// A file of the report has statement lines, also one that the read dropped because it
+    /// is outside [`ReadOptions::report_root`].
+    #[serde(skip)]
+    pub(crate) has_lines: bool,
 }
 
 /// Everything Mortise knows about an app from one read of its folder.
@@ -728,7 +732,7 @@ pub fn read_app_cached(
     // With the app folder of the machine that made a report, each file is named by its
     // path from the app folder, before any merge. A file outside it is dropped.
     let report_root = options.report_root.as_ref();
-    let from_app = |files: Vec<clover::FileCoverage>| match report_root {
+    let from_root = |files: Vec<clover::FileCoverage>| match report_root {
         None => files,
         Some(report_root) => files
             .into_iter()
@@ -737,6 +741,11 @@ pub fn read_app_cached(
                 Some(file)
             })
             .collect(),
+    };
+    let has_lines = std::cell::Cell::new(false);
+    let from_app = |files: Vec<clover::FileCoverage>| {
+        has_lines.set(has_lines.get() || files.iter().any(|file| !file.lines.is_empty()));
+        from_root(files)
     };
     let parse = |path: PathBuf| {
         let xml = read_regular(&path).ok()?;
@@ -778,6 +787,7 @@ pub fn read_app_cached(
         }
         None => resolve(named).and_then(parse),
     };
+    let has_lines = has_lines.get();
     // The report of `mortise check` can differ only when the window named one and
     // `mortise.json` names none. It is read only when it is another file.
     let check_report = match &options.coverage_report {
@@ -795,7 +805,12 @@ pub fn read_app_cached(
         .as_ref()
         .and_then(|check_report| check_report.as_ref().map(|(path, _)| path.clone()));
     let (report_path, report) = report.unzip();
-    let coverage_of = |report: Option<&Vec<clover::FileCoverage>>, folder: &str| {
+    let report_folders: Vec<Option<String>> = found
+        .iter()
+        .map(|module| report_folder(&root, &module.dir, report_root.is_some()))
+        .collect();
+    let coverage_of = |report: Option<&Vec<clover::FileCoverage>>, folder: &Option<String>| {
+        let folder = folder.as_deref()?;
         let mut total: Option<Coverage> = None;
         for file in report? {
             if in_folder(&file.path, folder, report_root.is_some()) {
@@ -893,11 +908,11 @@ pub fn read_app_cached(
     let mut modules: Vec<Module> = found
         .into_iter()
         .zip(codes)
-        .zip(&folders)
+        .zip(folders.iter().zip(&report_folders))
         .zip(uncommitted)
         .zip(public_classes)
         .map(
-            |((((module, code), folder), uncommitted), public_classes)| Module {
+            |((((module, code), (folder, report_folder)), uncommitted), public_classes)| Module {
                 name: module.name,
                 code,
                 dir: module.dir,
@@ -913,7 +928,7 @@ pub fn read_app_cached(
                 kinds: module.scan.kinds,
                 commands: module.scan.commands.into_iter().collect(),
                 tests: module.scan.tests,
-                coverage: coverage_of(report.as_ref(), folder),
+                coverage: coverage_of(report.as_ref(), report_folder),
                 static_analysis: None,
                 patch_coverage: None,
                 test_duration_ms: None,
@@ -956,7 +971,7 @@ pub fn read_app_cached(
         let files = check_report.as_ref().map(|(_, files)| files);
         modules
             .iter()
-            .zip(&folders)
+            .zip(&report_folders)
             .map(|(module, folder)| Module {
                 coverage: coverage_of(files, folder),
                 ..module.clone()
@@ -1018,6 +1033,7 @@ pub fn read_app_cached(
                 Vec::new()
             },
             from_app: report_root.is_some(),
+            has_lines,
         }),
         git,
         co_changes,

@@ -352,7 +352,9 @@ fn a_shallow_clone_is_sent_without_commits_per_module_and_says_so() {
         (&billing["coverage"], &billing["patch_coverage"]),
         (&both, &both)
     );
-    let (billing, _) = dry_run(&["--base-commit", &first, "--report-root=/ci/Modules"]);
+    // A report whose lines are all outside the folder still has lines: 0 of 0.
+    let (billing, notice) = dry_run(&["--base-commit", &first, "--report-root=/elsewhere"]);
+    assert_eq!(notice, "");
     assert_eq!(
         (&billing["coverage"], &billing["patch_coverage"]),
         (

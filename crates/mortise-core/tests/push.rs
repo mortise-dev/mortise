@@ -214,7 +214,7 @@ fn the_document_of_shop_api_keeps_its_shape() {
     };
     let billing = app.modules.iter().find(|module| module.name == "Billing");
     assert_eq!(
-        from_root(r"\var\www\html\"),
+        from_root("//var/www/html/"),
         (
             billing.unwrap().coverage,
             Some((Some(3), Some(3))),

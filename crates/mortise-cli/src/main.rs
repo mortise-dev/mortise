@@ -161,16 +161,18 @@ fn folder(path: &mut Option<PathBuf>, command: &str, arg: OsString) -> Result<()
     Ok(())
 }
 
-/// The value of `--report-root`: an absolute folder of another machine. It is not made
-/// absolute here, since it names no folder of this computer.
+/// The value of `--report-root`: an absolute Unix folder of another machine. It is not
+/// made absolute here, since it names no folder of this computer.
 fn report_root(
     args: &mut Args<impl Iterator<Item = OsString>>,
     name: &str,
     inline: Option<OsString>,
 ) -> Result<ReportRoot, String> {
-    let valid = |text: &str| ReportRoot::parse(text).is_some();
-    let text = args.text(name, inline, valid, strings::wrong_report_root)?;
-    ReportRoot::parse(&text).ok_or_else(|| strings::wrong_report_root(&text))
+    let value = args.value(name, inline)?;
+    value
+        .to_str()
+        .and_then(ReportRoot::parse)
+        .ok_or_else(|| strings::wrong_report_root(&value.to_string_lossy()))
 }
 
 /// `check [PATH] [--coverage <clover.xml>] [--coverage-limit <0-100>] [--report-root <folder>]

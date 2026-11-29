@@ -90,8 +90,8 @@ fn without_a_problem_the_check_passes_unless_warnings_fail_it() {
     assert_eq!(output.status.code(), Some(2));
     assert!(
         stderr(&output).contains(
-            "--report-root takes the absolute app folder of the machine that wrote the \
-             reports, such as /var/www/html, not ."
+            "--report-root takes the app folder of the machine that wrote the reports as an \
+             absolute Unix folder, such as /var/www/html, not ."
         ),
         "{}",
         stderr(&output)

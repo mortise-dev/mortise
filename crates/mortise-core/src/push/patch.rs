@@ -56,7 +56,7 @@ pub fn read_patch_coverage(
     // The lines of the same read as the coverage of the modules. They go no further.
     let files = std::mem::take(&mut report.files);
     let from_app = report.from_app;
-    if files.iter().all(|file| file.lines.is_empty()) {
+    if !report.has_lines {
         return Err(NoPatchCoverage::NoLines);
     }
 

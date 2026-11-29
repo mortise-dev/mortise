@@ -144,8 +144,8 @@ pub fn wrong_weeks(value: &str) -> String {
 
 pub fn wrong_report_root(value: &str) -> String {
     format!(
-        "--report-root takes the absolute app folder of the machine that wrote the reports, \
-         such as /var/www/html, not {value}."
+        "--report-root takes the app folder of the machine that wrote the reports as an \
+         absolute Unix folder, such as /var/www/html, not {value}."
     )
 }
 

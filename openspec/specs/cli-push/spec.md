@@ -84,7 +84,7 @@ On a shallow clone `mortise push` SHALL print one notice on standard error that 
 - **THEN** standard error names the report, Billing has null `errors` and 3 baseline entries, and the exit code is 0
 
 ### Requirement: The app folder of the reports is given with a flag
-`mortise push` SHALL take `--report-root <folder>`, the absolute app folder on the machine that wrote the reports. With it, each file of a report SHALL be named by its path from that folder, with `.` and `..` resolved by name and never past `/`, a drive or a share, before reports merge. A file SHALL count only for the module whose folder starts that path. Without it, the folder of the module SHALL be looked for anywhere in the path, as before.
+`mortise push` SHALL take `--report-root <folder>`, the app folder on the machine that wrote the reports as an absolute Unix folder. With it, each file of a report SHALL be named by its path from that folder, with `.` and `..` resolved by name and never past `/`, before reports merge. A file SHALL count only for the module inside the app folder whose folder starts that path, and a path without `/` at its start nowhere. Without the flag, the rule SHALL stay as before.
 
 #### Scenario: The folder of the machine that ran the tests
 - **WHEN** `mortise push --dry-run --pull-request 7 --base-branch main --base-commit <first> --report-root /ci` runs in a full clone whose report names `/ci/Modules/Billing/app/Added.php`
@@ -95,7 +95,7 @@ On a shallow clone `mortise push` SHALL print one notice on standard error that 
 - **THEN** Billing has `coverage` and `patch_coverage` `{ "covered": 2, "statements": 2 }`
 
 #### Scenario: Another folder
-- **WHEN** the same push runs with `--report-root=/ci/Modules`
+- **WHEN** the same push runs with `--report-root=/elsewhere`
 - **THEN** Billing has null `coverage` and `patch_coverage` `{ "covered": 0, "statements": 0 }`
 
 ### Requirement: The coverage reports of parallel jobs merge by line

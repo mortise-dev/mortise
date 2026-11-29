@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::app::{inside_app, lexical, read_regular, shown};
 use crate::modules::module::Module;
-use crate::modules::{ReportRoot, in_folder};
+use crate::modules::{ReportRoot, in_folder, report_folder};
 
 /// What PHPStan says of one module, as counts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -130,10 +130,15 @@ pub(crate) fn read(
     // The rule of the coverage report: a report made in a container counts too.
     let errors = report.map(|files| {
         let count = |module: &Module| {
-            let folder = shown(root, &module.dir);
+            let from_app = report_root.is_some();
+            let folder = report_folder(root, &module.dir, from_app);
             files
                 .iter()
-                .filter(|(file, _)| in_folder(file, &folder, report_root.is_some()))
+                .filter(|(file, _)| {
+                    folder
+                        .as_deref()
+                        .is_some_and(|folder| in_folder(file, folder, from_app))
+                })
                 .fold(0_u32, |sum, (_, messages)| sum.saturating_add(*messages))
         };
         modules.iter().map(count).collect::<Vec<u32>>()

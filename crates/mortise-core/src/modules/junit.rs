@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::app::{inside_app, read_regular, shown};
 use crate::modules::module::Module;
-use crate::modules::{ReportRoot, in_folder};
+use crate::modules::{ReportRoot, in_folder, report_folder};
 
 /// What a read takes from a JUnit report.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -92,10 +92,15 @@ pub(crate) fn read(
             .collect(),
     };
     for module in modules {
-        let folder = shown(root, &module.dir);
+        let from_app = report_root.is_some();
+        let folder = report_folder(root, &module.dir, from_app);
         let nanos = cases
             .iter()
-            .filter(|(file, _)| in_folder(file, &folder, report_root.is_some()))
+            .filter(|(file, _)| {
+                folder
+                    .as_deref()
+                    .is_some_and(|folder| in_folder(file, folder, from_app))
+            })
             .fold(0_u64, |sum, (_, nanos)| sum.saturating_add(*nanos));
         // Rounded once, after the sum: half a millisecond goes up.
         let millis = nanos.saturating_add(500_000) / 1_000_000;

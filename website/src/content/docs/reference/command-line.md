@@ -440,18 +440,20 @@ coverage warnings of `mortise check`.
   module folders counts for both.
 - With `--report-root <folder>`, each file is named by its path from that folder, and counts only
   for the module whose folder starts that path. `.` and `..` are resolved by name first, and a `..`
-  never leaves `/`, the drive or the share. A relative path starts at the folder. A file outside
-  the folder counts nowhere. With `--report-root /var/www/html`,
-  `/var/www/html/Modules/Billing/app/Models/Invoice.php` counts for Billing, and
-  `/var/www/html/vendor/acme/Modules/Billing/X.php` and `/repo/other-app/Modules/Billing/X.php`
-  count for no module. Reports given with `--coverage` more than once merge by that path, so
-  `/var/www/html/./Modules/Billing/X.php` and `/var/www/html/Modules/Billing/X.php` are one file.
+  never leaves `/`. Several `/` at the start count as one. A file outside the folder counts
+  nowhere, and so does a path that does not start with `/`, such as a relative path or `C:/...`.
+  With `--report-root /var/www/html`, `/var/www/html/Modules/Billing/app/Models/Invoice.php` counts
+  for Billing, and `/var/www/html/vendor/acme/Modules/Billing/X.php` and
+  `/repo/other-app/Modules/Billing/X.php` count for no module. Reports given with `--coverage` more
+  than once merge by that path, so `/var/www/html/./Modules/Billing/X.php` and
+  `/var/www/html/Modules/Billing/X.php` are one file.
 
-The folder is the absolute app folder of the other machine: `/var/www/html`, `C:\code\shop` or
-`\\server\share\shop`, with `/` or `\` between the parts. A relative folder is a usage error (exit 2).
-Mortise does not look for the folder on this computer. The case of a drive and a share does not
-count; the case of every other part does. A module whose folder is outside the app folder gets no
-file of a report. The baseline of PHPStan names its paths from its own folder and needs no flag.
+The folder is the app folder of the other machine as an absolute Unix folder, one that starts with
+`/`, as in a Linux container. Any other value is a usage error (exit 2) before anything is read.
+Mortise does not look for the folder on this computer. A module whose folder is outside the app
+folder gets no file of a report. Pest names its test files relative to the app, so with the flag
+its test cases count nowhere. The baseline of PHPStan names its paths from its own folder and needs
+no flag.
 
 ## Related pages
 
