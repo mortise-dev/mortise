@@ -24,7 +24,9 @@ fn opens(finding: &Finding, app: &AppSnapshot) -> (&'static str, Option<WorkActi
             )
         }
         (
-            Detail::ReadsInternals { of, .. } | Detail::OutsideAllowedUse { of, .. },
+            Detail::ReadsInternals { of, .. }
+            | Detail::OutsideAllowedUse { of, .. }
+            | Detail::ReadsTables { of, .. },
             Some(module),
         ) => (
             crate::strings::BOUNDARY,

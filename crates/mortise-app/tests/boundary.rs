@@ -434,6 +434,57 @@ fn the_third_rule_marks_a_link_outside_its_list_and_its_switch_keeps_the_lists()
 }
 
 #[test]
+fn the_fourth_rule_lists_a_module_that_reads_tables_of_another_and_its_switch_turns_it_off() {
+    let desk = Desk::new();
+    let root = desk.path().join("tables");
+    common::copy_dir(&common::fixture("tables"), &root);
+    desk.knows(&[(&root, "TA")]);
+    let mut harness = desk.start();
+    harness.key_press(Key::Num2);
+    harness.run();
+
+    assert_eq!(
+        rows(&harness),
+        [
+            "Checkout reads Billing tables",
+            "Checkout reads Orders tables"
+        ]
+    );
+    // The Findings list says each finding, and a click lands on the Boundary of the module.
+    harness.key_press(Key::F);
+    harness.run();
+    assert_eq!(
+        rows(&harness),
+        [
+            "2 files in Checkout read 2 tables that Billing creates.",
+            "2 files in Checkout read orders, a table that Orders creates.",
+        ]
+    );
+    harness
+        .get_by_role_and_label(
+            Role::Row,
+            "2 files in Checkout read orders, a table that Orders creates.",
+        )
+        .click();
+    harness.run();
+    harness.get_by_label("Checkout reads orders, a table that Orders creates.");
+    harness.get_by_label("Checkout reads invoices and payments, tables that Billing creates.");
+    harness
+        .get_by_role_and_label(Role::ListBoxOption, "All modules")
+        .click();
+    harness.run();
+
+    let switch = harness.get_by_role_and_label(Role::CheckBox, crate_strings::RULE_OWN_TABLES);
+    assert_eq!(switch.accesskit_node().toggled(), Some(Toggled::True));
+    switch.click();
+    wait_until(&mut harness, "the fourth rule is off", |app| {
+        app.app().is_some_and(|app| !app.rules.own_tables_only)
+    });
+    assert!(!Rules::load(&root).0.own_tables_only);
+    harness.get_by_label("No link breaks a rule.");
+}
+
+#[test]
 fn a_file_that_breaks_both_rules_has_a_mark_for_each() {
     let desk = Desk::new();
     let root = desk.app("shop-api");

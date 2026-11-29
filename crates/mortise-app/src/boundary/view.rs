@@ -120,7 +120,19 @@ pub fn boundary(
                         }
                         bottom
                     }
-                    Some(module) => view.one_module(ui, y, module, state, &mut action),
+                    Some(module) => {
+                        // A read of tables is no link: each one of the module is a note above.
+                        let reads = app
+                            .table_reads
+                            .iter()
+                            .filter(|reads| reads.from == module.name || reads.to == module.name);
+                        for reads in reads {
+                            let text =
+                                strings::reads_tables_note(&reads.from, &reads.to, &reads.tables());
+                            y = view.note(ui, y, &text) + 12.0;
+                        }
+                        view.one_module(ui, y, module, state, &mut action)
+                    }
                     None if app.modules.len() > GRAPH_LIMIT => {
                         view.links_table(ui, y, state, &mut action)
                     }
@@ -1217,8 +1229,8 @@ impl View<'_> {
         rect.bottom()
     }
 
-    /// The links that break a rule: a circle once, each link that reads internals, and
-    /// each link outside the list of its module.
+    /// The links that break a rule: a circle once, each link that reads internals, each
+    /// link outside the list of its module, and each module that reads tables of another.
     fn broken(&self) -> Vec<(String, usize, String, String)> {
         let rules = &self.app.rules;
         let mut rows = Vec::new();
@@ -1256,6 +1268,11 @@ impl View<'_> {
         for link in self.app.links.iter().filter(|link| link.outside_allowed) {
             let text = strings::outside_list(&link.from, &link.to);
             rows.push((text, link.files(), link.from.clone(), link.to.clone()));
+        }
+        // The reads are there only while the rule is on.
+        for reads in &self.app.table_reads {
+            let text = strings::reads_tables(&reads.from, &reads.to);
+            rows.push((text, reads.files(), reads.from.clone(), reads.to.clone()));
         }
         rows
     }
@@ -1355,7 +1372,7 @@ impl View<'_> {
         rect.bottom()
     }
 
-    /// The three rules of the app, and whether `mortise check` fails CI when one breaks.
+    /// The four rules of the app, and whether `mortise check` fails CI when one breaks.
     fn rules_box(
         &self,
         ui: &mut Ui,
@@ -1380,6 +1397,7 @@ impl View<'_> {
             crate::strings::RULE_NO_CIRCULAR,
             crate::strings::RULE_PUBLIC_SURFACE,
             crate::strings::RULE_ALLOWED_USE,
+            crate::strings::RULE_OWN_TABLES,
             strings::RULE_FAIL_CI,
         ]
         .iter()
@@ -1435,6 +1453,8 @@ impl View<'_> {
             + 8.0
             + 24.0
             + lists_hint.size().y
+            + 8.0
+            + 24.0
             + 8.0
             + 24.0
             + exits_hint.size().y
@@ -1548,6 +1568,24 @@ impl View<'_> {
         let lists_rect = draw::paint_galley(ui, pos2(x + indent, y), Align2::LEFT_TOP, lists_hint);
         draw::announce(ui, lists_rect, Role::Label, &lists);
         y = lists_rect.bottom() + 8.0;
+
+        let row = rule(
+            ui,
+            y,
+            crate::strings::RULE_OWN_TABLES,
+            rules.own_tables_only,
+            false,
+        );
+        if row.clicked() {
+            *action = Some(WorkAction::SetRules {
+                shown: rules.clone(),
+                rules: Rules {
+                    own_tables_only: !rules.own_tables_only,
+                    ..rules.clone()
+                },
+            });
+        }
+        y = row.rect.bottom() + 8.0;
 
         let row = rule(ui, y, strings::RULE_FAIL_CI, rules.fail_ci, false);
         if row.clicked() {
