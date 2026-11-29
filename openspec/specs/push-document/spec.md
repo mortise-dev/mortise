@@ -56,19 +56,26 @@ Each module of the push document SHALL carry its accepted public surface as the 
 - **THEN** Users has a `surface` with one class, every other module has a null `surface`, and the document is valid against `push-document-1.schema.json`
 
 ### Requirement: A module carries its public classes
-Each module of the push document SHALL carry the member `public_classes`: the classes, interfaces, traits and enums that the module declares outside its tests and that another module may name under the rule public surface only, or null. The test SHALL be the one that sets `internal` on a reference: `surface.classes` in any case of the letters when the module has an accepted surface, the public folders when it has none. Each entry SHALL be a fully qualified class name without a leading backslash, as the declaration writes it. The list SHALL have no duplicate and SHALL be sorted by byte order. The member SHALL be null when the rule is off, when the module is off, and when the module has more than 1,000 public classes or one name is longer than 1,024 characters. The core SHALL NOT cut the list and SHALL NOT report a limit for it. The schema SHALL describe the member and SHALL NOT require it, and `SCHEMA_VERSION` SHALL stay 1.
+Each module of the push document SHALL carry the member `public_classes`: the full names of the classes that the module declares outside its tests and that another module may name under the rule public surface only, without duplicate, sorted by byte order. The test SHALL be the one that sets `internal` on a reference. The member SHALL be null when the rule is off or the module is off.
 
 #### Scenario: The document of shop-api
 - **WHEN** the document of shop-api is built
-- **THEN** Users lists `Modules\Users\Contracts\UserLookup`, Billing lists the two classes of `Contracts` and the three of `Events`, a class is in a list exactly when a reference to it is not internal, and the document is valid with and without the member
-
-#### Scenario: A module over the limit
-- **WHEN** a module has 1,001 public classes, or one with a name of 1,025 characters
-- **THEN** its `public_classes` is null, and the list of every other module stays
+- **THEN** Users lists `Modules\Users\Contracts\UserLookup` from its accepted surface, Billing lists the two classes of `Contracts` and the three of `Events`, and a class is in a list exactly when a reference to it is not internal
 
 #### Scenario: A class that a reference cannot reach
 - **WHEN** a module declares a class in a test file, in the namespace of another module, or lists a class in `surface.classes` that no file declares
 - **THEN** the class is not in its list
+
+### Requirement: The public classes need no new schema version
+The schema SHALL describe `public_classes` and SHALL NOT require it, and `SCHEMA_VERSION` SHALL stay 1. The member SHALL be null for a module with more than 1,000 public classes or one name longer than 1,024 characters. The core SHALL NOT cut the list and SHALL NOT report a limit for it.
+
+#### Scenario: A document without the member
+- **WHEN** `public_classes` is removed from every module of the document of shop-api
+- **THEN** the document is valid against `push-document-1.schema.json`
+
+#### Scenario: A module over the limit
+- **WHEN** a module has 1,001 public classes, or one with a name of 1,025 characters
+- **THEN** its `public_classes` is null, and the list of every other module stays
 
 ### Requirement: The allowed use rule needs no new schema version
 The push document SHALL carry the check `AllowedUse`, its details `OutsideAllowedUse` and `UnknownAllowedModule`, and the member `rules.allowed_use` when `mortise.json` has the key, without raising `SCHEMA_VERSION`. The contract allows a new `Check` variant and an optional member. `rules.allowed_use` SHALL be left out when the file has no key.
