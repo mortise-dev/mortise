@@ -1669,11 +1669,11 @@ fn result_of(ended: &Ended) -> (Mark, String) {
 /// it, and as PHP writes it, with `/` escaped too. A trailing separator is dropped.
 /// None for a root, which every path starts with.
 fn home_forms(home: &Path) -> Vec<String> {
-    let home: PathBuf = home.components().collect();
     if home.parent().is_none() {
         return Vec::new();
     }
     let plain = home.display().to_string();
+    let plain = plain.trim_end_matches(['/', '\\']).to_owned();
     let json = serde_json::to_string(&plain).unwrap_or_default();
     let json = json.trim_matches('"').to_owned();
     let php = json.replace('/', "\\/");
