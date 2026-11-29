@@ -13,6 +13,7 @@ use crate::modules::clover::{self, Coverage};
 use crate::modules::code::propose_codes;
 use crate::modules::composer::{Lock, Version};
 use crate::modules::git::{self, Git};
+use crate::modules::in_folder;
 use crate::modules::kind::Kinds;
 use crate::modules::layout::Layout;
 use crate::modules::module::{Module, ModuleState, ReadCache, find_modules};
@@ -502,13 +503,9 @@ pub fn read_app_cached(
         .and_then(|check_report| check_report.as_ref().map(|(path, _)| path.clone()));
     let (report_path, report) = report.unzip();
     let coverage_of = |report: Option<&Vec<clover::FileCoverage>>, folder: &str| {
-        // The report has the paths of the machine that ran the tests, so only the
-        // part from the modules folder on can be compared.
-        let inside = format!("/{folder}/");
-        let at_start = format!("{folder}/");
         let mut total: Option<Coverage> = None;
         for file in report? {
-            if file.path.contains(&inside) || file.path.starts_with(&at_start) {
+            if in_folder(&file.path, folder) {
                 total.get_or_insert_default().add(file.coverage);
             }
         }

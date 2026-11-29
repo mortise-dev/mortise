@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::app::{lexical, shown};
+use crate::modules::in_folder;
 use crate::modules::module::Module;
 
 /// What PHPStan says of one module, as counts.
@@ -127,21 +128,16 @@ pub(crate) fn read(
             .map_err(|message| faults.push(StaticAnalysisFault::Report { file, message }))
             .ok()
     });
+    // The rule of the coverage report: a report made in a container counts too.
     let errors = report.map(|files| {
-        let folders: Vec<Folder> = modules
-            .iter()
-            .map(|module| Folder {
-                relative: shown(root, &module.dir),
-                absolute: text(&lexical(&module.dir)),
-            })
-            .collect();
-        let name = root.file_name().map(|name| name.to_string_lossy());
-        errors_by_folder(
-            &text(&lexical(root)),
-            name.as_deref().unwrap_or_default(),
-            &folders,
-            &files,
-        )
+        let count = |module: &Module| {
+            let folder = shown(root, &module.dir);
+            files
+                .iter()
+                .filter(|(file, _)| in_folder(file, &folder))
+                .fold(0_u32, |sum, (_, messages)| sum.saturating_add(*messages))
+        };
+        modules.iter().map(count).collect::<Vec<u32>>()
     });
 
     // Every baseline must be read: a sum without one of them reads as the whole. Each
@@ -214,69 +210,6 @@ fn inside(root: &Path, named: &Path) -> Result<PathBuf, String> {
         return wrong();
     }
     Ok(path)
-}
-
-/// The folder of a module, as text with `/` between the parts.
-struct Folder {
-    /// Relative to the app folder, when the module is inside it.
-    relative: String,
-    /// On this computer.
-    absolute: String,
-}
-
-/// How many messages `files` of a report has under each of `folders`. `here` is the app
-/// folder on this computer and `name` the name of that folder.
-///
-/// A file counts for a module when it is in its folder, counted from the app folder: not
-/// when a folder of that name is deeper in another path, such as under `vendor`. The report
-/// has the paths of the machine that ran PHPStan. When no file of it is in `here`, the
-/// app folder of that machine is found from the paths.
-fn errors_by_folder(
-    here: &str,
-    name: &str,
-    folders: &[Folder],
-    files: &[(String, u32)],
-) -> Vec<u32> {
-    let under = |file: &str, folder: &str| {
-        file.strip_prefix(folder)
-            .is_some_and(|rest| rest.starts_with('/'))
-    };
-    let app = if files.iter().any(|(file, _)| under(file, here)) {
-        Some(here)
-    } else {
-        // The part of a path before the first module folder in it. The app folder is the
-        // one with the name of this app, else the shortest: a folder of the same name
-        // deeper in the tree is not the app.
-        let named = format!("/{name}");
-        let inside: Vec<String> = folders
-            .iter()
-            .filter(|folder| {
-                !folder.relative.starts_with("..") && folder.relative != folder.absolute
-            })
-            .map(|folder| format!("/{}/", folder.relative))
-            .collect();
-        files
-            .iter()
-            .filter_map(|(file, _)| {
-                let at = inside.iter().filter_map(|folder| file.find(folder)).min()?;
-                Some(&file[..at])
-            })
-            .min_by_key(|app| (!app.ends_with(&named), app.len(), *app))
-    };
-    folders
-        .iter()
-        .map(|folder| {
-            let in_app = app.map(|app| format!("{app}/{}", folder.relative));
-            files
-                .iter()
-                .filter(|(file, _)| {
-                    under(file, &folder.relative)
-                        || under(file, &folder.absolute)
-                        || in_app.as_ref().is_some_and(|in_app| under(file, in_app))
-                })
-                .fold(0_u32, |sum, (_, messages)| sum.saturating_add(*messages))
-        })
-        .collect()
 }
 
 /// The messages of each file in a report that `phpstan analyse --error-format=json`
@@ -551,52 +484,6 @@ mod tests {
             assert_eq!(read_report(wrong), Err(why.to_owned()));
         }
         assert!(read_report(b"Note: Using configuration file phpstan.neon.").is_err());
-    }
-
-    #[test]
-    fn a_file_counts_for_a_module_from_the_app_folder_only() {
-        let folder = |name: &str| Folder {
-            relative: format!("Modules/{name}"),
-            absolute: format!("/ci/shop/Modules/{name}"),
-        };
-        let folders = [folder("Billing"), folder("Users")];
-        let count = |files: &[&str]| {
-            let files: Vec<(String, u32)> =
-                files.iter().map(|file| ((*file).to_owned(), 1)).collect();
-            errors_by_folder("/ci/shop", "shop", &folders, &files)
-        };
-        // On this computer: the app beside it, and a folder of the same name under
-        // `vendor` or in the tests of another module, count nowhere else.
-        assert_eq!(
-            count(&[
-                "/ci/shop/Modules/Billing/app/Invoice.php",
-                "/ci/other/Modules/Billing/app/Invoice.php",
-                "/ci/shop/vendor/acme/Modules/Billing/Invoice.php",
-                "/ci/shop/Modules/Users/tests/Modules/Billing/Fake.php",
-                "/ci/shop/Modules/BillingMore/app/Invoice.php",
-                "Modules/Users/app/User.php",
-            ]),
-            [1, 2]
-        );
-        // On another machine, the app folder is the shortest start before a module folder.
-        assert_eq!(
-            count(&[
-                "/var/www/html/vendor/acme/Modules/Billing/Invoice.php",
-                "/var/www/html/Modules/Billing/app/Invoice.php",
-                "/var/www/html/Modules/Users/app/User.php",
-            ]),
-            [1, 1]
-        );
-        // Of two apps there, the one with the name of this app.
-        assert_eq!(
-            count(&[
-                "/repo/api/Modules/Billing/app/Invoice.php",
-                "/repo/shop/Modules/Billing/app/Invoice.php",
-                "/repo/shop/Modules/Billing/app/Paid.php",
-            ]),
-            [2, 0]
-        );
-        assert_eq!(count(&["/var/www/html/app/Kernel.php"]), [0, 0]);
     }
 
     #[test]
