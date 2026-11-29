@@ -393,10 +393,9 @@ pub(crate) fn read(root: &Path) -> Git {
 
 /// Counts the commits of the last [`CHURN_DAYS`] days for each folder, finds when each
 /// was last touched, and counts the commits that touched two modules. `folders` name
-/// the folders as the churn is kept, and `dirs` are the same folders on disk, also
+/// the folders as the churn is kept, and `dirs` are the same folders as paths, also
 /// outside `root`. `names` holds the module name of each folder. A folder that is not
-/// in the repository of `root`, or that is in a repository of its own, has no churn and
-/// counts for no pair.
+/// in the repository of `root` has no churn and counts for no pair.
 pub(crate) fn history(
     root: &Path,
     folders: &[String],
@@ -406,21 +405,14 @@ pub(crate) fn history(
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |now| now.as_secs() as i64);
-    let found = prefix(root).and_then(|prefix| {
-        // The folders as the file system reads them, also through a link.
-        let base = std::fs::canonicalize(root).ok()?;
-        let found = dirs.iter().map(|dir| {
-            let dir = std::fs::canonicalize(dir).ok()?;
-            let found = in_repository(&prefix, from_base(&base, &dir)?)?;
-            // A `.git` in the folder or above it, below the top, starts another repository.
-            let depth = found.path.split('/').count();
-            let mut below_top = dir.ancestors().take(depth);
-            if below_top.any(|folder| folder.join(".git").exists()) {
-                return None;
-            }
-            Some(found)
-        });
-        Some(found.collect())
+    // Each folder by its path from the app folder. Git reads a `..` from the folder
+    // that the app is in, as the file system does.
+    let found = prefix(root).map(|prefix| {
+        let base = crate::app::lexical(root);
+        let found = dirs
+            .iter()
+            .map(|dir| in_repository(&prefix, from_base(&base, &crate::app::lexical(dir))?));
+        found.collect()
     });
     history_from(
         root,
@@ -542,7 +534,7 @@ fn period_before(time: i64) -> i64 {
 /// the files it touched, relative to the top of the repository. Each part ends with a
 /// NUL, so a path is as it is: git would otherwise put a path with a quote or a tab in
 /// quotes. [`each_commit`] reads the output.
-const LOG_OF_FILES: [&str; 7] = [
+const LOG_OF_FILES: [&str; 8] = [
     "--format=%x01%ct",
     "-z",
     // The first commit of a repository lists its files, whatever `log.showRoot` says.
@@ -550,6 +542,8 @@ const LOG_OF_FILES: [&str; 7] = [
     // A setting can print the state of the signature, and start a program for it.
     "--no-show-signature",
     "--name-only",
+    // Paths from the top of the repository, whatever `diff.relative` says.
+    "--no-relative",
     // A moved file counts for the folder it left and the one it joined. Finding a
     // rename compares file contents, which a clone without blobs has to download.
     "--no-renames",
