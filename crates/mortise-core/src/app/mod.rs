@@ -180,7 +180,7 @@ pub struct AppSnapshot {
     #[serde(default)]
     pub static_analysis_faults: Vec<StaticAnalysisFault>,
     /// The PHPStan report the read took, also when it is not there yet or cannot be
-    /// read. Absolute. The window watches it.
+    /// read, such as a link. Absolute. The window watches it.
     #[serde(default)]
     pub static_analysis_report: Option<PathBuf>,
     /// The keys under `rules` in `mortise.json` that this version does not know, so that

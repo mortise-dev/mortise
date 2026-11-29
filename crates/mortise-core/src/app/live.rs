@@ -330,14 +330,24 @@ impl Worker {
                     .map(|(folder, name)| folder.join(name));
                 std::iter::once(path.clone()).chain(real)
             })
+            // A name differs in case on a volume that ignores case, and the watcher
+            // reports the name that is on the disk.
+            .map(|path| PathBuf::from(path.to_string_lossy().to_lowercase()))
             .collect();
-        // A missing folder counts when it, or a folder on the way to it, appears.
-        let missing: Vec<(PathBuf, PathBuf)> = plan
-            .missing
+        // A missing folder counts when it, or a folder on the way to it, appears. So
+        // does the folder of the report when it goes and comes back before one read.
+        let on_the_way: Vec<(PathBuf, PathBuf)> = plan
+            .phpstan
+            .iter()
+            .map(|report| (report.clone(), root.clone()))
+            .collect();
+        let pairs: Vec<(PathBuf, PathBuf)> =
+            plan.missing.iter().cloned().chain(on_the_way).collect();
+        let missing: Vec<(PathBuf, PathBuf)> = pairs
             .iter()
             .cloned()
             .chain(
-                plan.missing
+                pairs
                     .iter()
                     .filter_map(|(folder, above)| Some((real(folder)?, real(above)?))),
             )
@@ -351,7 +361,9 @@ impl Worker {
             let relevant = result.is_ok_and(|events| {
                 events.iter().any(|event| {
                     event.paths.iter().any(|path| {
-                        statuses.contains(path) || is_relevant(&root, path) || appears(path)
+                        statuses.contains(&PathBuf::from(path.to_string_lossy().to_lowercase()))
+                            || is_relevant(&root, path)
+                            || appears(path)
                     })
                 })
             });
@@ -366,6 +378,10 @@ impl Worker {
         // tries again.
         plan.folders
             .retain(|(folder, mode)| watcher.watch(folder, *mode).is_ok());
+        // A report written before its folder was watched gave no event: read once more.
+        if plan.phpstan.is_some() {
+            let _ = self.outbox.send(Command::Changed);
+        }
         self.watched = plan;
         self.watcher = Some(watcher);
         self.watching.store(true, Ordering::Relaxed);

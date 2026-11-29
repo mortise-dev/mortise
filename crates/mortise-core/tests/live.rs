@@ -328,12 +328,25 @@ fn a_new_phpstan_report_is_seen_wherever_it_is_in_the_app() {
     )
     .unwrap();
     // `fs::write` truncates first, so a read can see a broken report for a moment: keep waiting.
-    opened.wait_for("the errors of Users", |app| {
-        app.modules.iter().any(|module| {
-            module.name == "Users"
-                && module.static_analysis.and_then(|figures| figures.errors) == Some(2)
-        })
-    });
+    let errors_of_users = |errors| {
+        move |app: &AppSnapshot| {
+            app.modules.iter().any(|module| {
+                module.name == "Users"
+                    && module.static_analysis.and_then(|figures| figures.errors) == Some(errors)
+            })
+        }
+    };
+    opened.wait_for("the errors of Users", errors_of_users(2));
+
+    // The folder goes and comes back with a new report.
+    std::fs::remove_dir_all(&folder).unwrap();
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(
+        folder.join("phpstan.json"),
+        r#"{"files":{"Modules/Users/app/A.php":{"errors":3,"messages":[{"message":"x","line":1},{"message":"y","line":2},{"message":"z","line":3}]}}}"#,
+    )
+    .unwrap();
+    opened.wait_for("the new errors of Users", errors_of_users(3));
 }
 
 #[test]

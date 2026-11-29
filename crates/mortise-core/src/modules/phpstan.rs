@@ -99,10 +99,18 @@ pub(crate) fn read(
                 let path = root.join(given);
                 (shown(root, &path), Ok(path))
             }
-            (None, Some(named)) => (text(&named), inside_app(root, &named)),
+            (None, Some(named)) => {
+                // A link in the place of the report is refused, and stays watched, so
+                // that a report that takes its place is read.
+                let place = lexical(&root.join(&named));
+                report_path = place.starts_with(lexical(root)).then_some(place);
+                (text(&named), inside_app(root, &named))
+            }
             (None, None) => return None,
         };
-        report_path = path.as_ref().ok().cloned();
+        if let Ok(path) = &path {
+            report_path = Some(path.clone());
+        }
         let files = path.and_then(|path| {
             let json = read_regular(&path).map_err(|error| error.to_string())?;
             read_report(&json)
