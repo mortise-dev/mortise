@@ -91,11 +91,11 @@ On a shallow clone `mortise push` SHALL print one notice on standard error that 
 - **THEN** Billing has `coverage` and `patch_coverage` `{ "covered": 2, "statements": 2 }`
 
 ### Requirement: A report that cannot be merged is a usage error
-A report of `--coverage` that cannot be read or ends before its elements close, or whose `stmt` lines for a file that another report lists do not match the statements of that file, SHALL make `mortise push` exit 2 before any request.
+A report of `--coverage` that cannot be read or ends before its elements close SHALL make `mortise push` exit 2 before any request. When more than one report merges, so SHALL a report with a `stmt` line without a valid `num` or `count`, a line number that one file lists twice, or a file whose `stmt` lines do not match its metrics. One report alone SHALL be read without these checks.
 
 #### Scenario: A report without lines
-- **WHEN** the second `--coverage` names a report that lists the statements of a file of the first without their lines
-- **THEN** standard error names the file, and the exit code is 2
+- **WHEN** the second `--coverage` names a report that lists the statements of a file without their lines
+- **THEN** standard error names the report and the file, and the exit code is 2
 
 #### Scenario: A report cut short
 - **WHEN** a report of `--coverage` ends before its elements close

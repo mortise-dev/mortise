@@ -86,11 +86,28 @@ fn report_in_phpunit_config(xml: &[u8]) -> Option<String> {
     }
 }
 
-/// Reads the statements of every file in a clover report, and with `keep_lines` the
-/// statement lines of each file too. A report that is not valid XML gives what was read
-/// before the fault, and the fault. So does a file without a `coverage` element, which
-/// is no clover report, and one that ends before its elements close, which was cut short.
-pub(crate) fn read_report(xml: &[u8], keep_lines: bool) -> (Vec<FileCoverage>, Option<String>) {
+/// What a read of a clover report keeps of the statement lines of each file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Lines {
+    /// No line: the counts of each file only.
+    Skip,
+    /// The lines, as far as they can be read. A line without a valid number is passed over,
+    /// and one without a valid count reads as not run.
+    Keep,
+    /// The lines of a report that is merged with others by line, which must describe each
+    /// file exactly. A `stmt` line without a valid `num` or `count`, a number that one file
+    /// lists twice, or lines that do not match the metrics of the file are a fault.
+    Exact,
+}
+
+/// Reads the statements of every file in a clover report, and the statement lines of each
+/// file as `lines` asks. A report that is not valid XML gives what was read before the
+/// fault, and the fault. So does a file without a `coverage` element, which is no clover
+/// report, one that ends before its elements close, which was cut short, and a file whose
+/// lines are not exact when `lines` is [`Lines::Exact`].
+pub(crate) fn read_report(xml: &[u8], lines_read: Lines) -> (Vec<FileCoverage>, Option<String>) {
+    let keep_lines = lines_read != Lines::Skip;
+    let exact = lines_read == Lines::Exact;
     let mut reader = Reader::from_reader(xml);
     let mut files: Vec<FileCoverage> = Vec::new();
     // The file being read, and how deep inside it the reader is.
@@ -121,15 +138,28 @@ pub(crate) fn read_report(xml: &[u8], keep_lines: bool) -> (Vec<FileCoverage>, O
                 listed = false;
             }
             Event::Start(tag) => {
-                if let Some((_, depth)) = &mut file {
+                if let Some((path, depth)) = &mut file {
                     // `<line ...></line>` is the same line as `<line .../>`.
-                    if *depth == 0 && keep_lines && tag.name().as_ref() == "line" {
-                        statement(&tag, &mut files, &mut lines, listed);
+                    if *depth == 0
+                        && keep_lines
+                        && tag.name().as_ref() == "line"
+                        && statement(&tag, &mut files, &mut lines, listed, exact).is_err()
+                    {
+                        return (files, Some(no_valid_line(path)));
                     }
                     *depth += 1;
                 }
             }
-            Event::End(tag) if tag.name().as_ref() == "file" => file = None,
+            Event::End(tag) if tag.name().as_ref() == "file" => {
+                // The lines of a file are complete once it ends.
+                if exact
+                    && listed
+                    && let Some(fault) = files.last().and_then(inexact)
+                {
+                    return (files, Some(fault));
+                }
+                file = None;
+            }
             Event::End(_) => {
                 if let Some((_, depth)) = &mut file {
                     *depth = depth.saturating_sub(1);
@@ -155,8 +185,10 @@ pub(crate) fn read_report(xml: &[u8], keep_lines: bool) -> (Vec<FileCoverage>, O
                 }
             }
             Event::Empty(tag) if keep_lines && tag.name().as_ref() == "line" => {
-                if let Some((_, 0)) = &file {
-                    statement(&tag, &mut files, &mut lines, listed);
+                if let Some((path, 0)) = &file
+                    && statement(&tag, &mut files, &mut lines, listed, exact).is_err()
+                {
+                    return (files, Some(no_valid_line(path)));
                 }
             }
             _ => {}
@@ -170,6 +202,12 @@ pub(crate) fn read_report(xml: &[u8], keep_lines: bool) -> (Vec<FileCoverage>, O
         None
     };
     (files, fault)
+}
+
+fn no_valid_line(path: &str) -> String {
+    format!(
+        "it lists a stmt line of {path} without a valid num or count, so it cannot be merged by line"
+    )
 }
 
 /// Merges the reports that parallel test jobs wrote for one checkout, by line, one report
@@ -198,25 +236,10 @@ enum Merged {
     },
 }
 
-/// A copy of a file that more than one report lists, whose statement lines do not account
-/// for its statements. PHPUnit writes no `stmt` line where a method starts, so a statement
-/// on that line is in the counts only. The union of the lines would then be wrong.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Unmergeable {
-    /// The place of the report in the order the reports were added.
-    pub(crate) report: usize,
-    pub(crate) path: String,
-    pub(crate) lines: usize,
-    pub(crate) statements: u64,
-}
-
 impl Merge {
-    /// Adds the files of report number `report`. The reports come in rising order.
-    pub(crate) fn add(
-        &mut self,
-        report: usize,
-        files: Vec<FileCoverage>,
-    ) -> Result<(), Unmergeable> {
+    /// Adds the files of report number `report`, read with [`Lines::Exact`]. The reports
+    /// come in rising order.
+    pub(crate) fn add(&mut self, report: usize, files: Vec<FileCoverage>) {
         for file in files {
             let Some(&at) = self.place.get(&file.path) else {
                 self.place.insert(file.path.clone(), self.files.len());
@@ -238,7 +261,7 @@ impl Merge {
                 }
                 let mut lines = BTreeMap::new();
                 for copy in std::mem::take(copies) {
-                    fold(&mut lines, *first, copy)?;
+                    fold(&mut lines, copy);
                 }
                 *slot = Merged::Lines {
                     path: file.path.clone(),
@@ -246,10 +269,9 @@ impl Merge {
                 };
             }
             if let Merged::Lines { lines, .. } = slot {
-                fold(lines, report, file)?;
+                fold(lines, file);
             }
         }
-        Ok(())
     }
 
     /// The merged files.
@@ -271,48 +293,66 @@ impl Merge {
     }
 }
 
-/// Adds the lines of `file`, a copy from report number `report`, to `lines`.
-fn fold(
-    lines: &mut BTreeMap<u32, bool>,
-    report: usize,
-    file: FileCoverage,
-) -> Result<(), Unmergeable> {
-    if file.lines.len() as u64 != file.coverage.statements {
-        return Err(Unmergeable {
-            report,
-            lines: file.lines.len(),
-            statements: file.coverage.statements,
-            path: file.path,
-        });
-    }
+/// Adds the lines of `file` to `lines`.
+fn fold(lines: &mut BTreeMap<u32, bool>, file: FileCoverage) {
     for (number, ran) in file.lines {
         *lines.entry(number).or_default() |= ran;
     }
-    Ok(())
 }
 
 /// Keeps `tag`, a line of the file being read, when it holds a statement: in the file
 /// already pushed when its metrics were `listed`, else in `lines`. A line of type
-/// `method` is the first line of a method, and no statement.
+/// `method` is the first line of a method, and no statement. With `exact`, a statement
+/// without a valid number or count is an error.
 fn statement(
     tag: &BytesStart<'_>,
     files: &mut [FileCoverage],
     lines: &mut Vec<(u32, bool)>,
     listed: bool,
-) {
+    exact: bool,
+) -> Result<(), ()> {
     if attribute(tag, "type").as_deref() != Some("stmt") {
-        return;
+        return Ok(());
     }
-    let Some(number) = attribute(tag, "num").and_then(|num| num.parse().ok()) else {
-        return;
+    let number = attribute(tag, "num").and_then(|num| num.parse().ok());
+    let count = attribute(tag, "count").and_then(|count| count.parse::<u64>().ok());
+    let line = match (number, count) {
+        (Some(number), Some(count)) => (number, count > 0),
+        _ if exact => return Err(()),
+        // A line without a valid count reads as not run.
+        (Some(number), None) => (number, false),
+        (None, _) => return Ok(()),
     };
-    let ran = attribute(tag, "count")
-        .and_then(|count| count.parse::<u64>().ok())
-        .is_some_and(|count| count > 0);
     match files.last_mut() {
-        Some(file) if listed => file.lines.push((number, ran)),
-        _ => lines.push((number, ran)),
+        Some(file) if listed => file.lines.push(line),
+        _ => lines.push(line),
     }
+    Ok(())
+}
+
+/// Why the lines of `file` do not describe it exactly, if they do not: a number listed
+/// twice, or lines that do not match the metrics. PHPUnit writes no `stmt` line where a
+/// method starts, so a statement on that line is in the metrics only.
+fn inexact(file: &FileCoverage) -> Option<String> {
+    let path = &file.path;
+    let mut numbers: Vec<u32> = file.lines.iter().map(|(number, _)| *number).collect();
+    numbers.sort_unstable();
+    if let Some(pair) = numbers.windows(2).find(|pair| pair[0] == pair[1]) {
+        let number = pair[0];
+        return Some(format!(
+            "it lists line {number} of {path} twice, so it cannot be merged by line"
+        ));
+    }
+    let statements = file.lines.len() as u64;
+    let covered = file.lines.iter().filter(|(_, ran)| *ran).count() as u64;
+    let metrics = file.coverage;
+    (statements != metrics.statements || covered != metrics.covered).then(|| {
+        format!(
+            "its lines of {path} give {covered} of {statements} statements covered and its \
+             metrics {} of {}, so it cannot be merged by line",
+            metrics.covered, metrics.statements
+        )
+    })
 }
 
 fn attribute(tag: &BytesStart<'_>, name: &str) -> Option<String> {
@@ -352,10 +392,10 @@ mod tests {
 
     #[test]
     fn reads_the_statements_of_each_file_and_not_of_its_classes() {
-        let (files, fault) = read_report(REPORT.as_bytes(), true);
+        let (files, fault) = read_report(REPORT.as_bytes(), Lines::Keep);
         assert_eq!(fault, None);
         // A read that does not ask for the lines keeps none.
-        let (counts, _) = read_report(REPORT.as_bytes(), false);
+        let (counts, _) = read_report(REPORT.as_bytes(), Lines::Skip);
         assert!(counts.iter().all(|file| file.lines.is_empty()));
         assert_eq!(counts[0].coverage, files[0].coverage);
         assert_eq!(
@@ -384,13 +424,15 @@ mod tests {
     }
 
     #[test]
-    fn parallel_reports_merge_by_line() {
+    fn parallel_reports_merge_by_line_and_need_exact_lines() {
+        let exact = |files: &str| {
+            let xml = format!("<coverage><project>{files}</project></coverage>");
+            read_report(xml.as_bytes(), Lines::Exact)
+        };
         let report = |files: &str| {
-            read_report(
-                format!("<coverage><project>{files}</project></coverage>").as_bytes(),
-                true,
-            )
-            .0
+            let (files, fault) = exact(files);
+            assert_eq!(fault, None);
+            files
         };
         let file = |path: &str, lines: &[(u32, u32)], statements: usize, covered: usize| {
             let lines: String = lines
@@ -408,9 +450,9 @@ mod tests {
         let merged = |reports: Vec<Vec<FileCoverage>>| {
             let mut merge = Merge::default();
             for (at, files) in reports.into_iter().enumerate() {
-                merge.add(at, files)?;
+                merge.add(at, files);
             }
-            Ok::<_, Unmergeable>(merge.files())
+            merge.files()
         };
         let counts = |files: Vec<FileCoverage>| -> Vec<(String, Coverage)> {
             files
@@ -428,7 +470,7 @@ mod tests {
             &(file("Invoice.php", &[(12, 0), (13, 5), (15, 0)], 3, 1)
                 + &file("Tax.php", &[(3, 1)], 1, 1)),
         );
-        let files = merged(vec![first, second]).unwrap();
+        let files = merged(vec![first, second]);
         assert_eq!(
             files[0].lines,
             [(12, true), (13, true), (14, true), (15, false)]
@@ -443,43 +485,52 @@ mod tests {
             ]
         );
 
-        // Entries that one report alone lists stay as they are, even without lines.
-        let counts_only = file("Invoice.php", &[], 3, 2);
-        let twice = report(&(counts_only.clone() + &counts_only));
+        // Entries that one report alone lists stay as they are.
+        let once = file("Invoice.php", &[(12, 1)], 1, 1);
+        let twice = report(&(once.clone() + &once));
         let other = report(&file("Tax.php", &[(3, 1)], 1, 1));
         assert_eq!(
-            merged(vec![twice.clone(), other]).unwrap(),
-            [&twice[..], &report(&file("Tax.php", &[(3, 1)], 1, 1))].concat()
+            merged(vec![twice.clone(), other.clone()]),
+            [twice, other].concat()
         );
 
-        // A shared file whose lines do not account for its statements, as when a statement
-        // is on the line where a method starts, cannot be merged by line.
-        let lined = report(&file("Invoice.php", &[(12, 1)], 1, 1));
-        let hidden = report(&file("Invoice.php", &[(12, 0)], 2, 1));
+        // A report to merge fails on a line it cannot give exactly. Read alone, it does not.
+        let fault = |files: &str| exact(files).1.unwrap();
+        let no_count = r#"<file name="/ci/Tax.php"><line num="3" type="stmt"/><metrics statements="1" coveredstatements="0"/></file>"#;
         assert_eq!(
-            merged(vec![lined, hidden]),
-            Err(Unmergeable {
-                report: 1,
-                path: "/ci/Invoice.php".to_owned(),
-                lines: 1,
-                statements: 2,
-            })
+            fault(no_count),
+            "it lists a stmt line of /ci/Tax.php without a valid num or count, so it cannot be \
+             merged by line"
         );
+        let xml = format!("<coverage>{no_count}</coverage>");
+        let (kept, _) = read_report(xml.as_bytes(), Lines::Keep);
+        assert_eq!(kept[0].lines, [(3, false)]);
+        assert_eq!(
+            fault(&file("Tax.php", &[(3, 1), (3, 1)], 2, 2)),
+            "it lists line 3 of /ci/Tax.php twice, so it cannot be merged by line"
+        );
+        // PHPUnit writes no stmt line where a method starts: the metrics count one more.
+        assert_eq!(
+            fault(&file("Tax.php", &[(3, 1)], 2, 2)),
+            "its lines of /ci/Tax.php give 1 of 1 statements covered and its metrics 2 of 2, \
+             so it cannot be merged by line"
+        );
+        assert!(fault(&file("Tax.php", &[(3, 0)], 1, 1)).starts_with("its lines of"));
     }
 
     #[test]
     fn a_broken_report_gives_what_was_read_and_the_fault() {
         let broken = REPORT.replace("</file>\n    <package", "</fil>\n    <package");
-        let (files, fault) = read_report(broken.as_bytes(), false);
+        let (files, fault) = read_report(broken.as_bytes(), Lines::Skip);
         assert_eq!(files.len(), 1);
         assert!(fault.is_some());
         // A report cut short, as by a failed upload, is no report either.
         let cut = &REPORT[..REPORT.find("<package").unwrap()];
-        let (files, fault) = read_report(cut.as_bytes(), false);
+        let (files, fault) = read_report(cut.as_bytes(), Lines::Skip);
         assert_eq!(files.len(), 1);
         assert_eq!(fault.as_deref(), Some("it ends before its elements close"));
         for not_clover in [&b"not xml at all"[..], b"", b"<phpunit/>"] {
-            let (files, fault) = read_report(not_clover, false);
+            let (files, fault) = read_report(not_clover, Lines::Skip);
             assert!(files.is_empty());
             assert_eq!(fault.as_deref(), Some("it has no coverage element"));
         }

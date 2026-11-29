@@ -584,9 +584,14 @@ pub fn read_app_cached(
             .filter(|path| path.is_file())
             .or_else(|| clover::find_report(&root))
     };
+    let lines = if options.statement_lines {
+        clover::Lines::Keep
+    } else {
+        clover::Lines::Skip
+    };
     let parse = |path: PathBuf| {
         let xml = read_regular(&path).ok()?;
-        Some((path, clover::read_report(&xml, options.statement_lines).0))
+        Some((path, clover::read_report(&xml, lines).0))
     };
     let named = in_file.report.as_ref().or(options.coverage_report.as_ref());
     // A report given for this read must be read; a fault is an error, not a fallback.
@@ -601,33 +606,25 @@ pub fn read_app_cached(
                 path: path.to_owned(),
                 message,
             };
-            // A merge goes by line, so it reads the lines of every report. Each report is
-            // merged once read, so only one is in memory with the merged files.
-            let keep_lines = options.statement_lines || paths.len() > 1;
-            let mut merge = clover::Merge::default();
-            for (at, path) in paths.iter().enumerate() {
+            let read = |path: &Path, lines| {
                 let xml = std::fs::read(path).map_err(|error| fault(path, error.to_string()))?;
-                let files = match clover::read_report(&xml, keep_lines) {
-                    (files, None) => files,
-                    (_, Some(message)) => return Err(fault(path, message)),
-                };
-                merge.add(at, files).map_err(|unmergeable| {
-                    let clover::Unmergeable {
-                        report,
-                        path,
-                        lines,
-                        statements,
-                    } = unmergeable;
-                    fault(
-                        &paths[report],
-                        format!(
-                            "it lists {lines} lines for the {statements} statements of {path}, \
-                             so it cannot be merged by line"
-                        ),
-                    )
-                })?;
-            }
-            let files = merge.files();
+                match clover::read_report(&xml, lines) {
+                    (files, None) => Ok(files),
+                    (_, Some(message)) => Err(fault(path, message)),
+                }
+            };
+            let files = if let [path] = &paths[..] {
+                read(path, lines)?
+            } else {
+                // A merge goes by line, so each report must give the lines of each file
+                // exactly. Each report is merged once read, so only one is in memory with
+                // the merged files.
+                let mut merge = clover::Merge::default();
+                for (at, path) in paths.iter().enumerate() {
+                    merge.add(at, read(path, clover::Lines::Exact)?);
+                }
+                merge.files()
+            };
             Some((paths.swap_remove(0), files))
         }
         None => resolve(named).and_then(parse),
