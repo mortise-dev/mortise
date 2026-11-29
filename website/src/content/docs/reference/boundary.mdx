@@ -46,7 +46,7 @@ With a module selected, the tab shows a graph of its links and the files of one 
 Each neighbour node has its code stamp, its name when it fits, and a second line such as "6 refs, 3 to internals", "2 refs, circular" or "2 refs, outside its list". A link that breaks several rules names each one, the list first: "6 refs, outside its list, 3 to internals". A node that is too narrow shortens the text, and its tooltip names every rule.
 The arrow points at the module that is used. A link that breaks a rule is 2 px, in the problem colour, and carries a problem mark on the line.
 
-A node under the pointer, or with keyboard focus, is lit with its link; the other links are dimmed.
+One node is lit with its link: the node with keyboard focus, else the node under the pointer. The other links are dimmed.
 A link that breaks a rule keeps its problem colour and mark when it is dimmed.
 The tooltip of the node gives the link in the words of the head of its files, such as
 "Checkout uses Billing. Outside its list, 6 files. 3 read internals." It also shows while the node has keyboard focus.

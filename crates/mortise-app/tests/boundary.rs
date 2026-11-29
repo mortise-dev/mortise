@@ -772,6 +772,17 @@ fn a_module_with_many_users_names_them_and_keeps_problems_in_the_graph() {
     harness.hover_at(pos2(1.0, 1.0));
     harness.run_steps(12);
     assert!(harness.query_by_label(tip).is_none());
+    let shipping = harness
+        .get_all_by_role_and_label(Role::ListBoxOption, "Shipping")
+        .find(|node| node.accesskit_node().data().description() == Some("2 refs, circular"))
+        .unwrap()
+        .rect()
+        .center();
+    harness.hover_at(shipping);
+    harness.run_steps(12);
+    harness.get_by_label("Checkout uses Shipping. Circular, 2 files.");
+    harness.hover_at(pos2(1.0, 1.0));
+    harness.run_steps(12);
     harness
         .get_all_by_role_and_label(Role::ListBoxOption, "Billing")
         .find(|node| node.accesskit_node().data().description().is_some())
@@ -779,4 +790,13 @@ fn a_module_with_many_users_names_them_and_keeps_problems_in_the_graph() {
         .focus();
     harness.run();
     harness.get_by_label(tip);
+    // While a box has focus, a hover on another box lights nothing more.
+    harness.hover_at(shipping);
+    harness.run_steps(12);
+    harness.get_by_label(tip);
+    assert!(
+        harness
+            .query_by_label_contains("Checkout uses Shipping.")
+            .is_none()
+    );
 }

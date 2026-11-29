@@ -1366,15 +1366,10 @@ pub fn tooltip(response: Response, pal: &Palette, text: &str) -> Response {
     response.on_hover_ui(tooltip_text(pal, text))
 }
 
-/// A tooltip that also shows while the control has keyboard focus, so that a box whose
-/// hover shows more state gives the same state to the keyboard.
-pub fn tooltip_or_focus(response: Response, pal: &Palette, text: &str, keyboard: bool) -> Response {
-    if keyboard && response.has_focus() {
-        response.show_tooltip_ui(tooltip_text(pal, text));
-        response
-    } else {
-        tooltip(response, pal, text)
-    }
+/// A tooltip that shows while it is called, such as for the control with keyboard focus.
+/// It lets clicks through to what lies under it, as a hover tooltip does.
+pub fn tooltip_open(response: &Response, pal: &Palette, text: &str) {
+    eframe::egui::Tooltip::for_widget(response).show(tooltip_text(pal, text));
 }
 
 fn tooltip_text<'a>(pal: &'a Palette, text: &'a str) -> impl FnOnce(&mut Ui) + 'a {
