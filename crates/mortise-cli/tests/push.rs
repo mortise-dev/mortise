@@ -319,7 +319,7 @@ fn a_shallow_clone_is_sent_without_commits_per_module_and_says_so() {
     assert_eq!(output.status.code(), Some(2));
     assert!(
         stderr(&output).contains(&format!(
-            "lists the statements of /ci/{added} without their lines, so it cannot be merged by line."
+            "lists 0 lines for the 2 statements of /ci/{added}, so it cannot be merged by line."
         )),
         "{}",
         stderr(&output)

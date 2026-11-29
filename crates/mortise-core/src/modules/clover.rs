@@ -89,7 +89,7 @@ fn report_in_phpunit_config(xml: &[u8]) -> Option<String> {
 /// Reads the statements of every file in a clover report, and with `keep_lines` the
 /// statement lines of each file too. A report that is not valid XML gives what was read
 /// before the fault, and the fault. So does a file without a `coverage` element, which
-/// is no clover report.
+/// is no clover report, and one that ends before its elements close, which was cut short.
 pub(crate) fn read_report(xml: &[u8], keep_lines: bool) -> (Vec<FileCoverage>, Option<String>) {
     let mut reader = Reader::from_reader(xml);
     let mut files: Vec<FileCoverage> = Vec::new();
@@ -100,12 +100,19 @@ pub(crate) fn read_report(xml: &[u8], keep_lines: bool) -> (Vec<FileCoverage>, O
     let mut lines: Vec<(u32, bool)> = Vec::new();
     let mut listed = false;
     let mut clover = false;
+    // The elements open at this point. A report cut short ends with some still open.
+    let mut open = 0usize;
     loop {
         let event = match reader.read_event() {
             Ok(Event::Eof) => break,
             Err(error) => return (files, Some(error.to_string())),
             Ok(event) => event,
         };
+        match &event {
+            Event::Start(_) => open += 1,
+            Event::End(_) => open = open.saturating_sub(1),
+            _ => {}
+        }
         match event {
             Event::Start(tag) if tag.name().as_ref() == "coverage" => clover = true,
             Event::Start(tag) if tag.name().as_ref() == "file" => {
@@ -155,60 +162,133 @@ pub(crate) fn read_report(xml: &[u8], keep_lines: bool) -> (Vec<FileCoverage>, O
             _ => {}
         }
     }
-    let fault = (!clover).then(|| "it has no coverage element".to_owned());
+    let fault = if !clover {
+        Some("it has no coverage element".to_owned())
+    } else if open > 0 {
+        Some("it ends before its elements close".to_owned())
+    } else {
+        None
+    };
     (files, fault)
 }
 
-/// Merges the reports that parallel test jobs wrote for one checkout, by line. The files
-/// keep the order in which they first appear. A file that one report lists once keeps its
-/// counts. A file listed more than once gets every statement line of its copies, and a
-/// line counts as run when a test of any copy ran it. Its counts come from those lines.
+/// Merges the reports that parallel test jobs wrote for one checkout, by line, one report
+/// at a time: a report that was added is not kept, only the files merged so far.
 ///
-/// The error gives the report, by its place in `reports`, and the path of a file that the
-/// report lists with statements and no lines, while another copy of the file is there. Such
-/// a copy cannot be merged by line.
-pub(crate) fn merge(reports: Vec<Vec<FileCoverage>>) -> Result<Vec<FileCoverage>, (usize, String)> {
-    // The copies of each file, with the report each one comes from.
-    let mut copies: Vec<Vec<(usize, FileCoverage)>> = Vec::new();
-    let mut place: HashMap<String, usize> = HashMap::new();
-    for (report, files) in reports.into_iter().enumerate() {
+/// A file that only one report lists keeps its entries as they are. A file that more than one
+/// report lists gets every statement line of its copies once, and a line counts as run when
+/// a test of any copy ran it. Its counts come from those lines. The files keep the order in
+/// which they first appear.
+#[derive(Debug, Default)]
+pub(crate) struct Merge {
+    files: Vec<Merged>,
+    place: HashMap<String, usize>,
+}
+
+/// The entries of one path, while one report lists it, then its lines once a second does.
+#[derive(Debug)]
+enum Merged {
+    One {
+        report: usize,
+        copies: Vec<FileCoverage>,
+    },
+    Lines {
+        path: String,
+        lines: BTreeMap<u32, bool>,
+    },
+}
+
+/// A copy of a file that more than one report lists, whose statement lines do not account
+/// for its statements. PHPUnit writes no `stmt` line where a method starts, so a statement
+/// on that line is in the counts only. The union of the lines would then be wrong.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Unmergeable {
+    /// The place of the report in the order the reports were added.
+    pub(crate) report: usize,
+    pub(crate) path: String,
+    pub(crate) lines: usize,
+    pub(crate) statements: u64,
+}
+
+impl Merge {
+    /// Adds the files of report number `report`. The reports come in rising order.
+    pub(crate) fn add(
+        &mut self,
+        report: usize,
+        files: Vec<FileCoverage>,
+    ) -> Result<(), Unmergeable> {
         for file in files {
-            let at = *place.entry(file.path.clone()).or_insert_with(|| {
-                copies.push(Vec::new());
-                copies.len() - 1
-            });
-            copies[at].push((report, file));
-        }
-    }
-    copies
-        .into_iter()
-        .map(|mut copies| {
-            if copies.len() == 1 {
-                return Ok(copies.remove(0).1);
-            }
-            if let Some((report, file)) = copies
-                .iter()
-                .find(|(_, file)| file.lines.is_empty() && file.coverage.statements > 0)
+            let Some(&at) = self.place.get(&file.path) else {
+                self.place.insert(file.path.clone(), self.files.len());
+                self.files.push(Merged::One {
+                    report,
+                    copies: vec![file],
+                });
+                continue;
+            };
+            let slot = &mut self.files[at];
+            if let Merged::One {
+                report: first,
+                copies,
+            } = slot
             {
-                return Err((*report, file.path.clone()));
-            }
-            let mut lines: BTreeMap<u32, bool> = BTreeMap::new();
-            for (_, file) in &copies {
-                for &(number, ran) in &file.lines {
-                    *lines.entry(number).or_default() |= ran;
+                if *first == report {
+                    copies.push(file);
+                    continue;
                 }
+                let mut lines = BTreeMap::new();
+                for copy in std::mem::take(copies) {
+                    fold(&mut lines, *first, copy)?;
+                }
+                *slot = Merged::Lines {
+                    path: file.path.clone(),
+                    lines,
+                };
             }
-            let (_, first) = copies.swap_remove(0);
-            Ok(FileCoverage {
-                coverage: Coverage {
-                    covered: lines.values().filter(|ran| **ran).count() as u64,
-                    statements: lines.len() as u64,
-                },
-                lines: lines.into_iter().collect(),
-                ..first
+            if let Merged::Lines { lines, .. } = slot {
+                fold(lines, report, file)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The merged files.
+    pub(crate) fn files(self) -> Vec<FileCoverage> {
+        self.files
+            .into_iter()
+            .flat_map(|merged| match merged {
+                Merged::One { copies, .. } => copies,
+                Merged::Lines { path, lines } => vec![FileCoverage {
+                    path,
+                    coverage: Coverage {
+                        covered: lines.values().filter(|ran| **ran).count() as u64,
+                        statements: lines.len() as u64,
+                    },
+                    lines: lines.into_iter().collect(),
+                }],
             })
-        })
-        .collect()
+            .collect()
+    }
+}
+
+/// Adds the lines of `file`, a copy from report number `report`, to `lines`.
+fn fold(
+    lines: &mut BTreeMap<u32, bool>,
+    report: usize,
+    file: FileCoverage,
+) -> Result<(), Unmergeable> {
+    if file.lines.len() as u64 != file.coverage.statements {
+        return Err(Unmergeable {
+            report,
+            lines: file.lines.len(),
+            statements: file.coverage.statements,
+            path: file.path,
+        });
+    }
+    for (number, ran) in file.lines {
+        *lines.entry(number).or_default() |= ran;
+    }
+    Ok(())
 }
 
 /// Keeps `tag`, a line of the file being read, when it holds a statement: in the file
@@ -305,58 +385,85 @@ mod tests {
 
     #[test]
     fn parallel_reports_merge_by_line() {
-        let (first, _) = read_report(REPORT.as_bytes(), true);
-        // Another job ran line 13 and not line 12, and covers a file the first lacks.
-        let second = r#"<coverage><project>
-            <file name="/var/www/html/Modules/Billing/app/Models/Invoice.php">
-              <line num="12" type="stmt" count="0"/>
-              <line num="13" type="stmt" count="5"/>
-              <line num="15" type="stmt" count="0"/>
-              <metrics statements="3" coveredstatements="1"/>
-            </file>
-            <file name="/var/www/html/Modules/Billing/app/Tax.php">
-              <line num="3" type="stmt" count="1"/>
-              <metrics statements="1" coveredstatements="1"/>
-            </file>
-        </project></coverage>"#;
-        let (second, _) = read_report(second.as_bytes(), true);
-        let merged = merge(vec![first, second.clone()]).unwrap();
-        let counts: Vec<(&str, Coverage)> = merged
-            .iter()
-            .map(|file| (file.path.as_str(), file.coverage))
-            .collect();
+        let report = |files: &str| {
+            read_report(
+                format!("<coverage><project>{files}</project></coverage>").as_bytes(),
+                true,
+            )
+            .0
+        };
+        let file = |path: &str, lines: &[(u32, u32)], statements: usize, covered: usize| {
+            let lines: String = lines
+                .iter()
+                .map(|(num, count)| format!(r#"<line num="{num}" type="stmt" count="{count}"/>"#))
+                .collect();
+            format!(
+                r#"<file name="/ci/{path}">{lines}<metrics statements="{statements}" coveredstatements="{covered}"/></file>"#
+            )
+        };
         let coverage = |covered, statements| Coverage {
             covered,
             statements,
         };
-        assert_eq!(
-            counts,
-            [
-                // The union of the lines, not the sum or the larger of the counts.
-                (
-                    "/var/www/html/Modules/Billing/app/Models/Invoice.php",
-                    coverage(3, 4)
-                ),
-                // A file of one report keeps its counts.
-                (
-                    "C:/code/shop/Modules/Checkout/app/Services/Cart.php",
-                    coverage(1, 4)
-                ),
-                ("/var/www/html/Modules/Billing/app/Tax.php", coverage(1, 1)),
-            ]
+        let merged = |reports: Vec<Vec<FileCoverage>>| {
+            let mut merge = Merge::default();
+            for (at, files) in reports.into_iter().enumerate() {
+                merge.add(at, files)?;
+            }
+            Ok::<_, Unmergeable>(merge.files())
+        };
+        let counts = |files: Vec<FileCoverage>| -> Vec<(String, Coverage)> {
+            files
+                .into_iter()
+                .map(|file| (file.path, file.coverage))
+                .collect()
+        };
+
+        // Two jobs run other lines of Invoice.php. Each lists a file the other lacks.
+        let first = report(
+            &(file("Invoice.php", &[(12, 1), (13, 0), (14, 2)], 3, 2)
+                + &file("Cart.php", &[(7, 3)], 1, 1)),
         );
+        let second = report(
+            &(file("Invoice.php", &[(12, 0), (13, 5), (15, 0)], 3, 1)
+                + &file("Tax.php", &[(3, 1)], 1, 1)),
+        );
+        let files = merged(vec![first, second]).unwrap();
         assert_eq!(
-            merged[0].lines,
+            files[0].lines,
             [(12, true), (13, true), (14, true), (15, false)]
         );
-        // A copy with statements and no lines cannot be merged by line.
-        let (counts_only, _) = read_report(REPORT.as_bytes(), false);
         assert_eq!(
-            merge(vec![second, counts_only]),
-            Err((
-                1,
-                "/var/www/html/Modules/Billing/app/Models/Invoice.php".to_owned()
-            ))
+            counts(files),
+            [
+                // The union of the lines, not the sum or the larger of the counts.
+                ("/ci/Invoice.php".to_owned(), coverage(3, 4)),
+                ("/ci/Cart.php".to_owned(), coverage(1, 1)),
+                ("/ci/Tax.php".to_owned(), coverage(1, 1)),
+            ]
+        );
+
+        // Entries that one report alone lists stay as they are, even without lines.
+        let counts_only = file("Invoice.php", &[], 3, 2);
+        let twice = report(&(counts_only.clone() + &counts_only));
+        let other = report(&file("Tax.php", &[(3, 1)], 1, 1));
+        assert_eq!(
+            merged(vec![twice.clone(), other]).unwrap(),
+            [&twice[..], &report(&file("Tax.php", &[(3, 1)], 1, 1))].concat()
+        );
+
+        // A shared file whose lines do not account for its statements, as when a statement
+        // is on the line where a method starts, cannot be merged by line.
+        let lined = report(&file("Invoice.php", &[(12, 1)], 1, 1));
+        let hidden = report(&file("Invoice.php", &[(12, 0)], 2, 1));
+        assert_eq!(
+            merged(vec![lined, hidden]),
+            Err(Unmergeable {
+                report: 1,
+                path: "/ci/Invoice.php".to_owned(),
+                lines: 1,
+                statements: 2,
+            })
         );
     }
 
@@ -366,6 +473,11 @@ mod tests {
         let (files, fault) = read_report(broken.as_bytes(), false);
         assert_eq!(files.len(), 1);
         assert!(fault.is_some());
+        // A report cut short, as by a failed upload, is no report either.
+        let cut = &REPORT[..REPORT.find("<package").unwrap()];
+        let (files, fault) = read_report(cut.as_bytes(), false);
+        assert_eq!(files.len(), 1);
+        assert_eq!(fault.as_deref(), Some("it ends before its elements close"));
         for not_clover in [&b"not xml at all"[..], b"", b"<phpunit/>"] {
             let (files, fault) = read_report(not_clover, false);
             assert!(files.is_empty());

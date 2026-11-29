@@ -601,26 +601,33 @@ pub fn read_app_cached(
                 path: path.to_owned(),
                 message,
             };
-            // A merge goes by line, so it reads the lines of every report.
+            // A merge goes by line, so it reads the lines of every report. Each report is
+            // merged once read, so only one is in memory with the merged files.
             let keep_lines = options.statement_lines || paths.len() > 1;
-            let mut reports = Vec::with_capacity(paths.len());
-            for path in &paths {
+            let mut merge = clover::Merge::default();
+            for (at, path) in paths.iter().enumerate() {
                 let xml = std::fs::read(path).map_err(|error| fault(path, error.to_string()))?;
-                match clover::read_report(&xml, keep_lines) {
-                    (files, None) => reports.push(files),
+                let files = match clover::read_report(&xml, keep_lines) {
+                    (files, None) => files,
                     (_, Some(message)) => return Err(fault(path, message)),
-                }
-            }
-            let files = if reports.len() == 1 {
-                reports.remove(0)
-            } else {
-                clover::merge(reports).map_err(|(at, file)| {
+                };
+                merge.add(at, files).map_err(|unmergeable| {
+                    let clover::Unmergeable {
+                        report,
+                        path,
+                        lines,
+                        statements,
+                    } = unmergeable;
                     fault(
-                        &paths[at],
-                        format!("it lists the statements of {file} without their lines, so it cannot be merged by line"),
+                        &paths[report],
+                        format!(
+                            "it lists {lines} lines for the {statements} statements of {path}, \
+                             so it cannot be merged by line"
+                        ),
                     )
-                })?
-            };
+                })?;
+            }
+            let files = merge.files();
             Some((paths.swap_remove(0), files))
         }
         None => resolve(named).and_then(parse),

@@ -135,8 +135,10 @@ and Mortise merges them by line. A file in one report keeps its counts. A file i
 each `<line>` of type `stmt` of its copies once, and a line counts as run when a test of any report
 ran it. `modules[].coverage` and `modules[].patch_coverage` come from the merged report, and
 `coverage_report` names the first report given. A file is the same file in two reports when they
-name it by the same path. A report that lists the statements of such a file without their lines
-cannot be merged: the tool names the report and the file and exits 2.
+name it by the same path. Each report must be complete: a report cut short is an error (exit 2).
+A shared file must have a `<line>` for each of its statements. PHPUnit writes none for a statement on
+the line where a method starts, such as `function total() { return 1; }` on one line. Such a file
+cannot be merged by line: the tool names the report and the file and exits 2.
 
 `git.committed_at` is the committer date of the commit that the document names, in UTC, such as
 `2026-11-24T14:01:52Z`. It is `null` when the repository does not hold that commit. The author date
