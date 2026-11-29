@@ -1,6 +1,6 @@
 name: A request
 description: Ask for a change or a new thing in Mortise.
-labels: ["enhancement"]
+type: Feature
 body:
   - type: markdown
     attributes:
