@@ -346,6 +346,24 @@ fn the_coverage_of_mortise_json_wins_over_the_window_and_a_given_value_over_both
         read(&ReadOptions::default()).findings
     );
     assert_eq!(snapshot.check_findings.warnings(), 0);
+    assert_eq!(snapshot.check_coverage_report, None);
+
+    // When the window names the report `mortise check` finds, it is read once.
+    std::fs::create_dir_all(app.path().join("build/coverage")).unwrap();
+    std::fs::rename(
+        app.path().join("cov.xml"),
+        app.path().join("build/coverage/clover.xml"),
+    )
+    .unwrap();
+    let snapshot = read(&ReadOptions {
+        coverage_report: Some("build/coverage/clover.xml".into()),
+        ..window
+    });
+    assert_eq!(snapshot.check_coverage_report, None);
+    assert_eq!(
+        snapshot.check_findings,
+        read(&ReadOptions::default()).findings
+    );
 }
 
 #[test]

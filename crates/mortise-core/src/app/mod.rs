@@ -82,6 +82,10 @@ pub struct AppSnapshot {
     /// not from the settings of the window.
     #[serde(default)]
     pub check_findings: Findings,
+    /// The coverage report `mortise check` reads, when it is another file than
+    /// `coverage_report`. Absolute.
+    #[serde(default)]
+    pub check_coverage_report: Option<PathBuf>,
     /// A module covered less than this many per cent is a warning.
     pub coverage_limit: u8,
     /// What the package said in the reads the user started, from [`ReadOptions::package`].
@@ -443,16 +447,17 @@ pub fn read_app_cached(
         .unwrap_or(options.coverage_limit);
 
     // The report the user named, if it is there; else the one Mortise finds.
-    let found_report = |named: Option<&PathBuf>| {
+    let resolve = |named: Option<&PathBuf>| {
         named
             .map(|path| root.join(path))
             .filter(|path| path.is_file())
             .or_else(|| clover::find_report(&root))
-            .and_then(|path| {
-                let xml = std::fs::read(&path).ok()?;
-                Some((path, clover::read_report(&xml).0))
-            })
     };
+    let parse = |path: PathBuf| {
+        let xml = std::fs::read(&path).ok()?;
+        Some((path, clover::read_report(&xml).0))
+    };
+    let named = in_file.report.as_ref().or(options.coverage_report.as_ref());
     // A report given for this read must be read; a fault is an error, not a fallback.
     let report = match &options.coverage_given.report {
         _ if options.no_coverage => None,
@@ -468,20 +473,24 @@ pub fn read_app_cached(
                 (_, Some(message)) => return Err(fault(message)),
             }
         }
-        None => found_report(in_file.report.as_ref().or(options.coverage_report.as_ref())),
+        None => resolve(named).and_then(parse),
     };
-    // The report of `mortise check` differs only when the window named one and
-    // `mortise.json` names none.
+    // The report of `mortise check` can differ only when the window named one and
+    // `mortise.json` names none. It is read only when it is another file.
     let check_report = match &options.coverage_report {
         Some(_)
             if !options.no_coverage
                 && options.coverage_given.report.is_none()
                 && in_file.report.is_none() =>
         {
-            Some(found_report(None))
+            let path = resolve(None);
+            (path != resolve(named)).then(|| path.and_then(parse))
         }
         _ => None,
     };
+    let check_coverage_report = check_report
+        .as_ref()
+        .and_then(|check_report| check_report.as_ref().map(|(path, _)| path.clone()));
     let (report_path, report) = report.unzip();
     let coverage_of = |report: Option<&Vec<clover::FileCoverage>>, folder: &str| {
         // The report has the paths of the machine that ran the tests, so only the
@@ -653,6 +662,7 @@ pub fn read_app_cached(
         unknown_rules,
         findings,
         check_findings,
+        check_coverage_report,
         coverage_limit,
         package_data,
         root,
