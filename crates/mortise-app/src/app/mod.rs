@@ -1143,6 +1143,7 @@ impl eframe::App for MortiseApp {
             let source = palette_view::Source {
                 scope: snapshot.as_deref().map(|app| (scope, app)),
                 apps: &names,
+                presenting: self.presentation.is_some(),
                 recent,
                 history: &history,
                 catalog,

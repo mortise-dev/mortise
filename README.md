@@ -227,7 +227,7 @@ Mortise keeps its settings in `settings.json` in the config folder of the platfo
 the credential store, for work on Mortise itself.
 
 `MORTISE_DEMO=1` starts the window in presentation mode, for screenshots and recordings.
-The title bar says "Presentation mode", and the rail shows only the open app. The other apps
+The title bar says "Presentation mode", and the rail and the command palette show only the open app. The other apps
 stay in `settings.json`. The runner drawer shows the home folder as `~` in the output of a command.
 Copy output, the history of runs and the `$` line keep the output as the command wrote it.
 Without the variable, the drawer shows the output exactly as written.

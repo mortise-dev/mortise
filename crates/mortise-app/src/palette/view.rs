@@ -93,6 +93,8 @@ pub struct Source<'a> {
     pub scope: Option<(usize, &'a AppSnapshot)>,
     /// Every app: its name and how many problems it has.
     pub apps: &'a [(String, usize)],
+    /// Presentation mode: the palette lists no other app and does not switch app.
+    pub presenting: bool,
     /// The modules opened last in the app in scope, the latest first.
     pub recent: &'a [String],
     /// The runs of the app in scope, the latest first.
@@ -386,7 +388,7 @@ pub fn entries(query: &str, source: &Source<'_>) -> Vec<Entry> {
         .apps
         .iter()
         .enumerate()
-        .filter(|(index, _)| Some(*index) != scope)
+        .filter(|(index, _)| Some(*index) != scope && !source.presenting)
         .filter_map(|(index, (name, problems))| {
             let score = if query.is_empty() {
                 index as u32
@@ -590,7 +592,7 @@ pub fn palette(
     {
         action = Some(PaletteAction::Run(entry.command.clone()));
     }
-    if pressed(Key::Tab) {
+    if pressed(Key::Tab) && !source.presenting {
         action = Some(PaletteAction::NextApp);
     }
 
@@ -655,9 +657,13 @@ pub fn palette(
                 pos2(cap.left() - 10.0, input.bottom() - 1.0),
             );
             let font = FontId::new(ty::PALETTE_INPUT.size, ty::PALETTE_INPUT.face.family());
-            let hint = RichText::new(strings::SEARCH_HINT)
-                .color(pal.ink_3)
-                .font(font.clone());
+            let hint = RichText::new(if source.presenting {
+                strings::SEARCH_HINT_PRESENTING
+            } else {
+                strings::SEARCH_HINT
+            })
+            .color(pal.ink_3)
+            .font(font.clone());
             let edit = egui::TextEdit::singleline(&mut state.query)
                 .id(ui.scope_id().with("palette-query"))
                 .frame(egui::Frame::NONE)
@@ -689,7 +695,8 @@ pub fn palette(
                     .show(ui, |ui| {
                         ui.spacing_mut().item_spacing = Vec2::ZERO;
                         if rows.is_empty() {
-                            let text = strings::nothing_matches(state.query.trim());
+                            let text =
+                                strings::nothing_matches(state.query.trim(), source.presenting);
                             let (slot, _) = ui.allocate_exact_size(
                                 vec2(ui.available_width(), list_h),
                                 Sense::hover(),
@@ -743,7 +750,11 @@ pub fn palette(
             );
             ui.painter().rect_filled(foot, 0, pal.panel);
             draw::hline(ui, foot.left()..foot.right(), foot.top(), pal.line);
-            let keys = strings::FOOTER_KEYS;
+            let keys = if source.presenting {
+                strings::FOOTER_KEYS_PRESENTING
+            } else {
+                strings::FOOTER_KEYS
+            };
             draw::label(
                 ui,
                 pos2(foot.left() + 14.0, foot.center().y),
@@ -908,6 +919,7 @@ mod tests {
         let source = Source {
             scope: None,
             apps: &[],
+            presenting: false,
             recent: &[],
             history: &[],
             catalog: Catalog::v13_3(),
@@ -933,6 +945,7 @@ mod tests {
         let source = Source {
             scope: None,
             apps: &apps,
+            presenting: false,
             recent: &[],
             history: &[],
             catalog: Catalog::v13_3(),
@@ -963,6 +976,7 @@ mod tests {
         let source = Source {
             scope: None,
             apps: &[],
+            presenting: false,
             recent: &[],
             history: &[],
             catalog: Catalog::v13_3(),

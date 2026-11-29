@@ -73,8 +73,13 @@ pub const THEME_LIGHT: &str = "Theme: light";
 pub const THEME_DARK: &str = "Theme: dark";
 /// The hint of the query field.
 pub const SEARCH_HINT: &str = "Search modules, findings and apps";
+/// Not in the spec: the hint of the query field in presentation mode.
+pub const SEARCH_HINT_PRESENTING: &str = "Search modules and findings";
 /// The keys named in the footer of the palette.
 pub const FOOTER_KEYS: &str = "Up and Down to move, Enter to run, Tab to switch app";
+
+/// Not in the spec: the keys named in the footer in presentation mode.
+pub const FOOTER_KEYS_PRESENTING: &str = "Up and Down to move, Enter to run";
 
 /// The text of a finding that reads internals: `3 files in Billing read Checkout internals`.
 pub fn reads_internals(files: u64, module: &str, of: &str) -> String {
@@ -85,8 +90,11 @@ pub fn reads_internals(files: u64, module: &str, of: &str) -> String {
 }
 
 /// The text of the palette when no row matches.
-pub fn nothing_matches(query: &str) -> String {
-    format!(
-        "Nothing matches \"{query}\". Try a module name, the name of an app, or a word of a finding."
-    )
+pub fn nothing_matches(query: &str, presenting: bool) -> String {
+    let apps = if presenting {
+        ""
+    } else {
+        ", the name of an app,"
+    };
+    format!("Nothing matches \"{query}\". Try a module name{apps} or a word of a finding.")
 }
