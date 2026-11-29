@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
+use crate::app::{is_file_in, read_regular};
 use crate::modules::composer::Version;
 use crate::modules::module::Module;
 use crate::modules::target::Target;
@@ -470,7 +471,7 @@ impl PackageData {
             };
             for ran in &state.ran {
                 let source = migration_file(&module.dir, &ran.name)
-                    .and_then(|path| std::fs::read_to_string(path).ok());
+                    .and_then(|path| String::from_utf8(read_regular(&path).ok()?).ok());
                 for table in source
                     .as_deref()
                     .map(php::created_tables)
@@ -489,11 +490,8 @@ impl PackageData {
 /// The file of a migration in the default folder of the package,
 /// `database/migrations`, when it exists.
 pub fn migration_file(module_dir: &Path, migration: &str) -> Option<PathBuf> {
-    let path = module_dir
-        .join("database")
-        .join("migrations")
-        .join(format!("{migration}.php"));
-    path.is_file().then_some(path)
+    let name = format!("database/migrations/{migration}.php");
+    is_file_in(module_dir, &name).then(|| module_dir.join(name))
 }
 
 #[cfg(test)]

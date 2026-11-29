@@ -32,7 +32,9 @@ pub fn detect(root: &Path, herd_config: Option<&Path>) -> Vec<Detected> {
     if herd_config.is_some_and(|valet| is_herd_site(root, valet)) {
         found.push(Detected::Herd);
     }
-    let compose = COMPOSE_FILES.iter().any(|name| root.join(name).is_file());
+    let compose = COMPOSE_FILES
+        .iter()
+        .any(|name| crate::app::is_file_in(root, name));
     // Sail is a bash script. On Windows it runs in WSL only, so Mortise does not offer it.
     let sail = !cfg!(windows) && compose && root.join("vendor/bin/sail").is_file();
     if sail {

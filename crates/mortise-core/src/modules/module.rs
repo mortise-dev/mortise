@@ -10,6 +10,7 @@ use ignore::WalkBuilder;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
+use crate::app::{is_file_in, lexical, reach, read_in, read_regular};
 use crate::modules::clover::Coverage;
 use crate::modules::git::Churn;
 use crate::modules::kind::{COMMANDS, Kinds, TESTS};
@@ -207,27 +208,34 @@ impl ReadCache {
 /// that holds a `module.json`. Sorted by name.
 ///
 /// Also gives the names the statuses file lists, for the check on entries without a module.
+///
+/// The modules folder and the statuses file are opened where [`reach`] says, from the app
+/// in `root`. A module folder that is a link, or whose `module.json` is one, is not a module.
 pub(crate) fn find_modules(
+    root: &Path,
     layout: &Layout,
     kinds: &Kinds,
     cache: &mut ReadCache,
 ) -> (Vec<FoundModule>, Vec<String>) {
-    let statuses = read_statuses(&layout.statuses_file);
+    let statuses = reach(root, &layout.statuses_file)
+        .map(|path| read_statuses(&path))
+        .unwrap_or_default();
     let listed: Vec<String> = statuses.keys().cloned().collect();
 
-    let Ok(entries) = std::fs::read_dir(&layout.modules_dir) else {
+    let Some(Ok(entries)) = reach(root, &layout.modules_dir).map(std::fs::read_dir) else {
         return (Vec::new(), listed);
     };
     let dirs: Vec<PathBuf> = entries
         .filter_map(Result::ok)
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
         .map(|entry| entry.path())
-        .filter(|dir| dir.join("module.json").is_file())
+        .filter(|dir| is_file_in(dir, "module.json"))
         .collect();
     // How many PHP files there are, so that a watcher can say how far the read is.
     let total: usize = dirs
         .iter()
         .map(|dir| {
-            files_of(dir)
+            files_of(root, dir)
                 .iter()
                 .filter(|(_, relative)| is_php(relative))
                 .count()
@@ -253,7 +261,7 @@ pub(crate) fn find_modules(
                 ModuleState::Off
             };
             Some(FoundModule {
-                scan: scan(&dir, kinds, cache),
+                scan: scan(root, &dir, kinds, cache),
                 namespace: read_namespace(&dir, layout, &name),
                 name,
                 dir,
@@ -285,7 +293,7 @@ struct ManifestFields {
 }
 
 fn read_manifest(path: &Path) -> (Manifest, ManifestFields) {
-    let json = std::fs::read(path).unwrap_or_default();
+    let json = read_regular(path).unwrap_or_default();
     let value: serde_json::Value = match serde_json::from_slice(&json) {
         Ok(value) => value,
         Err(error) => {
@@ -326,7 +334,7 @@ fn read_manifest(path: &Path) -> (Manifest, ManifestFields) {
 
 /// The entries of the statuses file. Empty when the file is missing or is not a JSON object.
 fn read_statuses(path: &Path) -> BTreeMap<String, serde_json::Value> {
-    std::fs::read(path)
+    read_regular(path)
         .ok()
         .and_then(|json| serde_json::from_slice(&json).ok())
         .unwrap_or_default()
@@ -336,7 +344,7 @@ fn read_statuses(path: &Path) -> BTreeMap<String, serde_json::Value> {
 /// which is the one that maps to its app folder. Without one, the namespace of
 /// the config and the name of the module.
 fn read_namespace(dir: &Path, layout: &Layout, name: &str) -> String {
-    let from_composer = std::fs::read(dir.join("composer.json"))
+    let from_composer = read_in(dir, "composer.json")
         .ok()
         .and_then(|json| serde_json::from_slice::<serde_json::Value>(&json).ok())
         .and_then(|composer| {
@@ -362,15 +370,33 @@ struct Entry {
     modified: Option<SystemTime>,
 }
 
-/// The files of a module, each with its path inside the module, `/` between the
-/// parts. Hidden files, ignored files and installed packages are left out.
-pub(crate) fn files_of(dir: &Path) -> Vec<(PathBuf, String)> {
-    let walk = WalkBuilder::new(dir)
+/// The files of a module of the app in `root`, each with its path inside the module, `/`
+/// between the parts. Hidden files, ignored files and installed packages are left out.
+/// The walk follows no link.
+pub(crate) fn files_of(root: &Path, dir: &Path) -> Vec<(PathBuf, String)> {
+    // The walk reads the ignore files of each folder it enters and of each folder above
+    // `dir`, and those reads follow a link. A folder whose ignore file is a link is left
+    // out. When the module folder or a folder above it inside the app has one, the
+    // module is walked without ignore files. Above the app folder nothing is checked.
+    let root = lexical(root);
+    let trusted = !lexical(dir)
+        .ancestors()
+        .enumerate()
+        .take_while(|(depth, folder)| *depth == 0 || folder.starts_with(&root))
+        .any(|(_, folder)| has_linked_ignore_file(folder));
+    let mut walk = WalkBuilder::new(dir);
+    if trusted {
         // Apply .gitignore files also when the app is not a git repository.
-        .require_git(false)
+        walk.require_git(false);
+    } else {
+        walk.standard_filters(false).hidden(true);
+    }
+    let walk = walk
         .filter_entry(|entry| {
             let is_dir = entry.file_type().is_some_and(|kind| kind.is_dir());
-            !(is_dir && matches!(entry.file_name().to_str(), Some("vendor" | "node_modules")))
+            !(is_dir
+                && (matches!(entry.file_name().to_str(), Some("vendor" | "node_modules"))
+                    || has_linked_ignore_file(entry.path())))
         })
         .build();
     walk.filter_map(Result::ok)
@@ -387,6 +413,13 @@ pub(crate) fn files_of(dir: &Path) -> Vec<(PathBuf, String)> {
             (path.to_owned(), relative)
         })
         .collect()
+}
+
+/// True when the `.gitignore` or the `.ignore` of `folder` is a link.
+fn has_linked_ignore_file(folder: &Path) -> bool {
+    [".gitignore", ".ignore"].iter().any(|name| {
+        std::fs::symlink_metadata(folder.join(name)).is_ok_and(|found| found.is_symlink())
+    })
 }
 
 /// The name of the console command a class declares: from its signature or its
@@ -427,12 +460,12 @@ pub(crate) fn is_php(relative: &str) -> bool {
 
 /// Walks a module's folder: counts its files by kind, the lines of its PHP files
 /// and the tests in its test files, and reads which classes each PHP file names.
-fn scan(dir: &Path, kinds: &Kinds, cache: &mut ReadCache) -> Scan {
+fn scan(root: &Path, dir: &Path, kinds: &Kinds, cache: &mut ReadCache) -> Scan {
     let mut scan = Scan::default();
     let mut by_kind: BTreeMap<String, u32> = BTreeMap::new();
     let mut php: Vec<Entry> = Vec::new();
 
-    for (path, relative) in files_of(dir) {
+    for (path, relative) in files_of(root, dir) {
         let path = path.as_path();
         let kind = kinds.of(&relative);
         let is_test = kind == TESTS;
@@ -472,7 +505,7 @@ fn scan(dir: &Path, kinds: &Kinds, cache: &mut ReadCache) -> Scan {
     let read: Vec<(PathBuf, Facts)> = changed
         .par_iter()
         .map(|entry| {
-            let source = std::fs::read(&entry.path).unwrap_or_default();
+            let source = read_regular(&entry.path).unwrap_or_default();
             progress.read.fetch_add(1, Ordering::Relaxed);
             let facts = Facts {
                 size: entry.size,
@@ -544,7 +577,12 @@ mod tests {
     }
 
     fn scan_dir(dir: &Path) -> Scan {
-        scan(dir, &Kinds::new(None, "app/"), &mut ReadCache::default())
+        scan(
+            dir,
+            dir,
+            &Kinds::new(None, "app/"),
+            &mut ReadCache::default(),
+        )
     }
 
     #[test]
@@ -560,6 +598,24 @@ mod tests {
         write(&module.join(".gitignore"), "/build\n");
         write(&module.join("build/app.js"), "");
         assert_eq!(scan_dir(module).files, 3);
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::symlink;
+            let outside = tempfile::tempdir().unwrap();
+            let rules = outside.path().join("rules");
+            // Read, these rules would hide the view.
+            write(&rules, "*.blade.php\n");
+            // A linked file is not read, and a folder with a linked ignore file is left out.
+            symlink(&rules, module.join("app/Linked.php")).unwrap();
+            write(&module.join("linked/Post.php"), "<?php");
+            symlink(&rules, module.join("linked/.gitignore")).unwrap();
+            assert_eq!(scan_dir(module).files, 3);
+            // A module with a linked ignore file is walked without ignore files: the view
+            // and `build/app.js` count.
+            symlink(&rules, module.join(".ignore")).unwrap();
+            assert_eq!(scan_dir(module).files, 4);
+        }
     }
 
     #[test]
@@ -622,31 +678,31 @@ mod tests {
         write(&file, "<?php\nclass Post {}\n");
         let kinds = Kinds::new(None, "app/");
         let mut cache = ReadCache::default();
-        assert_eq!(scan(dir.path(), &kinds, &mut cache).lines, 2);
+        assert_eq!(scan(dir.path(), dir.path(), &kinds, &mut cache).lines, 2);
 
         // Same size and time: the cached facts are used even if the cache is wrong.
         cache.files.get_mut(&file).unwrap().lines = 99;
-        assert_eq!(scan(dir.path(), &kinds, &mut cache).lines, 99);
+        assert_eq!(scan(dir.path(), dir.path(), &kinds, &mut cache).lines, 99);
 
         // Another size: read again.
         write(&file, "<?php\nclass Post {}\n// more\n");
-        assert_eq!(scan(dir.path(), &kinds, &mut cache).lines, 3);
+        assert_eq!(scan(dir.path(), dir.path(), &kinds, &mut cache).lines, 3);
 
         cache.clear();
-        assert_eq!(scan(dir.path(), &kinds, &mut cache).lines, 3);
+        assert_eq!(scan(dir.path(), dir.path(), &kinds, &mut cache).lines, 3);
 
         // The config makes a folder hold tests: its files are read again.
         write(
             &dir.path().join("spec/Unit/PostTest.php"),
             "<?php class PostTest { function testTitle() {} }",
         );
-        assert_eq!(scan(dir.path(), &kinds, &mut cache).tests, 0);
+        assert_eq!(scan(dir.path(), dir.path(), &kinds, &mut cache).tests, 0);
         let config = crate::php::read_config(
             br#"<?php return ['paths' => ['generator' => ['test-unit' => 'spec/Unit']]];"#,
         )
         .unwrap();
         let moved = Kinds::new(Some(&config), "app/");
-        assert_eq!(scan(dir.path(), &moved, &mut cache).tests, 1);
+        assert_eq!(scan(dir.path(), dir.path(), &moved, &mut cache).tests, 1);
     }
 
     #[test]

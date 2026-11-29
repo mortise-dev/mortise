@@ -57,7 +57,8 @@ pub struct Layout {
 /// Reads the layout of the app in `root` from `config/modules.php` now, without
 /// the rest of the app. A confirmation checks it again just before a delete.
 pub fn read_layout(root: &Path) -> Layout {
-    Layout::read(root).0
+    let root = crate::app::real_root(root).unwrap_or_else(|_| root.to_owned());
+    Layout::read(&root).0
 }
 
 impl Layout {
@@ -74,7 +75,7 @@ impl Layout {
             assumed: Vec::new(),
         };
 
-        let Ok(source) = std::fs::read(root.join("config").join("modules.php")) else {
+        let Ok(source) = crate::app::read_in(root, "config/modules.php") else {
             return (layout, None);
         };
         layout.has_config = true;
@@ -130,6 +131,13 @@ impl Layout {
             LayoutKey::StatusesFile,
             &mut layout.statuses_file,
         );
+        // Each path as a read opens it, so that the layout and the modules agree. A path
+        // that a read does not open is kept as the config gives it.
+        for path in [&mut layout.modules_dir, &mut layout.statuses_file] {
+            if let Some(reached) = crate::app::reach(root, path) {
+                *path = reached;
+            }
+        }
 
         (layout, Some(config))
     }

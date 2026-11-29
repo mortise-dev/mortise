@@ -474,6 +474,88 @@ fn the_modules_folder_of_the_config_is_used() {
     assert_eq!(app.modules_dir_shown(), "Domains");
 }
 
+/// A file or folder of the app with a fixed name is not opened through a link: its target
+/// can be anywhere, on Windows a server too.
+#[cfg(unix)]
+#[test]
+fn a_file_or_a_folder_of_the_app_is_not_opened_through_a_link() {
+    use mortise_core::{AddedKeys, Rules, RulesError, RulesSource, read_app_env};
+    use std::os::unix::fs::symlink;
+    let app = copy_of("shop-api");
+    let root = app.path();
+    let outside = tempfile::tempdir().unwrap();
+    let elsewhere = |name: &str, content: &str| {
+        let path = outside.path().join(name);
+        std::fs::write(&path, content).unwrap();
+        path
+    };
+
+    // A module folder that is a link is not a module.
+    std::fs::rename(root.join("Modules/Users"), outside.path().join("Users")).unwrap();
+    symlink(outside.path().join("Users"), root.join("Modules/Users")).unwrap();
+    symlink(elsewhere(".env", "APP_ENV=local\n"), root.join(".env")).unwrap();
+    symlink(
+        elsewhere("mortise.json", r#"{"rules": {"fail_ci": true}}"#),
+        root.join("mortise.json"),
+    )
+    .unwrap();
+    let snapshot = read_app(root).unwrap();
+    assert_eq!(snapshot.modules.len(), 6);
+    assert_eq!(snapshot.rules_source, RulesSource::Defaults);
+    // A `.env` that is not read counts as production, so a command asks first.
+    assert_eq!(read_app_env(root).as_deref(), Some("production"));
+    // The save does not write over a link.
+    assert!(matches!(
+        Rules::default().save(root, &Rules::default(), &mut AddedKeys::default()),
+        Err(RulesError::Io { .. })
+    ));
+
+    // A modules folder reached through a link has no modules.
+    std::fs::rename(root.join("Modules"), outside.path().join("Modules")).unwrap();
+    symlink(outside.path().join("Modules"), root.join("Modules")).unwrap();
+    assert!(read_app(root).unwrap().modules.is_empty());
+
+    // The app folder as the reads reach it: `link/..` is the parent of the target.
+    let reached = outside.path().join("app");
+    std::fs::rename(root, &reached).unwrap();
+    let base = tempfile::tempdir().unwrap();
+    symlink(outside.path().join("Users"), base.path().join("link")).unwrap();
+    let snapshot = read_app(&base.path().join("link/../app")).unwrap();
+    assert_eq!(snapshot.root, std::fs::canonicalize(&reached).unwrap());
+
+    // An app opened through a link finds a modules folder beside it where the system does.
+    let config = reached.join("config/modules.php");
+    let php = std::fs::read_to_string(&config).unwrap();
+    let php = php.replace("base_path('Modules')", "base_path('../Modules')");
+    std::fs::write(&config, php).unwrap();
+    symlink(&reached, base.path().join("shop")).unwrap();
+    let snapshot = read_app(&base.path().join("shop")).unwrap();
+    assert_eq!(snapshot.modules.len(), 6);
+    // The layout names the folder that the modules were read from.
+    assert!(
+        snapshot.modules[0]
+            .dir
+            .starts_with(&snapshot.layout.modules_dir)
+    );
+
+    // Outside the app folder, a link below the folder it shares with the app is not
+    // followed either.
+    symlink(outside.path(), outside.path().join("again")).unwrap();
+    let php = std::fs::read_to_string(&config)
+        .unwrap()
+        .replace("base_path('../Modules')", "base_path('../again/Modules')");
+    std::fs::write(&config, php).unwrap();
+    assert!(read_app(&reached).unwrap().modules.is_empty());
+
+    std::fs::remove_file(reached.join("composer.lock")).unwrap();
+    symlink(
+        elsewhere("composer.lock", "{}"),
+        reached.join("composer.lock"),
+    )
+    .unwrap();
+    assert!(matches!(read_app(&reached), Err(ReadError::Io { .. })));
+}
+
 #[test]
 fn an_app_without_a_modules_folder_has_no_modules() {
     let app = copy_of("shop-api");

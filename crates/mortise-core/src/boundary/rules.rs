@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::app::{inside_app, lexical};
+use crate::app::{inside_app, lexical, read_in};
 use crate::modules::junit::TestsSettings;
 use crate::modules::phpstan::PhpstanSettings;
 
@@ -255,7 +255,7 @@ impl Rules {
         added: &mut AddedKeys,
     ) -> Result<(), RulesError> {
         let path = root.join(RULES_FILE);
-        let bytes = match std::fs::read(&path) {
+        let bytes = match read_in(root, RULES_FILE) {
             Ok(json) => Some(json),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
             Err(source) => return Err(RulesError::Io { path, source }),
@@ -508,7 +508,7 @@ pub(crate) fn load_file(root: &Path) -> RulesFile {
         tests: Ok(TestsSettings::default()),
         unknown_rules,
     };
-    let Ok(json) = std::fs::read(root.join(RULES_FILE)) else {
+    let Ok(json) = read_in(root, RULES_FILE) else {
         return defaults(RulesSource::Defaults, Vec::new());
     };
     let file = match serde_json::from_slice::<serde_json::Map<String, serde_json::Value>>(&json) {
