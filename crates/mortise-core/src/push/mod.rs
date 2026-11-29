@@ -30,7 +30,9 @@ const MAX_MODULES: usize = 2_000;
 const MAX_LINKS: usize = 50_000;
 const MAX_REFERENCES: usize = 100_000;
 const MAX_FINDINGS: usize = 50_000;
-/// The longest path or class name of a reference, in characters.
+/// The most public classes of one module that the cloud takes.
+const MAX_PUBLIC_CLASSES: usize = 1_000;
+/// The longest path or class name, in characters.
 pub const MAX_TEXT: usize = 1_024;
 /// The largest document, as JSON before compression, in bytes.
 const MAX_DOCUMENT_BYTES: usize = 16 * 1024 * 1024;
@@ -125,7 +127,8 @@ pub struct PushSnapshot {
     pub actuator: Option<Version>,
     /// Its folders relative to the app.
     pub layout: Layout,
-    /// Each folder relative to the app. `uncommitted` is always `None`.
+    /// Each folder relative to the app. `uncommitted` is always `None`. `public_classes`
+    /// is `None` when the list is over a limit of the cloud.
     pub modules: Vec<Module>,
     /// Its path relative to the app.
     pub coverage_report: Option<CoverageReport>,
@@ -181,6 +184,13 @@ pub fn push_document(app: AppSnapshot, context: PushContext) -> PushDocument {
             churn: if shallow { None } else { module.churn },
             // Files not committed mean nothing in CI.
             uncommitted: None,
+            // A list over a limit is left out, not cut: a cut list reads as the full one.
+            public_classes: module.public_classes.filter(|classes| {
+                classes.len() <= MAX_PUBLIC_CLASSES
+                    && classes
+                        .iter()
+                        .all(|class| class.chars().count() <= MAX_TEXT)
+            }),
             ..module
         })
         .collect();

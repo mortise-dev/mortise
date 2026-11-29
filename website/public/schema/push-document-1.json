@@ -170,6 +170,13 @@
             }
           ]
         },
+        "public_classes": {
+          "description": "The classes, interfaces, traits and enums that the module declares outside its tests and that another module may name under the rule public surface only. Sorted by byte order. Null when the list is not computed: the rule is off, the module is off, or the list is over a limit.",
+          "oneOf": [
+            { "type": "array", "maxItems": 1000, "uniqueItems": true, "items": { "type": "string", "minLength": 1, "maxLength": 1024 } },
+            { "type": "null" }
+          ]
+        },
         "namespace": { "type": "string", "maxLength": 255 },
         "files": { "$ref": "#/$defs/count" },
         "lines": { "$ref": "#/$defs/count" },
