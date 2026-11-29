@@ -227,9 +227,15 @@ fn a_13_4_app_reads_its_generators_with_the_line_on_screen() {
     harness.get_by_label("Reading");
     assert!(harness.query_by_label(mark).is_none());
     std::fs::write(&gate, "").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while harness.query_by_label("Reading").is_some() {
+        assert!(Instant::now() < deadline, "waited 20 s for the read to end");
+        std::thread::sleep(Duration::from_millis(20));
+        harness.run_steps(2);
+    }
+    harness.get_by_label_contains("Read from shop-api at ");
     // A read stays out of the history.
     assert!(ran(&mut harness, &desk, &root).is_empty());
-    assert!(harness.query_by_label("Reading").is_none());
 }
 
 /// The height of the line under "Command" and the rect of "Create files" in a window of
