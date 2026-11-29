@@ -136,7 +136,7 @@ A module SHALL own a table when a migration in its migrations folder creates it 
 - **THEN** the read gives no finding
 
 ### Requirement: What reads a table
-A file of a module outside its tests SHALL read a table when it names it by a string literal in `DB::table`, `Schema::table`, `->from`, a join that takes a table, or the `$table` property of a class. The name SHALL be the text before ` as `: ASCII letters, digits and `_ $ . -`, at most 255 characters. A name built at run time and raw SQL SHALL read nothing.
+A file of a module outside its tests SHALL read a table when it names it by a string literal in `DB::table`, `Schema::table`, `->from`, a join that takes a table and a second argument, or the protected `$table` property of a model. The name SHALL be the text before ` as `: ASCII letters, digits and `_ $ . -`, at most 255 characters. A name built at run time and raw SQL SHALL read nothing.
 
 #### Scenario: A name built at run time
 - **WHEN** a file calls `DB::table($name)`, `DB::table('invoice'.'s')` or `DB::select('select * from invoices')`

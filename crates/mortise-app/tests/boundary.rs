@@ -719,6 +719,17 @@ fn tab_through_the_graph(harness: &mut Harness<'static, MortiseApp>, names: &[St
 fn above_12_modules_the_app_graph_gives_way_to_a_table_of_links() {
     let desk = Desk::new();
     let root = common::app_with_modules(&desk, "platform", 14);
+    // A read of a table of Billing, which no link carries, is a note under the table.
+    std::fs::write(
+        root.join("mortise.json"),
+        r#"{"rules": {"own-tables-only": true}}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("Modules/Checkout/app/Services/Ledger.php"),
+        "<?php\nnamespace Modules\\Checkout\\Services;\nclass Ledger { function all() { return \\DB::table('invoices')->get(); } }\n",
+    )
+    .unwrap();
     desk.knows(&[(&root, "PL")]);
     let mut harness = desk.start();
     harness.key_press(Key::Num2);
@@ -727,6 +738,7 @@ fn above_12_modules_the_app_graph_gives_way_to_a_table_of_links() {
     harness.get_by_label_contains(
         "platform has 14 modules. Above 12 modules the graph of the whole app",
     );
+    harness.get_by_label("Checkout reads invoices, a table that Billing creates.");
     harness.get_by_label("8 links, 3 problems, 8 shown");
     // Problems first.
     let all = rows(&harness);

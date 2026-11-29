@@ -13,11 +13,12 @@ use mago_names::resolver::NameResolver;
 use mago_span::HasSpan;
 use mago_syntax::cst::{
     Argument, ArgumentList, ArrayElement, Attribute, AttributeList, Binary, BinaryOperator, Call,
-    Class, ClassConstantAccess, ClassLikeMemberSelector, Enum, Expression, Extends, FunctionCall,
-    Hint, Identifier, Implements, Instantiation, Interface, Literal, LocalIdentifier, Method,
-    MethodCall, Modifier, NullSafeMethodCall, PartialArgument, PropertyConcreteItem, Sequence,
-    Statement, StaticMethodCall, StaticMethodPartialApplication, StaticPropertyAccess,
-    TokenSeparatedSequence, Trait, TraitUse, TriviaKind, Use, UseItems,
+    Class, ClassConstantAccess, ClassLikeMember, ClassLikeMemberSelector, Enum, Expression,
+    Extends, FunctionCall, Hint, Identifier, Implements, Instantiation, Interface, Literal,
+    LocalIdentifier, Method, MethodCall, Modifier, NullSafeMethodCall, PartialArgument, Property,
+    PropertyConcreteItem, PropertyItem, Sequence, Statement, StaticMethodCall,
+    StaticMethodPartialApplication, StaticPropertyAccess, TokenSeparatedSequence, Trait, TraitUse,
+    TriviaKind, Use, UseItems,
 };
 use mago_syntax::parser::{parse_file_content, parse_file_with_settings};
 use mago_syntax::settings::ParserSettings;
@@ -249,15 +250,16 @@ const SCHEMA: &[u8] = b"Illuminate\\Support\\Facades\\Schema";
 const DB: &[u8] = b"Illuminate\\Support\\Facades\\DB";
 /// The methods of Laravel's query builder that take a table as their first argument
 /// `$table`: `from` and the joins that take a table, not a query.
-const TABLE_METHODS: &[&[u8]] = &[
-    b"from",
+const TABLE_METHODS: &[&[u8]] = &[b"from", b"crossJoin"];
+/// The joins of the list above that need a second argument. A collection has a `join`
+/// that takes a glue alone, so a join with one argument is no read.
+const JOIN_METHODS: &[&[u8]] = &[
     b"join",
     b"joinWhere",
     b"leftJoin",
     b"leftJoinWhere",
     b"rightJoin",
     b"rightJoinWhere",
-    b"crossJoin",
     b"straightJoin",
     b"straightJoinWhere",
 ];
@@ -278,19 +280,39 @@ pub(crate) fn created_tables(source: &str) -> Vec<String> {
     reader.created
 }
 
-/// A table name as a query names it: the text before ` as `, when it is made of
-/// letters, digits and `_ $ . -` only. Any other text is no table name that counts.
+/// A table name as a query names it, split the way Laravel's grammar splits it: when the
+/// text holds ` as `, the part before the first `/\s+as\s+/i`; else the whole text. It
+/// counts only when it is made of ASCII letters, digits and `_ $ . -`.
 fn table_name(text: &str) -> Option<String> {
-    let table = match text.split_whitespace().collect::<Vec<_>>()[..] {
-        [table] => table,
-        [table, r#as, _] if r#as.eq_ignore_ascii_case("as") => table,
-        _ => return None,
+    let table = if text.to_ascii_lowercase().contains(" as ") {
+        &text[..alias_at(text)?]
+    } else {
+        text
     };
-    let valid = table.len() <= MAX_TABLE
+    let valid = !table.is_empty()
+        && table.len() <= MAX_TABLE
         && table
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '$' | '.' | '-'));
     valid.then(|| table.to_owned())
+}
+
+/// Where the first match of `/\s+as\s+/i` starts in `text`.
+fn alias_at(text: &str) -> Option<usize> {
+    let bytes = text.as_bytes();
+    let space = |at: usize| bytes.get(at).is_some_and(u8::is_ascii_whitespace);
+    (0..bytes.len())
+        .filter(|&at| space(at) && (at == 0 || !space(at - 1)))
+        .find(|&at| {
+            let mut next = at;
+            while space(next) {
+                next += 1;
+            }
+            bytes
+                .get(next..next + 2)
+                .is_some_and(|word| word.eq_ignore_ascii_case(b"as"))
+                && space(next + 2)
+        })
 }
 
 struct TableReader<'a, 'arena> {
@@ -377,8 +399,54 @@ impl<'a, 'arena> TableReader<'a, 'arena> {
 
     /// `->from('orders')`, `->join('orders', ...)` and the other joins on any object.
     fn builder_call(&mut self, method: &ClassLikeMemberSelector<'_>, arguments: &ArgumentList<'_>) {
-        if TABLE_METHODS.iter().any(|name| is_named(method, name)) {
+        let named = |names: &[&[u8]]| names.iter().any(|name| is_named(method, name));
+        if named(TABLE_METHODS) || (arguments.arguments.len() > 1 && named(JOIN_METHODS)) {
             self.read(arguments);
+        }
+    }
+
+    /// A call with `->` or `?->`: on a connection of a facade, else on a builder.
+    fn object_call(
+        &mut self,
+        object: &Expression<'_>,
+        method: &ClassLikeMemberSelector<'_>,
+        arguments: &ArgumentList<'_>,
+    ) {
+        match self.connection_of(object) {
+            Some(facade) => self.facade_call(facade, method, arguments),
+            None => self.builder_call(method, arguments),
+        }
+    }
+
+    /// `protected $table = 'orders';` of a model: a class that extends another, with
+    /// the property as Eloquent declares it, protected, not static and without a type.
+    fn model_table(&mut self, class: &Class<'_>) {
+        if class.extends.is_none() {
+            return;
+        }
+        for member in class.members.iter() {
+            let ClassLikeMember::Property(Property::Plain(property)) = member else {
+                continue;
+            };
+            let protected = property
+                .modifiers
+                .iter()
+                .any(|modifier| matches!(modifier, Modifier::Protected(_)));
+            let is_static = property
+                .modifiers
+                .iter()
+                .any(|modifier| matches!(modifier, Modifier::Static(_)));
+            if !protected || is_static || property.hint.is_some() {
+                continue;
+            }
+            for item in property.items.iter() {
+                if let PropertyItem::Concrete(item) = item
+                    && item.variable.name == b"$table"
+                    && let Some(table) = string_of(item.value).as_deref().and_then(table_name)
+                {
+                    self.read.push((table, item.value.span().start.offset));
+                }
+            }
         }
     }
 }
@@ -433,11 +501,7 @@ impl<'ast, 'arena> MutWalker<'ast, 'arena, ()> for TableReader<'_, 'arena> {
 
     // `Schema::connection('reports')->create('orders', ...)`, and `->join('orders', ...)`.
     fn walk_in_method_call(&mut self, call: &'ast MethodCall<'arena>, _: &mut ()) {
-        if let Some(facade) = self.connection_of(call.object) {
-            self.facade_call(facade, &call.method, &call.argument_list);
-        } else {
-            self.builder_call(&call.method, &call.argument_list);
-        }
+        self.object_call(call.object, &call.method, &call.argument_list);
     }
 
     fn walk_in_null_safe_method_call(
@@ -445,20 +509,11 @@ impl<'ast, 'arena> MutWalker<'ast, 'arena, ()> for TableReader<'_, 'arena> {
         call: &'ast NullSafeMethodCall<'arena>,
         _: &mut (),
     ) {
-        self.builder_call(&call.method, &call.argument_list);
+        self.object_call(call.object, &call.method, &call.argument_list);
     }
 
-    // `protected $table = 'orders';` of a model.
-    fn walk_in_property_concrete_item(
-        &mut self,
-        item: &'ast PropertyConcreteItem<'arena>,
-        _: &mut (),
-    ) {
-        if item.variable.name == b"$table"
-            && let Some(table) = string_of(item.value).as_deref().and_then(table_name)
-        {
-            self.read.push((table, item.value.span().start.offset));
-        }
+    fn walk_in_class(&mut self, class: &'ast Class<'arena>, _: &mut ()) {
+        self.model_table(class);
     }
 }
 
@@ -575,14 +630,16 @@ pub(crate) fn analyze(source: &[u8]) -> Analysis {
 
     let mut tables_reader = TableReader::new(&names);
     tables_reader.walk_program(program, &mut ());
-    let mut tables: Vec<TableRef> = Vec::new();
+    let mut first_lines: HashMap<String, u32> = HashMap::new();
     for (table, at) in tables_reader.read {
         let line = file.line_number(at) + 1;
-        match tables.iter_mut().find(|found| found.table == table) {
-            Some(found) => found.line = found.line.min(line),
-            None => tables.push(TableRef { table, line }),
-        }
+        let first = first_lines.entry(table).or_insert(line);
+        *first = (*first).min(line);
     }
+    let mut tables: Vec<TableRef> = first_lines
+        .into_iter()
+        .map(|(table, line)| TableRef { table, line })
+        .collect();
     tables.sort_by(|a, b| a.line.cmp(&b.line).then_with(|| a.table.cmp(&b.table)));
     Analysis {
         declares: reader.declares,
@@ -672,10 +729,11 @@ impl<'arena> ClassReader<'_, 'arena> {
     }
 }
 
-/// The text of a string literal.
+/// The text of a string literal, also inside parentheses.
 fn string_of(expression: &Expression<'_>) -> Option<String> {
     match expression {
         Expression::Literal(Literal::String(string)) => string.value.map(lossy),
+        Expression::Parenthesized(inner) => string_of(inner.expression),
         _ => None,
     }
 }
@@ -876,6 +934,8 @@ class Totals extends Model
         Schema::connection('reports')->table('order_totals', fn ($table) => null);
         $query->from('carts as c')->crossJoin('taxes')?->rightJoinWhere('fees', 'a', '=', 'b');
         $query->join('payments', 'a', '=', 'b')->JOIN(callback: null, table: 'credits');
+        DB::connection('reports')?->table(('ledgers'));
+        DB::table('accounts as account history');
         Schema::create('notes', fn ($table) => null);
     }
 
@@ -889,8 +949,21 @@ class Totals extends Model
         $query->from('two words here');
         $query->joinSub($sub, 'subs', 'a', '=', 'b');
         Other::table('shipments');
+        DB::table(' orders');
+        DB::table("orders\tas\to");
+        collect($labels)->join('orders');
     }
 };
+
+class ExportOptions
+{
+    protected $table = 'exports';
+}
+
+class Section extends Base
+{
+    public string $table = 'sections';
+}
 "#;
         let analysis = analyze(source.as_bytes());
         let tables: Vec<(&str, u32)> = analysis
@@ -910,6 +983,8 @@ class Totals extends Model
                 ("fees", 15),
                 ("taxes", 15),
                 ("credits", 16),
+                ("ledgers", 17),
+                ("accounts", 18),
             ]
         );
         assert_eq!(analysis.creates, ["notes"]);

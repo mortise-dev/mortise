@@ -60,7 +60,7 @@ pub const TESTS: &str = "Tests";
 /// The kind of the package's command generator folder.
 pub(crate) const COMMANDS: &str = "Commands";
 /// The kind of the package's migration generator folder.
-pub(crate) const MIGRATIONS: &str = "Migrations";
+const MIGRATIONS: &str = "Migrations";
 
 /// Maps a path inside a module to a kind.
 #[derive(Debug, Clone)]
@@ -109,18 +109,31 @@ impl Kinds {
     pub(crate) fn of(&self, relative: &str) -> String {
         let file = parts(relative);
         let folder = &file[..file.len().saturating_sub(1)];
-        let known = self
-            .folders
-            .iter()
-            .filter(|(parts, _)| folder.starts_with(parts))
-            .max_by_key(|(parts, _)| parts.len());
-        match known {
-            Some((_, kind)) => (*kind).to_owned(),
+        match self.generator_kind(folder) {
+            Some(kind) => kind.to_owned(),
             None if folder.len() > self.app.len() && folder.starts_with(&self.app) => {
                 folder[self.app.len()].clone()
             }
             None => OTHER.to_owned(),
         }
+    }
+}
+
+impl Kinds {
+    /// True when the file is in the migrations folder that the package's config names,
+    /// not in another folder that only carries its name, such as `app/Migrations`.
+    pub(crate) fn is_migration(&self, relative: &str) -> bool {
+        let file = parts(relative);
+        self.generator_kind(&file[..file.len().saturating_sub(1)]) == Some(MIGRATIONS)
+    }
+
+    /// The kind of the longest generator folder that holds `folder`, as path parts.
+    fn generator_kind(&self, folder: &[String]) -> Option<&'static str> {
+        self.folders
+            .iter()
+            .filter(|(parts, _)| folder.starts_with(parts))
+            .max_by_key(|(parts, _)| parts.len())
+            .map(|(_, kind)| *kind)
     }
 }
 
@@ -150,6 +163,10 @@ mod tests {
             kinds.of("database/migrations/2026_01_01_000000_create_orders.php"),
             "Migrations"
         );
+        // Only the migrations folder of the config holds migrations, not a folder of that name.
+        assert!(kinds.is_migration("database/migrations/2026_01_01_000000_create_orders.php"));
+        assert_eq!(kinds.of("app/Migrations/Provisioner.php"), "Migrations");
+        assert!(!kinds.is_migration("app/Migrations/Provisioner.php"));
         assert_eq!(
             kinds.of("resources/views/components/card.blade.php"),
             "Views"

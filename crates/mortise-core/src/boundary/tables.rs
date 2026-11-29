@@ -73,7 +73,10 @@ pub(crate) fn build(modules: &[ModuleTables<'_>]) -> Vec<TableReads> {
                     continue;
                 }
                 let owners = owners.get(read.table.as_str()).into_iter().flatten();
-                for owner in owners.filter(|owner| owner.on) {
+                // A folder that shares the name is the same module, as the package compares names.
+                let others = owners
+                    .filter(|owner| owner.on && !owner.name.eq_ignore_ascii_case(module.name));
+                for owner in others {
                     found
                         .entry((module.name, owner.name))
                         .or_default()
@@ -97,4 +100,34 @@ pub(crate) fn build(modules: &[ModuleTables<'_>]) -> Vec<TableReads> {
             }
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_folder_that_shares_the_name_of_the_module_is_no_other_module() {
+        let reads = [TableRef {
+            table: "invoices".into(),
+            line: 3,
+        }];
+        let module = |name, creates: &[&'static str], files| ModuleTables {
+            name,
+            on: true,
+            files,
+            creates: creates.iter().copied().collect(),
+        };
+        let modules = [
+            module("Billing", &["invoices"], Vec::new()),
+            module("billing", &[], vec![("a.php".into(), &reads[..])]),
+            module("Checkout", &[], vec![("b.php".into(), &reads[..])]),
+        ];
+        let found = build(&modules);
+        assert_eq!(found.len(), 1);
+        assert_eq!(
+            (found[0].from.as_str(), found[0].to.as_str()),
+            ("Checkout", "Billing")
+        );
+    }
 }

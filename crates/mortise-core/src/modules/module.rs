@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::modules::clover::Coverage;
 use crate::modules::git::Churn;
-use crate::modules::kind::{COMMANDS, Kinds, MIGRATIONS, TESTS};
+use crate::modules::kind::{COMMANDS, Kinds, TESTS};
 use crate::modules::layout::Layout;
 use crate::modules::phpstan::StaticAnalysis;
 use crate::php::{Analysis, Declared, analyze, count_tests};
@@ -350,6 +350,8 @@ struct Entry {
     relative: String,
     /// The kind of the folder the file is in.
     folder: String,
+    /// True when the file is in the migrations folder of the package's config.
+    is_migration: bool,
     is_test: bool,
     size: u64,
     modified: Option<SystemTime>,
@@ -436,6 +438,7 @@ fn scan(dir: &Path, kinds: &Kinds, cache: &mut ReadCache) -> Scan {
             let metadata = std::fs::metadata(path).ok();
             php.push(Entry {
                 path: path.to_owned(),
+                is_migration: kinds.is_migration(&relative),
                 relative,
                 folder: kind,
                 is_test,
@@ -499,7 +502,7 @@ fn scan(dir: &Path, kinds: &Kinds, cache: &mut ReadCache) -> Scan {
             );
         }
         scan.sources.push(Source {
-            is_migration: entry.folder == MIGRATIONS,
+            is_migration: entry.is_migration,
             relative: entry.relative,
             is_test: entry.is_test,
             analysis: Arc::clone(&facts.analysis),

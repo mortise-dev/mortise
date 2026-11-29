@@ -86,7 +86,10 @@ tab, the Findings tab and `mortise check`.
   A table that no module creates, such as one of the app's own migrations, belongs to the app.
 - A file of another module reads the table when it names it as a string literal in `DB::table('orders')`,
   `Schema::table('orders', ...)`, `->from('orders')`, `->join('orders', ...)` and the other joins, or
-  `protected $table = 'orders'`. `'orders as o'` names `orders`.
+  `protected $table = 'orders'` of a model. `'orders as o'` names `orders`. A join other than `crossJoin` with one argument,
+  such as the `join` of a collection, reads nothing.
+- Mortise compares the names of tables, not the connections they are on. Two modules that create a
+  table of one name on two databases share it as far as the rule sees.
 - Each pair of a module and a module whose tables it reads is one problem, counted on the module that
   reads, with its files and tables. A module never reads its own table.
 - Tests, names built at run time and raw SQL give no finding. A module that is off breaks no rule.
