@@ -26,7 +26,8 @@ without a command.
                 "Audit": [],
                 "History": ["Audit", "Billing"]
             }
-        }
+        },
+        "own-tables-only": true
     },
     "ci": {
         "fail": true
@@ -51,6 +52,7 @@ without a command.
 | `rules.allowed-use` | object | None: the rule checks nothing | The rule **Allowed use**: the modules each module may use. [nwidart/larch](https://github.com/nWidart/larch) 0.2.0 or later reads the same key |
 | `rules.allowed-use.enabled` | boolean | `true` | The rule is on |
 | `rules.allowed-use.modules` | object of arrays of strings | `{}` | For each module with a list, the modules it may use. An empty list means no module. A module without a list is not checked |
+| `rules.own-tables-only` | boolean | `false` | The rule **Own tables only**: a module reads only the tables that its own migrations create |
 | `ci` | object | `{ "fail": true }` | What `mortise check` does in CI |
 | `ci.fail` | boolean | `true` | **Fail CI when a rule breaks**. On, `mortise check` exits 1 when it finds a problem. Off, it prints the same report and exits 0 |
 | `coverage` | object | None | The coverage settings of the app. Each key that is set wins over the setting of the window |
@@ -77,6 +79,22 @@ the module is in no folder.
 The Boundary tab has the switch of this rule and says how many modules have a list. The switch
 writes `enabled` and keeps the lists. Edit the lists in the file. Its findings appear in the Boundary
 tab, the Findings tab and `mortise check`.
+
+### The rule own tables only
+
+- A module owns a table when a migration in its migrations folder creates it with `Schema::create`.
+  A table that no module creates, such as one of the app's own migrations, belongs to the app.
+- A file of another module reads the table when it names it as a string literal in `DB::table('orders')`,
+  `Schema::table('orders', ...)`, `->from('orders')`, `->join('orders', ...)` and the other joins, or
+  `protected $table = 'orders'`. `'orders as o'` names `orders`.
+- Each pair of a module and a module whose tables it reads is one problem, counted on the module that
+  reads, with its files and tables. A module never reads its own table.
+- Tests, names built at run time and raw SQL give no finding. A module that is off breaks no rule.
+- The rule is off without the key, so an upgrade of Mortise does not fail a build that passed.
+  An older Mortise warns that it does not know the key.
+
+The Boundary tab has the switch of this rule. Its findings appear in the Boundary tab, the Findings
+tab and `mortise check`.
 
 ### Where the coverage settings come from
 
@@ -133,7 +151,8 @@ Boundary tab. `mortise check` never writes it.
   written until **Create mortise.json**.
 - When the file exists, the change is written at once.
 - A change writes only the key it sets: `rules.no-circular-use`, `enabled` or `folders` of
-  `rules.public-surface-only`, `enabled` or `modules` of `rules.allowed-use`, or `ci.fail`.
+  `rules.public-surface-only`, `enabled` or `modules` of `rules.allowed-use`, `rules.own-tables-only`,
+  or `ci.fail`.
   Every other key stays as it was, in its place: `coverage`, `phpstan`, the other keys of `ci`, and keys under
   `rules` that this version of Mortise does not know. A key the file did not have is added at the end
   of its object.

@@ -57,9 +57,10 @@ the specification is in `docs/deviations.md`.
 
 - Lists the modules of an app with their state, files, lines, kinds, tests and coverage.
 - Shows which module uses which, from the PHP source, and finds circular use.
-- Checks three rules, kept in `mortise.json` in the app folder so that a team shares them.
+- Checks four rules, kept in `mortise.json` in the app folder so that a team shares them.
   The third, the list of modules each module may use, is written in the file; the window shows its switch and
-  the links that break it.
+  the links that break it. The fourth, off until it is turned on, finds a module that reads the tables
+  another module's migrations create.
   The command line tool `mortise check` checks the same rules in CI (see "Check the rules in CI" below).
 - Lists findings: what breaks a rule or a check, each where it lives.
 - Scans a module and proposes its public surface. The scan writes nothing.

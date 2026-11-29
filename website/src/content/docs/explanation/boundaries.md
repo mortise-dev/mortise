@@ -7,7 +7,7 @@ sidebar:
 
 `nwidart/laravel-modules` splits a Laravel app into modules, each in its own folder with its own
 namespace. The split is only as good as the lines between the modules. This page explains how Mortise
-sees those lines, what its three rules check, and why they are kept where they are.
+sees those lines, what its four rules check, and why they are kept where they are.
 
 ## What a boundary is
 
@@ -91,6 +91,21 @@ The rule says which module. The second rule still says which classes of it. Mort
 it reads without PHP. [nwidart/larch](https://github.com/nWidart/larch) 0.2.0 or later reads the same
 list in Pest, and can also check the links that only the booted app shows. See
 [Check runtime links with Larch](/mortise/how-to/check-runtime-links-with-larch/).
+
+## Rule 4: own tables only
+
+Classes are not the only way into a module. A query can read the tables of another module directly:
+`DB::table('invoices')` in Checkout reads the data of Billing, and no class of Billing is named. The
+two modules are tied by the shape of a table, which is the most internal part of a module.
+
+The rule **Own tables only** says that a module reads only the tables that its own migrations create. A
+table that no module creates belongs to the app, and any module may read it. Mortise reads the table
+names that the source spells out: in `DB::table`, `Schema::table`, `->from`, a join, or the `$table`
+property of a model. A name built at run time and raw SQL stay out of sight. A read through an
+Eloquent model of the other module is a link already, and the second rule judges it.
+
+The rule is off until `mortise.json` turns it on, so that a new version of Mortise does not fail a build
+that passed.
 
 ## Why the rules live in mortise.json
 
