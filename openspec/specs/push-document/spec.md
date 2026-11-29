@@ -95,13 +95,9 @@ Each module of the push document SHALL carry `static_analysis`: `errors`, the me
 - **WHEN** the document of shop-api is built with its report and its baseline
 - **THEN** Billing has 3 errors and 3 baseline entries, Users has 0 errors and 4 baseline entries, and the file of the app itself that both files name counts for no module
 
-#### Scenario: A folder of the same name deeper in a path
-- **WHEN** the report names `vendor/acme/Modules/Billing/Invoice.php` in the app, or a file of another app beside it
-- **THEN** the file counts for no module
-
-#### Scenario: A report from another machine
-- **WHEN** no file of the report is in the app folder on this computer
-- **THEN** the app folder of the report is the start of a path before a module folder with the name of the app, else the shortest such start
+#### Scenario: A report made in a container
+- **WHEN** the report names `/var/www/html/Modules/Billing/app/Models/Invoice.php` and the app is in another folder on this computer
+- **THEN** the file counts for Billing, by the rule that matches a file of the coverage report to a module
 
 #### Scenario: A read that takes no static analysis
 - **WHEN** the window or `mortise check` reads an app with a report and a baseline

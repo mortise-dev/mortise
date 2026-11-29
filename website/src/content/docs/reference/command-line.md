@@ -170,10 +170,10 @@ A path that a file of the app holds, `phpstan.report` of `mortise.json` or an in
 must be relative and stay inside the app folder. Mortise does not open another path: it gives a
 warning and a `null` count. Only `--phpstan` may name a file anywhere.
 
-A file counts for a module when it is in the folder of the module, counted from the app folder. A
-folder of the same name deeper in another path, such as under `vendor`, does not count. The report
-may come from another machine, such as a container: Mortise then finds the app folder of that machine
-from the paths. A file outside every module counts nowhere. The member is `null` when both counts are.
+A file of the report counts for a module when the folder of the module is in its path, as for the
+coverage report. The report has the paths of the machine that ran PHPStan, which can be a container,
+so only the part from the modules folder on is compared. A file outside every module counts nowhere.
+The member is `null` when both counts are.
 Mortise opens a regular file only, of at most 64 MiB. A report or a
 baseline that cannot be read gives one warning on standard error and a `null` count, and the push
 goes on.
