@@ -22,6 +22,11 @@ pub const NAME: &str = "Name";
 pub const MONOGRAM: &str = "Monogram";
 pub const COPY_COMMAND: &str = "Copy command";
 pub const COPIED_COMMAND: &str = "Copied the command.";
+/// Not in the spec as a control. The proposal of a public surface (S5.2) and the
+/// findings (S6.4, S4.3) can be copied as text.
+pub const COPY_AS_TEXT: &str = "Copy as text";
+/// Not in the spec: what the toast says after "Copy as text" on findings.
+pub const COPIED_FINDINGS: &str = "Copied the findings.";
 
 /// Not in the spec: the name of the cross on a toast, for a screen reader.
 pub const CLOSE_MESSAGE: &str = "Close the message";

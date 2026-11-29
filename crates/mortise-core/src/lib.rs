@@ -20,6 +20,7 @@ mod php;
 mod program;
 #[cfg(feature = "push")]
 mod push;
+mod report;
 mod run;
 mod runtime;
 mod settings;
@@ -86,6 +87,9 @@ pub use push::{
     Counted, MAX_TEXT, PastCommit, PastError, PushBackfill, PushCi, PushContext, PushDocument,
     PushGit, PushLimit, PushSnapshot, PushTool, Repository, SCHEMA_VERSION, byte_limit,
     commit_time, push_document, read_past_app, read_repository, weekly_commits,
+};
+pub use report::{
+    ReportLine, module_report_text, printable, report_lines, report_summary, report_text,
 };
 #[cfg(feature = "run")]
 pub use run::ansi;

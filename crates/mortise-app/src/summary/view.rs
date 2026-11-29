@@ -160,6 +160,8 @@ struct Shared<'a> {
     runtime: &'a RuntimeView<'a>,
     keyboard: bool,
     show_findings: bool,
+    /// The findings of the module, copied as text.
+    copied: Option<String>,
     asked: Option<RuntimeAction>,
 }
 
@@ -181,6 +183,7 @@ pub fn summary(
         runtime: state.runtime,
         keyboard: state.keyboard,
         show_findings: false,
+        copied: None,
         asked: None,
     };
     let salt = module.map_or("all", |module| module.name.as_str());
@@ -220,6 +223,12 @@ pub fn summary(
     }
     if shared.show_findings {
         return Some(WorkAction::ShowFindings);
+    }
+    if let Some(text) = shared.copied {
+        return Some(WorkAction::Copy {
+            text,
+            said: crate::strings::COPIED_FINDINGS,
+        });
     }
     clicked.map(WorkAction::Select)
 }
@@ -304,7 +313,7 @@ fn all_modules(
             severity,
             &bold,
             &rest,
-            Some((&show, "F")),
+            Some((&show, Some("F"))),
             paint,
         );
         shared.show_findings |= clicked;
@@ -493,9 +502,16 @@ fn one_module(
     let inner = width - 32.0;
     let mut top = origin.y + 14.0;
     // What is wrong with the module, at the top of the view it concerns.
+    // Its findings copy as `mortise check` prints them.
     if let Some((severity, bold, rest)) = strings::module_alert(app, shared.name, &module.name) {
         let at = pos2(left, top);
-        top = draw::alert_box(ui, pal, at, inner, severity, &bold, &rest, None, paint).0 + 12.0;
+        let copy = Some((crate::strings::COPY_AS_TEXT, None));
+        let (bottom, clicked) =
+            draw::alert_box(ui, pal, at, inner, severity, &bold, &rest, copy, paint);
+        if clicked {
+            shared.copied = Some(mortise_core::module_report_text(app, &module.name));
+        }
+        top = bottom + 12.0;
     }
     // A circle is counted once. The other members say where.
     for carrier in app.circles_counted_elsewhere(&module.name) {

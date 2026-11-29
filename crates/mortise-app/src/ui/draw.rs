@@ -1063,8 +1063,8 @@ pub fn progress(ui: &Ui, pal: &Palette, min: Pos2, width: f32, label: &str, shar
 
 /// An alert (C19) at the top of the view it concerns. A problem has the bad-soft
 /// fill, the bad outline and the problem mark; a warning has the surface fill, the
-/// warn outline and the wedge. It may carry one small button on the right.
-/// Returns its bottom edge and whether the button was pressed.
+/// warn outline and the wedge. It may carry one small button on the right, with the
+/// keys that press it, if any. Returns its bottom edge and whether the button was pressed.
 #[expect(clippy::too_many_arguments)]
 pub(crate) fn alert_box(
     ui: &Ui,
@@ -1074,13 +1074,13 @@ pub(crate) fn alert_box(
     severity: Severity,
     bold: &str,
     rest: &str,
-    button: Option<(&str, &str)>,
+    button: Option<(&str, Option<&str>)>,
     paint: bool,
 ) -> (f32, bool) {
     let button = button.map(|(label, keys)| Button {
         label,
         small: true,
-        keys: Some(keys),
+        keys,
         ..Default::default()
     });
     let button_w = button

@@ -313,8 +313,6 @@ pub const CLASSES: &str = "Classes";
 pub const NOTHING_CHANGES_YET: &str = " Nothing changes until you accept.";
 pub const ROUTES_NOT_READ: &str =
     "Routes were not read. Connect an environment or set how PHP runs, then scan again.";
-/// Not in the spec as a control. The spec says that the proposal can be copied as text.
-pub const COPY_AS_TEXT: &str = "Copy as text";
 /// Not in the spec: what the toast says after "Copy as text".
 pub const COPIED_PROPOSAL: &str = "Copied the proposal.";
 /// Not in the spec: an entry the developer added.

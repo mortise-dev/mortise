@@ -19,6 +19,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use check::Format;
+use mortise_core::printable;
 
 /// No finding fails the check. For `push`: sent, or not sent for a reason that must not
 /// fail the build.
@@ -53,22 +54,6 @@ fn main() -> ExitCode {
         }
     };
     ExitCode::from(code)
-}
-
-/// Text that comes from the app or the command line, made safe to print. A control
-/// character or a line separator, such as a line end in a file name, is written as its
-/// escape (`\n`). So no content of the app starts a line that CI reads as a workflow
-/// command.
-fn printable(text: &str) -> String {
-    text.chars()
-        .map(|c| {
-            if c.is_control() || matches!(c, '\u{2028}' | '\u{2029}') {
-                c.escape_default().to_string()
-            } else {
-                c.to_string()
-            }
-        })
-        .collect()
 }
 
 /// Prints a diagnostic on standard error. A diagnostic that cannot be written, such as

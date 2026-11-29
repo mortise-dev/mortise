@@ -160,6 +160,7 @@ pub fn workspace(
     let findings = *state.findings_open && module.is_none() && *tab == Tab::Summary;
     let findings_title = crate::strings::findings_in(state.name);
     let mut title_x = head.left() + 16.0;
+    let mut copy_findings = false;
     // The new module form names the app it creates a module in (S9.4).
     let generate_title = (*tab == Tab::Generate)
         .then(|| generate_view::title(state.generate, module, state.name))
@@ -186,8 +187,22 @@ pub fn workspace(
             keys: Some(crate::strings::KEY_ESC),
             ..Default::default()
         };
-        let at = pos2(head.right() - 16.0 - back.width(ui), head.top() + 12.0);
-        if back.show(ui, pal, at, state.keyboard).clicked() {
+        // The findings copy as `mortise check` prints them.
+        let copy = Button {
+            label: crate::strings::COPY_AS_TEXT,
+            small: true,
+            ..Default::default()
+        };
+        let back_x = head.right() - 16.0 - back.width(ui);
+        let copy_x = back_x - 8.0 - copy.width(ui);
+        let y = head.top() + 12.0;
+        copy_findings = copy
+            .show(ui, pal, pos2(copy_x, y), state.keyboard)
+            .clicked();
+        if back
+            .show(ui, pal, pos2(back_x, y), state.keyboard)
+            .clicked()
+        {
             *state.findings_open = false;
         }
         findings_title.as_str()
@@ -226,7 +241,10 @@ pub fn workspace(
     // The actions of the header come before the tabs in the Tab order, so that the
     // first control after the tab row is the first control of the tab. The Actions
     // tab shows the key that runs instead (S10.1).
-    let mut header_action = None;
+    let mut header_action = copy_findings.then(|| WorkAction::Copy {
+        text: mortise_core::report_text(app),
+        said: crate::strings::COPIED_FINDINGS,
+    });
     let run_with = match *tab {
         Tab::Actions => true,
         // The picker has no key that runs; a form does (S9.1, S9.2).
@@ -419,7 +437,8 @@ pub fn workspace(
 
     let body = Rect::from_min_max(pos2(rect.left(), head.bottom()), rect.max);
     if findings {
-        return findings_view::findings(ui, pal, body, app, state.name, state.finding_row);
+        return findings_view::findings(ui, pal, body, app, state.name, state.finding_row)
+            .or(header_action);
     }
     let in_body = match *tab {
         Tab::Metrics => match &state.metrics {
