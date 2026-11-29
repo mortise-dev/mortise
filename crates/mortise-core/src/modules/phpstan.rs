@@ -198,11 +198,16 @@ fn read_report(json: &[u8]) -> Result<Vec<(String, u32)>, String> {
 /// The baselines of an app: the `includes` of `phpstan.neon`, or of `phpstan.neon.dist`
 /// when there is no `phpstan.neon`, that end in `baseline.neon`. Without one,
 /// `phpstan-baseline.neon` in the app folder, when it is there. A config that is there
-/// and cannot be read is a fault: another file must not stand in for it.
+/// and cannot be read is a fault: another file must not stand in for it. A link is not
+/// followed, as for any path that the app chooses.
 fn find_baselines(root: &Path) -> Result<Vec<PathBuf>, StaticAnalysisFault> {
     let not_there = |error: &std::io::Error| error.kind() == std::io::ErrorKind::NotFound;
     for name in ["phpstan.neon", "phpstan.neon.dist"] {
-        let config = root.join(name);
+        let config =
+            inside_app(root, Path::new(name)).map_err(|message| StaticAnalysisFault::Config {
+                file: name.to_owned(),
+                message,
+            })?;
         let included = match read_text(&config) {
             Ok(neon) => includes(&neon),
             Err(error) if not_there(&error) => continue,
@@ -230,7 +235,12 @@ fn find_baselines(root: &Path) -> Result<Vec<PathBuf>, StaticAnalysisFault> {
         break;
     }
     // Whatever has the name goes to the reader, which says why a folder is no baseline.
-    let usual = root.join("phpstan-baseline.neon");
+    let usual = inside_app(root, Path::new("phpstan-baseline.neon")).map_err(|message| {
+        StaticAnalysisFault::Baseline {
+            file: "phpstan-baseline.neon".to_owned(),
+            message,
+        }
+    })?;
     match std::fs::symlink_metadata(&usual) {
         Ok(_) => Ok(vec![usual]),
         Err(error) if not_there(&error) => Ok(Vec::new()),

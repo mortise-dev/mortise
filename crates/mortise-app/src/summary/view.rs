@@ -64,6 +64,15 @@ impl Column {
         }
     }
 
+    /// False for a column of PHPStan whose file was not read.
+    fn shown(self, modules: &[Module]) -> bool {
+        match self {
+            Column::Errors => modules.iter().any(|module| errors(module).is_some()),
+            Column::Baseline => modules.iter().any(|module| baseline(module).is_some()),
+            _ => true,
+        }
+    }
+
     /// The width of a number column. The module column takes the rest.
     fn width(self) -> f32 {
         match self {
@@ -474,7 +483,10 @@ fn all_modules(
         } + 12.0;
     }
 
-    // By module: a table that sorts.
+    // By module: a table that sorts. A column that is gone sorts no more.
+    if !sort.column.shown(&app.modules) {
+        *sort = Sort::default();
+    }
     let modules = sort.apply(app);
     let note = strings::sorted_by(sort.column.label(), sort.ascending);
     let table_h = 41.0 - 6.0
@@ -1142,11 +1154,7 @@ fn by_module(
     // The columns that fit, leaving at least 170 px for the module. A column of PHPStan
     // shows only when its file was read.
     let mut columns: Vec<Column> = Column::ALL.to_vec();
-    columns.retain(|column| match column {
-        Column::Errors => modules.iter().any(|module| errors(module).is_some()),
-        Column::Baseline => modules.iter().any(|module| baseline(module).is_some()),
-        _ => true,
-    });
+    columns.retain(|column| column.shown(&app.modules));
     let needs = |columns: &[Column]| {
         columns
             .iter()

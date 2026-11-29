@@ -81,7 +81,8 @@ pub fn static_analysis_fault(fault: &StaticAnalysisFault) -> String {
         ),
         StaticAnalysisFault::Config { file, message } => format!(
             "The PHPStan config {file} cannot be read: {message}. The baseline entries are \
-             left out. Write its includes as a list with one file on each line."
+             left out. Keep it a file of UTF-8 text in the app folder, with its includes as a \
+             list with one file on each line."
         ),
         StaticAnalysisFault::Report { file, message } => format!(
             "The PHPStan report {file} cannot be read: {message}. The PHPStan errors are left \

@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{Desk, shop_api};
+use common::{Desk, shop_api, wait_until};
 use eframe::egui::{Key, Role};
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use mortise_app::app::chrome::Chrome;
@@ -318,6 +318,22 @@ fn the_report_that_mortise_json_names_gives_the_errors_and_a_broken_baseline_a_n
     harness.run();
     harness.get_by_label("PHPStan errors");
     harness.get_by_label_contains("The PHPStan baseline phpstan-baseline.neon cannot be read");
+
+    // Without the report, the column is gone and the table sorts by name again.
+    harness
+        .get_by_role_and_label(Role::ListBoxOption, "All modules")
+        .click();
+    harness.run();
+    harness.get_by_label("sorted by errors, highest first");
+    std::fs::write(root.join("mortise.json"), "{}").unwrap();
+    wait_until(&mut harness, "the report is gone", |app| {
+        app.app().is_some_and(|app| {
+            app.modules
+                .iter()
+                .all(|module| module.static_analysis.is_none())
+        })
+    });
+    harness.get_by_label("sorted by name");
 }
 
 #[test]
