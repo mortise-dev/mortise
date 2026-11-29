@@ -286,10 +286,11 @@ fn a_new_coverage_report_is_seen() {
     );
     std::fs::write(&report, xml).unwrap();
 
+    // `fs::write` truncates first, so a read can see no coverage for a moment: keep waiting.
     let app = opened.wait_for("Users fully covered", |app| {
-        app.modules
-            .iter()
-            .any(|module| module.name == "Users" && module.coverage.unwrap().percent() == Some(100))
+        app.modules.iter().any(|module| {
+            module.name == "Users" && module.coverage.and_then(|c| c.percent()) == Some(100)
+        })
     });
     assert_eq!(app.coverage().unwrap().percent(), Some(70));
 }
