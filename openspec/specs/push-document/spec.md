@@ -155,15 +155,26 @@ The schema SHALL describe `static_analysis` and SHALL NOT require it, and `SCHEM
 - **THEN** the document is valid against `push-document-1.schema.json`
 
 ### Requirement: The snapshot carries the pairs of modules that change together
-The snapshot SHALL carry the member `co_changes`: for each pair of modules, the commits of the 30 days of `churn` that change a file in the folders of both, from the git walk of `churn`. Each entry SHALL be `{ "modules": [a, b], "commits": n, "linked": bool }`, with the two names in byte order. `linked` SHALL be true when a link joins the two modules in either direction. The member SHALL be null when the clone is shallow or the folder is in no git repository.
+The snapshot SHALL carry the member `co_changes`: for each pair of modules, the commits of the 30 days of `churn` that change a file in the folders of both, from the git walk of `churn`. Each entry SHALL be `{ "modules": [a, b], "commits": n, "linked": bool }`, with the two names in byte order. `linked` SHALL be true when a link joins the two modules in either direction.
 
 #### Scenario: Two modules without a link
 - **WHEN** 3 commits of the last 30 days change a file in Billing and a file in Catalog, and no link joins the two
 - **THEN** `co_changes` holds `{ "modules": ["Billing", "Catalog"], "commits": 3, "linked": false }`
 
+### Requirement: Pairs that are not known are null
+`co_changes` SHALL be null when the clone is shallow, the folder is in no git repository, or git cannot give the commits or their files. A path that git would quote SHALL count as any other path.
+
 #### Scenario: A shallow clone
 - **WHEN** the document is built with `git.shallow` true
 - **THEN** `co_changes` is null
+
+#### Scenario: A clone that cannot download its history
+- **WHEN** a clone without the folders of older commits cannot reach its remote
+- **THEN** `co_changes` is null, not an empty list
+
+#### Scenario: A file name that git quotes
+- **WHEN** the commits change a file with a quote in its name
+- **THEN** they count for the pair as any other commit
 
 ### Requirement: Only the pairs that say something are sent
 A commit that changes more than 10 modules SHALL count for no pair. Two folders that carry one module name SHALL count as one module. A pair with fewer than 3 commits SHALL be left out. The pairs SHALL be sorted by commits, most first, then by the names, and only the first 100 SHALL be sent. The member SHALL be an empty list when no pair is left.

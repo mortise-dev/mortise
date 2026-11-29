@@ -556,13 +556,19 @@ fn the_pairs_of_modules_that_change_in_the_same_commits_are_sent() {
     git(&app, now - 40 * day, &["init", "-q"]);
     git(&app, now - 40 * day, &["add", "-A"]);
     git(&app, now - 40 * day, &["commit", "-q", "-m", "first"]);
-    // Each commit changes one file in each of two modules.
+    // Each commit changes one file in each of two modules. Git prints a path with a
+    // quote in its own way. Windows allows no such file name.
+    let name = if cfg!(windows) {
+        "changed.txt"
+    } else {
+        "changed \"again\".txt"
+    };
     let mut time = now - 20 * day;
     let mut together = |first: &str, second: &str, commits: u32| {
         for _ in 0..commits {
             time += 60;
             for module in [first, second] {
-                let file = app.join("Modules").join(module).join("changed.txt");
+                let file = app.join("Modules").join(module).join(name);
                 std::fs::write(file, time.to_string()).unwrap();
             }
             git(&app, time, &["add", "-A"]);

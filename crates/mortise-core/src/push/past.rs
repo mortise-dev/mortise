@@ -217,7 +217,7 @@ pub fn read_past_app(
         module.churn = history.churn.get(folder).copied();
         module.uncommitted = None;
     }
-    app.co_changes = Some(history.co_changes);
+    app.co_changes = history.co_changes;
     Ok(app)
 }
 

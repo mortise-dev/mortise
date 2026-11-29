@@ -137,7 +137,8 @@ pub struct AppSnapshot {
     pub coverage_report: Option<CoverageReport>,
     pub git: Git,
     /// The pairs of modules that changed in the same commits of the last 30 days, sorted
-    /// by the names. `None` when the folder is not in a git repository.
+    /// by the names. `None` when the folder is not in a git repository, or git could not
+    /// give its history.
     #[serde(default)]
     pub co_changes: Option<Vec<CoChange>>,
     /// Which module uses which, by the name of the module that uses and then of the
@@ -638,7 +639,7 @@ pub fn read_app_cached(
             let names: Vec<&str> = found.iter().map(|module| module.name.as_str()).collect();
             let history = git::history(&root, &folders, &names);
             let uncommitted = git::uncommitted(&root, &dirs);
-            (history.churn, Some(history.co_changes), uncommitted)
+            (history.churn, history.co_changes, uncommitted)
         }
         _ => (BTreeMap::new(), None, vec![None; found.len()]),
     };

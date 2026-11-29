@@ -54,12 +54,14 @@ pub struct CoChange {
 }
 
 /// What the commits of [`CHURN_DAYS`] days say about the modules of an app.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(crate) struct History {
     /// The churn of each folder.
     pub churn: BTreeMap<String, Churn>,
     /// Every pair of modules with a commit that touched both, sorted by the names.
-    pub co_changes: Vec<CoChange>,
+    /// `None` when git could not give the commits or their files, such as in a clone
+    /// without the folders of older commits that cannot reach its remote.
+    pub co_changes: Option<Vec<CoChange>>,
 }
 
 /// Git in `root` with `args`, set up so that it only reads.
@@ -244,10 +246,12 @@ fn period_before(time: i64) -> i64 {
     time - i64::from(CHURN_DAYS) * 86_400
 }
 
-/// The end of a `git log` call that gives each commit as a marker line with its time,
-/// then the files it touched, relative to the app folder.
-const LOG_OF_FILES: [&str; 6] = [
+/// The end of a `git log` call that gives each commit as a marker with its time, then
+/// the files it touched, relative to the app folder. Each part ends with a NUL, so a
+/// path is as it is: git would otherwise put a path with a quote or a tab in quotes.
+const LOG_OF_FILES: [&str; 7] = [
     "--format=%x01%ct",
+    "-z",
     // A setting can print the state of the signature, and start a program for it.
     "--no-show-signature",
     "--name-only",
@@ -290,7 +294,10 @@ fn history_from(
     let mut churn: BTreeMap<String, Churn> = BTreeMap::new();
     let mut together: BTreeMap<[&str; 2], u32> = BTreeMap::new();
     if folders.is_empty() {
-        return History::default();
+        return History {
+            churn,
+            co_changes: Some(Vec::new()),
+        };
     }
 
     // A past commit is counted in its own history, not in one that stands in for it.
@@ -314,9 +321,10 @@ fn history_from(
         args.extend(["--format=%H %ct", "--no-show-signature", "--"]);
         git(root, &args)
     };
-    let dated = dated(Some(&whole))
-        .or_else(|| dated(None))
-        .unwrap_or_default();
+    let dated = dated(Some(&whole)).or_else(|| dated(None));
+    // Without the commits or their files, the pairs are not known. They are not none.
+    let mut read = dated.is_some();
+    let dated = dated.unwrap_or_default();
     let mut commits = String::new();
     for (commit, time) in dated.lines().filter_map(|line| line.split_once(' ')) {
         if time.parse::<i64>().is_ok_and(|time| time >= since) {
@@ -334,25 +342,32 @@ fn history_from(
         args.extend(["log", "--no-walk", "--stdin"]);
         args.extend(LOG_OF_FILES);
         args.extend(folders.iter().map(String::as_str));
-        git_with_input(root, &args, &commits).unwrap_or_default()
+        let log = git_with_input(root, &args, &commits);
+        read &= log.is_some();
+        log.unwrap_or_default()
     };
-    for commit in log.split('\u{1}').skip(1) {
-        let mut lines = commit.lines();
-        let Some(time) = lines
-            .next()
-            .and_then(|time| time.trim().parse::<i64>().ok())
-        else {
+    // Each commit: its time, and the folders it touched.
+    let mut touched_by: Vec<(i64, Vec<usize>)> = Vec::new();
+    for part in log.split('\0') {
+        // A path is below a folder, so it has a `/` and is no number.
+        let time = part
+            .strip_prefix('\u{1}')
+            .and_then(|time| time.parse().ok());
+        if let Some(time) = time {
+            touched_by.push((time, Vec::new()));
             continue;
-        };
-        let mut touched: Vec<usize> = lines
-            .filter(|file| !file.is_empty())
-            .filter_map(|file| {
-                folders.iter().position(|folder| {
-                    file.strip_prefix(folder.as_str())
-                        .is_some_and(|rest| rest.starts_with('/'))
-                })
-            })
-            .collect();
+        }
+        // The first path of a commit follows a line break.
+        let file = part.strip_prefix('\n').unwrap_or(part);
+        let folder = folders.iter().position(|folder| {
+            file.strip_prefix(folder.as_str())
+                .is_some_and(|rest| rest.starts_with('/'))
+        });
+        if let (Some(folder), Some((_, touched))) = (folder, touched_by.last_mut()) {
+            touched.push(folder);
+        }
+    }
+    for (time, mut touched) in touched_by {
         touched.sort_unstable();
         touched.dedup();
         for folder in &touched {
@@ -386,14 +401,14 @@ fn history_from(
             },
         );
     }
-    let co_changes = together
-        .into_iter()
-        .map(|(modules, commits)| CoChange {
-            modules: modules.map(str::to_owned),
-            commits,
-        })
-        .collect();
-    History { churn, co_changes }
+    let co_changes = together.into_iter().map(|(modules, commits)| CoChange {
+        modules: modules.map(str::to_owned),
+        commits,
+    });
+    History {
+        churn,
+        co_changes: read.then(|| co_changes.collect()),
+    }
 }
 
 /// For each folder in `dirs`, the files git cannot restore: changed, staged,

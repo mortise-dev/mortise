@@ -178,6 +178,21 @@ fn counts_the_commits_of_30_days_for_each_module() {
         .find(|module| module.name == "Checkout")
         .unwrap();
     assert_eq!(checkout.churn.unwrap().commits, 2);
+    assert_eq!(pairs(&treeless), pairs(&app));
+    // A clone that cannot download them does not know the pairs. It does not say none.
+    let cut_off = dir.path().join("cut-off");
+    git(
+        dir.path(),
+        0,
+        &[&filter[..], &[cut_off.to_str().unwrap()]].concat(),
+    );
+    let nowhere = dir.path().join("nowhere");
+    git(
+        &cut_off,
+        0,
+        &["remote", "set-url", "origin", nowhere.to_str().unwrap()],
+    );
+    assert_eq!(read_app(&cut_off).unwrap().co_changes, None);
 
     // The app as it was at the commit of 40 days ago, read from that clone into a
     // temporary folder. The checkout stays as it is.

@@ -185,8 +185,8 @@ modules, in the same read of the git history as `churn`. Each entry is
 `{ "modules": ["Billing", "Catalog"], "commits": 7, "linked": false }`. `linked` is `true` when one
 of the two modules uses the other. A pair with fewer than 3 commits is left out. A commit that changes
 more than 10 modules counts for no pair: it is a change across the app, such as a rename. The pairs
-with the most commits come first, and at most 100 are sent. The member is `null` on a shallow clone,
-and an empty list when no pair is left.
+with the most commits come first, and at most 100 are sent. The member is `null` on a shallow clone
+and when git cannot read the history, and an empty list when no pair is left.
 
 ### Schema of the push document
 
