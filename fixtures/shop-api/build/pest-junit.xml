@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites>
+  <testsuite name="/home/runner/work/shop-api/shop-api/phpunit.xml" tests="5" assertions="5" errors="0" failures="0" skipped="0" time="1.282397">
+    <testsuite name="Modules" tests="5" assertions="5" errors="0" failures="0" skipped="0" time="1.282397">
+      <testsuite name="Modules\Billing\tests\Unit\InvoiceTest" file="Modules/Billing/tests/Unit/InvoiceTest.php" tests="2" assertions="2" errors="0" failures="0" skipped="0" time="0.032397">
+        <testcase name="it totals the lines" file="Modules/Billing/tests/Unit/InvoiceTest.php::it totals the lines" class="Modules\Billing\tests\Unit\InvoiceTest" classname="Modules.Billing.tests.Unit.InvoiceTest" assertions="1" time="0.028197"/>
+        <testsuite name="it reads the invoice of Modules/Users/tests/Unit/UserTest.php" tests="1" assertions="1" errors="0" failures="0" skipped="0" time="0.004200">
+          <testcase name="it reads the invoice of Modules/Users/tests/Unit/UserTest.php with data set &quot;(1)&quot;" file="Modules/Billing/tests/Unit/InvoiceTest.php::it reads the invoice of Modules/Users/tests/Unit/UserTest.php with data set &quot;(1)&quot;" class="Modules\Billing\tests\Unit\InvoiceTest" classname="Modules.Billing.tests.Unit.InvoiceTest" assertions="1" time="0.004200"/>
+        </testsuite>
+      </testsuite>
+      <testsuite name="Modules\Users\tests\Unit\UserTest" file="Modules/Users/tests/Unit/UserTest.php" tests="1" assertions="1" errors="0" failures="0" skipped="0" time="0.250000">
+        <testcase name="it finds a user" file="Modules/Users/tests/Unit/UserTest.php::it finds a user" class="Modules\Users\tests\Unit\UserTest" classname="Modules.Users.tests.Unit.UserTest" assertions="1" time="0.250000"/>
+      </testsuite>
+      <testsuite name="Rate (Modules\Shipping\Tests\Unit\Rate)" file="Rate (Modules\Shipping\Tests\Unit\Rate)" tests="1" assertions="1" errors="0" failures="0" skipped="0" time="1.000000">
+        <testcase name="Weight" file="Rate (Modules\Shipping\Tests\Unit\Rate)::Weight" class="Modules\Shipping\Tests\Unit\RateTest" classname="Modules.Shipping.Tests.Unit.RateTest" assertions="1" time="1.000000"/>
+      </testsuite>
+    </testsuite>
+  </testsuite>
+</testsuites>

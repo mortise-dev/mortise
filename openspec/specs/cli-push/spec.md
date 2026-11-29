@@ -101,6 +101,17 @@ A report of `--coverage` that cannot be read or ends before its elements close S
 - **WHEN** a report of `--coverage` ends before its elements close
 - **THEN** standard error names the report, and the exit code is 2
 
+### Requirement: The JUnit report is given with a flag
+`mortise push` SHALL take `--junit <path>`, the JUnit report relative to the current folder, which SHALL win over `tests.junit` of `mortise.json`. For a report or a `tests` object that cannot be read, it SHALL print one warning on standard error, and the push SHALL go on with null `test_duration_ms` for each module.
+
+#### Scenario: No report
+- **WHEN** `mortise push --dry-run` runs on shop-api
+- **THEN** every module has null `test_duration_ms`
+
+#### Scenario: A report that cannot be read
+- **WHEN** `mortise push --dry-run --junit build/phpstan.json` runs on shop-api
+- **THEN** standard error names the report once, every module has null `test_duration_ms`, and the exit code is 0
+
 ### Requirement: A pull request run sends the patch coverage
 On a pull request run with a coverage report, `mortise push` SHALL set `patch_coverage` of each module from the lines that the commit that is checked out adds or changes against `git.base_commit`. When git cannot give those lines, or the report lists no lines, it SHALL print one notice on standard error and go on with null `patch_coverage`. Without a pull request or a coverage report it SHALL send null and print no notice. `mortise push --dry-run` SHALL show the member.
 

@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::app::{inside_app, lexical};
+use crate::modules::junit::TestsSettings;
 use crate::modules::phpstan::PhpstanSettings;
 
 /// The name of the rules file in the app folder.
@@ -124,7 +125,8 @@ pub enum RulesError {
 ///     },
 ///     "ci": { "fail": true },
 ///     "coverage": { "limit": 70, "report": "build/coverage/clover.xml" },
-///     "phpstan": { "report": "build/phpstan.json" }
+///     "phpstan": { "report": "build/phpstan.json" },
+///     "tests": { "junit": "build/junit.xml" }
 /// }
 /// ```
 #[derive(Deserialize)]
@@ -486,6 +488,9 @@ pub(crate) struct RulesFile {
     /// The `phpstan` object, or why it is ignored. Only a read that takes the static
     /// analysis looks at it.
     pub(crate) phpstan: Result<PhpstanSettings, String>,
+    /// The `tests` object, or why it is ignored. Only a read that takes the test
+    /// durations looks at it.
+    pub(crate) tests: Result<TestsSettings, String>,
     /// The keys of the `rules` object that this version does not know, in file order.
     pub(crate) unknown_rules: Vec<String>,
 }
@@ -500,6 +505,7 @@ pub(crate) fn load_file(root: &Path) -> RulesFile {
         coverage: CoverageSettings::default(),
         coverage_ignored: None,
         phpstan: Ok(PhpstanSettings::default()),
+        tests: Ok(TestsSettings::default()),
         unknown_rules,
     };
     let Ok(json) = std::fs::read(root.join(RULES_FILE)) else {
@@ -549,6 +555,7 @@ pub(crate) fn load_file(root: &Path) -> RulesFile {
         coverage,
         coverage_ignored,
         phpstan: section(&file, "phpstan"),
+        tests: section(&file, "tests"),
         unknown_rules,
     }
 }

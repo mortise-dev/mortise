@@ -195,6 +195,7 @@ pub fn push_document(app: AppSnapshot, context: PushContext) -> PushDocument {
         coverage_ignored,
         static_analysis_faults: _,
         static_analysis_report: _,
+        test_duration_faults: _,
         unknown_rules: _,
         findings,
         check_findings: _,

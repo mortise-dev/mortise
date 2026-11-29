@@ -13,7 +13,8 @@ use mortise_core::Detail;
 use mortise_core::{
     AppSnapshot, CoChange, Counted, NoPatchCoverage, PushBackfill, PushCi, PushContext, PushGit,
     PushLimit, ReadCache, ReadOptions, StaticAnalysis, StaticAnalysisFault, StaticAnalysisRead,
-    commit_time, push_document, read_app, read_app_cached, read_patch_coverage,
+    TestDurationFault, TestDurationRead, commit_time, push_document, read_app, read_app_cached,
+    read_patch_coverage,
 };
 use serde_json::{Value, json};
 
@@ -108,11 +109,14 @@ fn assert_valid(value: &Value) {
     }
 }
 
-/// Reads the app in `root` as `mortise push` does, with this report of PHPStan given.
-fn read_as_push(root: &Path, report: Option<&str>) -> AppSnapshot {
+/// Reads the app in `root` as `mortise push` does, with these reports of PHPStan and JUnit given.
+fn read_as_push(root: &Path, report: Option<&str>, junit: Option<&str>) -> AppSnapshot {
     let options = ReadOptions {
         static_analysis: StaticAnalysisRead::All {
             report: report.map(PathBuf::from),
+        },
+        test_durations: TestDurationRead::Report {
+            report: junit.map(PathBuf::from),
         },
         ..ReadOptions::default()
     };
@@ -123,6 +127,14 @@ fn read_as_push(root: &Path, report: Option<&str>) -> AppSnapshot {
         &mut ReadCache::default(),
     )
     .unwrap()
+}
+
+/// The test duration of each module, by name, in the order of the read.
+fn test_durations(app: &AppSnapshot) -> Vec<(&str, Option<u32>)> {
+    let modules = app.modules.iter();
+    modules
+        .map(|module| (module.name.as_str(), module.test_duration_ms))
+        .collect()
 }
 
 /// The static analysis of the module `name`.
@@ -137,8 +149,32 @@ fn static_analysis(app: &AppSnapshot, name: &str) -> Option<(Option<u32>, Option
 #[test]
 fn the_document_of_shop_api_keeps_its_shape() {
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/shop-api");
-    let app = read_as_push(&fixture, Some("build/phpstan.json"));
+    let app = read_as_push(
+        &fixture,
+        Some("build/phpstan.json"),
+        Some("build/junit.xml"),
+    );
     assert_eq!(app.static_analysis_faults, []);
+    assert_eq!(app.test_duration_faults, []);
+    // The test cases of the PHPUnit report under each module's folder, from a container. A
+    // module without one has 0. The test of the app itself, 5 seconds, counts nowhere. The
+    // two of Catalog take 1.45 and 0.05 ms: the sum is rounded once, to 2.
+    let phpunit = [
+        ("Billing", Some(243)),
+        ("Catalog", Some(2)),
+        ("Checkout", Some(0)),
+        ("Inventory", Some(0)),
+        ("Notifications", Some(0)),
+        ("Shipping", Some(0)),
+        ("Users", Some(0)),
+    ];
+    assert_eq!(test_durations(&app), phpunit);
+    // Pest names a file relative to the app, then `::` and the test, which can hold a path.
+    // It names a PHPUnit class that it runs by the class, so that test counts nowhere.
+    let pest = read_as_push(&fixture, None, Some("build/pest-junit.xml"));
+    let pest = test_durations(&pest);
+    assert_eq!(&pest[..2], [("Billing", Some(32)), ("Catalog", Some(0))]);
+    assert_eq!(&pest[5..], [("Shipping", Some(0)), ("Users", Some(250))]);
     // The messages and the baseline counts of the files under each module's folder. The
     // report and the baseline also name a file of the app itself, which counts nowhere.
     assert_eq!(static_analysis(&app, "Billing"), Some((Some(3), Some(3))));
@@ -147,6 +183,7 @@ fn the_document_of_shop_api_keeps_its_shape() {
     // A read that does not ask for it, as the window's, opens neither file.
     let plain = read_app(&fixture).unwrap();
     assert_eq!(static_analysis(&plain, "Billing"), None);
+    assert!(test_durations(&plain).iter().all(|(_, ms)| ms.is_none()));
     let mut document = push_document(app.clone(), context());
     // When the checkout wrote the report: the time the cloud's example was made.
     document.snapshot.coverage_report.as_mut().unwrap().written = Some(1_795_369_951);
@@ -224,6 +261,7 @@ fn the_document_of_shop_api_keeps_its_shape() {
         module.as_object_mut().unwrap().remove("public_classes");
         module.as_object_mut().unwrap().remove("static_analysis");
         module.as_object_mut().unwrap().remove("patch_coverage");
+        module.as_object_mut().unwrap().remove("test_duration_ms");
     }
     let snapshot = older["snapshot"].as_object_mut().unwrap();
     // The envelope names a shallow clone.
@@ -352,7 +390,7 @@ fn the_rule_allowed_use_needs_no_new_schema_version() {
 }
 
 #[test]
-fn a_file_of_phpstan_that_cannot_be_read_gives_a_fault_and_no_count() {
+fn a_report_that_cannot_be_read_gives_a_fault_and_no_count() {
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/shop-api");
     let folder = tempfile::tempdir().unwrap();
     let app = folder.path();
@@ -364,14 +402,14 @@ fn a_file_of_phpstan_that_cannot_be_read_gives_a_fault_and_no_count() {
         "mortise.json",
         r#"{"phpstan": {"report": "build/phpstan.json"}}"#,
     );
-    let read = read_as_push(app, None);
+    let read = read_as_push(app, None, None);
     assert_eq!(read.static_analysis_faults, []);
     assert_eq!(static_analysis(&read, "Billing"), Some((Some(3), Some(3))));
 
     // The report given wins. It is the text of PHPStan, not its JSON: no module has
     // errors, and the baseline stays.
     write("build/text.json", "Note: Using configuration file.");
-    let read = read_as_push(app, Some("build/text.json"));
+    let read = read_as_push(app, Some("build/text.json"), None);
     assert_eq!(
         read.static_analysis_faults,
         [StaticAnalysisFault::Report {
@@ -381,7 +419,7 @@ fn a_file_of_phpstan_that_cannot_be_read_gives_a_fault_and_no_count() {
     );
     assert_eq!(static_analysis(&read, "Billing"), Some((None, Some(3))));
     // A report that is no file, such as a folder or a pipe, is not opened.
-    let read = read_as_push(app, Some("build"));
+    let read = read_as_push(app, Some("build"), None);
     let [StaticAnalysisFault::Report { message, .. }] = &read.static_analysis_faults[..] else {
         panic!("{:?}", read.static_analysis_faults);
     };
@@ -393,7 +431,7 @@ fn a_file_of_phpstan_that_cannot_be_read_gives_a_fault_and_no_count() {
         r#"{"phpstan": {"report": "../phpstan.json"}}"#,
     );
     write("phpstan.neon", "includes:\n    - ../team-baseline.neon\n");
-    let read = read_as_push(app, None);
+    let read = read_as_push(app, None, None);
     let inside = "it is not a relative path inside the app folder";
     assert_eq!(
         read.static_analysis_faults,
@@ -410,11 +448,52 @@ fn a_file_of_phpstan_that_cannot_be_read_gives_a_fault_and_no_count() {
     );
     assert_eq!(static_analysis(&read, "Billing"), None);
 
+    // The JUnit report follows the same rules. Without a report, no module has a duration.
+    let no_duration = |read: &AppSnapshot| {
+        let durations = test_durations(read);
+        assert!(
+            durations.iter().all(|(_, ms)| ms.is_none()),
+            "{durations:?}"
+        );
+    };
+    write("mortise.json", r#"{"tests": {"junit": "build/junit.xml"}}"#);
+    let read = read_as_push(app, None, None);
+    assert_eq!(read.test_duration_faults, []);
+    assert_eq!(test_durations(&read)[0], ("Billing", Some(243)));
+    let read = read_as_push(app, None, Some("build/phpstan.json"));
+    assert_eq!(
+        read.test_duration_faults,
+        [TestDurationFault::Report {
+            file: "build/phpstan.json".into(),
+            message: "its root element is not testsuites or testsuite".into(),
+        }]
+    );
+    no_duration(&read);
+    write("mortise.json", r#"{"tests": {"junit": "../junit.xml"}}"#);
+    let read = read_as_push(app, None, None);
+    assert_eq!(
+        read.test_duration_faults,
+        [TestDurationFault::Report {
+            file: "../junit.xml".into(),
+            message: inside.into(),
+        }]
+    );
+    no_duration(&read);
+    write("mortise.json", r#"{"tests": "build/junit.xml"}"#);
+    let read = read_as_push(app, None, None);
+    assert_eq!(
+        read.test_duration_faults,
+        [TestDurationFault::Settings {
+            message: "tests is not a JSON object".into(),
+        }]
+    );
+    no_duration(&read);
+
     // A `phpstan` that is no object names no report. A baseline that the config
     // includes and that is not there leaves no count at all: the member is null.
     write("mortise.json", r#"{"phpstan": ["build/phpstan.json"]}"#);
     write("phpstan.neon", "includes:\n    - gone-baseline.neon\n");
-    let read = read_as_push(app, None);
+    let read = read_as_push(app, None, None);
     let [
         StaticAnalysisFault::Settings { message },
         StaticAnalysisFault::Baseline { file, .. },
@@ -451,7 +530,7 @@ fn a_file_of_phpstan_that_cannot_be_read_gives_a_fault_and_no_count() {
         write("mortise.json", "{}");
         link("phpstan.neon");
         assert_eq!(
-            read_as_push(app, None).static_analysis_faults,
+            read_as_push(app, None, None).static_analysis_faults,
             [StaticAnalysisFault::Config {
                 file: "phpstan.neon".into(),
                 message: through(),
@@ -459,7 +538,7 @@ fn a_file_of_phpstan_that_cannot_be_read_gives_a_fault_and_no_count() {
         );
         std::fs::remove_file(app.join("phpstan.neon")).unwrap();
         link("phpstan-baseline.neon");
-        let read = read_as_push(app, None);
+        let read = read_as_push(app, None, None);
         assert_eq!(
             read.static_analysis_faults,
             [StaticAnalysisFault::Baseline {

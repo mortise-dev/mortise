@@ -250,6 +250,42 @@ The schema SHALL describe `patch_coverage` with the shape of `coverage`, or null
 - **WHEN** `patch_coverage` is removed from every module of the document of shop-api
 - **THEN** the document is valid against `push-document-1.schema.json`
 
+### Requirement: A module carries its test duration
+Each module of the push document SHALL carry `test_duration_ms`: the sum of the `time` of the `<testcase>` elements of the JUnit report whose `file` is under the module's folder, by `in_folder`, the rule of the coverage report, rounded to whole milliseconds. The member SHALL be 0 for a module without a test case in the report, and null for every module when the read takes no test durations or no report is given or named.
+
+#### Scenario: The PHPUnit report of shop-api
+- **WHEN** shop-api is read with `build/junit.xml`, written in a container
+- **THEN** Billing has 243, Catalog 2 from 1.45 and 0.05 ms, and every other module 0, and the test of the app itself counts nowhere
+
+#### Scenario: The Pest report of shop-api
+- **WHEN** shop-api is read with `build/pest-junit.xml`
+- **THEN** Billing has 32 and Users 250, a test whose name holds the path of a file of Users counts for Billing, and a PHPUnit class that Pest names by its class counts nowhere
+
+#### Scenario: A read that does not ask
+- **WHEN** the window reads shop-api
+- **THEN** no JUnit report is opened and every module has null `test_duration_ms`
+
+### Requirement: Where the JUnit report comes from and how a test case is placed
+The report SHALL be the one given for the read, else the one that `tests.junit` of `mortise.json` names, which SHALL pass `inside_app`. Only a test case inside a `testsuite` SHALL count. Its `file` SHALL name a file that ends in `.php`, after Pest's `::` and the name of the test that follow `.php` are cut; any other test case SHALL count nowhere. One without a `time` SHALL count 0. The times SHALL be added in nanoseconds and rounded to milliseconds once, half up.
+
+#### Scenario: The report that mortise.json names
+- **WHEN** `mortise.json` sets `"tests": { "junit": "build/junit.xml" }` and no report is given
+- **THEN** Billing has 243
+
+### Requirement: A JUnit report that cannot be read gives a fault
+A report that is no regular file, is not XML, ends before its elements close, has a root element other than one `testsuites` or `testsuite`, has no `testsuite` element, has an attribute of a test case that cannot be read, or has a test case whose `time` is no finite number of seconds that is not negative, and a `tests` object of `mortise.json` that cannot be read, SHALL give a fault in the snapshot and SHALL NOT fail the read. Every module SHALL then have null `test_duration_ms`.
+
+#### Scenario: The report of PHPStan given as the JUnit report
+- **WHEN** shop-api is read with `build/phpstan.json` as the JUnit report
+- **THEN** the snapshot has a fault with the message `its root element is not testsuites or testsuite`, and every module has null `test_duration_ms`
+
+### Requirement: The test duration needs no new schema version
+The schema SHALL describe `test_duration_ms` as an integer from 0 to 4,294,967,295, or null, and SHALL NOT require it. `SCHEMA_VERSION` SHALL stay 1 and the `$id` SHALL NOT change.
+
+#### Scenario: A document without the member
+- **WHEN** `test_duration_ms` is removed from every module of the document of shop-api
+- **THEN** the document is valid against `push-document-1.schema.json`
+
 ### Requirement: The schema describes and bounds the rule allowed use
 The schema SHALL describe `rules.allowed_use` as an object, never null, that requires the boolean `enabled` and the object `modules`. It SHALL NOT require the member. `modules` SHALL have at most 2,000 members, each an array of at most 2,000 strings. A member name and a string SHALL have at most 255 characters. `SCHEMA_VERSION` SHALL stay 1 and the `$id` SHALL NOT change.
 

@@ -148,6 +148,21 @@ The document then holds, for each module, how many errors PHPStan reports and ho
 ignores. It holds counts only. The baseline needs no flag: Mortise finds it through `phpstan.neon`.
 The details are in [Command line tool](/mortise/reference/command-line/#mortise-push).
 
+## Send the test durations
+
+Mortise runs no tests. Let PHPUnit or Pest write a JUnit report and name it:
+
+```yaml
+- run: vendor/bin/phpunit --log-junit junit.xml
+- run: mortise push --junit junit.xml
+  env:
+    MORTISE_TOKEN: ${{ secrets.MORTISE_TOKEN }}
+```
+
+The document then holds, for each module, how many milliseconds its tests took. A parallel run gives
+the time of all processes together. The details are in
+[Command line tool](/mortise/reference/command-line/#mortise-push).
+
 ## Record a deploy
 
 In the job that deploys, add the environment:
@@ -180,7 +195,7 @@ mortise backfill --dry-run --weeks 13
 the history as filled.
 
 It reads each commit from a temporary folder and leaves the checkout as it is. A past commit has no
-coverage and no PHPStan errors, because its tests and PHPStan did not run. The details are in
+coverage, no PHPStan errors and no test durations, because its tests and PHPStan did not run. The details are in
 [Command line tool](/mortise/reference/command-line/#mortise-backfill).
 
 ## When the cloud is down

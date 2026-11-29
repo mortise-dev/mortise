@@ -100,7 +100,7 @@ else is printed on standard output.
 
 ```
 mortise push [PATH] [--coverage <clover.xml>]... [--phpstan <report.json>]
-             [--environment <name>] [--dry-run] [--output <file>]
+             [--junit <report.xml>] [--environment <name>] [--dry-run] [--output <file>]
              [--commit <sha>] [--branch <name>] [--pull-request <n>]
              [--base-branch <name>] [--base-commit <sha>] [--repository <owner/name>]
 ```
@@ -114,6 +114,7 @@ It sends no source code, nothing from `.env` and no absolute path. Paths are rel
 | `PATH` | The app folder. Default: the current folder |
 | `--coverage <clover.xml>` | The clover report, relative to the current folder. Wins over `coverage.report` in `mortise.json`. Give it more than once to merge the reports of parallel test jobs by line. A report that cannot be read, or cannot be merged, is an error (exit 2) |
 | `--phpstan <report.json>` | The report that `phpstan analyse --error-format=json` wrote, relative to the current folder. Wins over `phpstan.report` in `mortise.json`. A report that cannot be read gives a warning and no errors; the push goes on |
+| `--junit <report.xml>` | The JUnit report that `phpunit --log-junit` or `pest --log-junit` wrote, relative to the current folder. Wins over `tests.junit` in `mortise.json`. A report that cannot be read gives a warning and no test durations; the push goes on |
 | `--environment <name>` | This run deploys the commit to this environment, such as `production`. The cloud records a deploy. Lower-case letters, digits and `-`, at most 32 |
 | `--dry-run` | Prints the document on standard output and sends nothing. Needs no token |
 | `--output <file>` | Writes the document to this file. With `--dry-run`, instead of standard output |
@@ -238,6 +239,38 @@ that the report lists. The member is `null` when it is not computed:
 
 Git reads the diff and Mortise keeps the line numbers only, in memory. Nothing of the base commit is
 read as an app, and nothing is compared but the line numbers.
+
+`modules[].test_duration_ms` is how long the tests of a module took: the sum of the `time` of the
+`<testcase>` elements of the JUnit report whose `file` is under the folder of the module, in whole
+milliseconds. Mortise runs no tests. The report is the one given with `--junit`, else the one that
+`tests.junit` of `mortise.json` names. Write it in the job before the push:
+`vendor/bin/phpunit --log-junit junit.xml`, or `vendor/bin/pest --log-junit junit.xml`.
+
+- A test case belongs to a module as a file of the coverage report does, also when the tests ran in a
+  container. A test case outside every module counts nowhere.
+- Only a test case inside a `<testsuite>` counts, and only when its `file` ends in `.php`. Pest adds
+  `::` and the name of the test after the file. That part is cut. Pest names a PHPUnit test class
+  that it runs by the class, not by the file, so such a test counts nowhere. A test case without a
+  `time` counts 0.
+- The times are added, then rounded once to whole milliseconds.
+- A parallel run, with ParaTest or `pest --parallel`, gives the time of each process. The sum is the
+  time of all processes together, not the time that the run took.
+- The member is `0` for a module without a test case in the report, and `null` for every module
+  without a report. A report that cannot be read gives one warning on standard error and `null`,
+  and the push goes on. So does a report that ends before its elements close, as when the tests
+  stopped while it was written: a sum without some of its tests would read as the whole. A path in
+  `mortise.json` must be relative and stay inside the app folder, as for `phpstan.report`.
+
+The reader trusts a report that PHPUnit or Pest wrote. It is no XML validator. These known limits
+can give a wrong duration without a warning:
+
+- A test case with an attribute repeated, or an unquoted attribute after `file` and `time`, is read
+  by the first `file` and `time` it holds.
+- Text outside the root element, such as output of the test run written into the same file, is
+  ignored.
+- A PHPUnit path with `.php::` in a folder name, such as
+  `/tmp/cache.php::linux/Modules/Billing/tests/InvoiceTest.php`, is cut there as a Pest test name
+  would be, so that test counts nowhere.
 
 ### Schema of the push document
 
@@ -364,6 +397,7 @@ Each document is a push document as `mortise push` writes it, with these values:
 | `backfill` | `{ "position": n, "of": m }`: document `n` of the `m` that the run sends, counted from the newest |
 | Coverage | None. The tests of a past commit did not run, so a report in the commit is not read |
 | `static_analysis` of a module | `errors` is `null`: PHPStan did not run on a past commit. `baseline` comes from the baseline of that commit |
+| `test_duration_ms` of a module | `null`. The tests of a past commit did not run |
 | `churn` of a module | The commits of the 30 days before that commit |
 | `snapshot.co_changes` | The pairs of the 30 days before that commit |
 

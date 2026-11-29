@@ -255,6 +255,8 @@ fn a_clone_without_file_contents_sends_the_last_commit_of_each_week_newest_first
     assert_eq!(first["snapshot"]["co_changes"], serde_json::json!([]));
     // A past commit is no pull request.
     assert_eq!(billing.unwrap()["patch_coverage"], Value::Null);
+    // No tests ran on a past commit, so it has no JUnit report.
+    assert_eq!(billing.unwrap()["test_duration_ms"], Value::Null);
     // A tracked file that the `.gitignore` above the app leaves out is not counted.
     let live_modules = live["snapshot"]["modules"].as_array().unwrap();
     let live_billing = live_modules

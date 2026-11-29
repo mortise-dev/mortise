@@ -1,7 +1,7 @@
 # rules-file Specification
 
 ## Purpose
-Defines the keys of `mortise.json` beyond the rules: whether a broken rule fails CI, the coverage settings a team shares, and the PHPStan report that the window and `mortise push` read.
+Defines the keys of `mortise.json` beyond the rules: whether a broken rule fails CI, the coverage settings a team shares, the PHPStan report that the window and `mortise push` read, and the JUnit report that `mortise push` reads.
 
 ## Requirements
 
@@ -47,6 +47,17 @@ A report that a file of the app names, or that Mortise finds in a usual place, S
 #### Scenario: A phpstan that is a list
 - **WHEN** `mortise.json` sets `"phpstan": ["build/phpstan.json"]` and `mortise push` reads the app
 - **THEN** the snapshot has a fault with the message `phpstan is not a JSON object`, and no report is read
+
+### Requirement: The tests object of mortise.json
+`mortise.json` SHALL accept an optional `tests` object with an optional `junit`: the JUnit report, as a relative path inside the app folder. Only a read that takes the test durations SHALL look at it. A `tests` that cannot be read SHALL be ignored on its own: the rules, `ci`, `coverage` and `phpstan` stay as read. Saving the rules from the window SHALL keep the object as it is.
+
+#### Scenario: A tests that is a text
+- **WHEN** `mortise.json` sets `"tests": "build/junit.xml"` and `mortise push` reads the app
+- **THEN** the snapshot has a fault with the message `tests is not a JSON object`, and no report is read
+
+#### Scenario: A report outside the app folder
+- **WHEN** `mortise.json` sets `"tests": { "junit": "../junit.xml" }` and `mortise push` reads the app
+- **THEN** the file is not opened, the snapshot has a fault that names it, and every module has null `test_duration_ms`
 
 ### Requirement: Each section of mortise.json is an object
 `rules`, `rules.public-surface-only`, `rules.allowed-use`, `rules.allowed-use.modules`, `ci` and `coverage` SHALL be read only from JSON objects. A list in their place SHALL NOT be read field by field. Each list of `rules.allowed-use.modules` SHALL be a list of strings. A value of another type SHALL make the file read as invalid, with the defaults and the parser's message.

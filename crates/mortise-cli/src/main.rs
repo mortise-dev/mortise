@@ -64,7 +64,8 @@ enum Command {
     Help,
     Version,
     Check(check::Options),
-    Push(push::Options),
+    /// Boxed: its options are much larger than those of the other commands.
+    Push(Box<push::Options>),
     Backfill(backfill::Options),
 }
 
@@ -226,7 +227,8 @@ fn parse_check(mut args: Args<impl Iterator<Item = OsString>>) -> Result<Command
     Ok(Command::Check(options))
 }
 
-/// `push [PATH] [--coverage <clover.xml>]... [--phpstan <report.json>] [--environment <name>] [--dry-run]
+/// `push [PATH] [--coverage <clover.xml>]... [--phpstan <report.json>] [--junit <report.xml>]
+/// [--environment <name>] [--dry-run]
 /// [--output <file>] [--commit <sha>] [--branch <name>] [--pull-request <n>]
 /// [--base-branch <name>] [--base-commit <sha>] [--repository <owner/name>]`.
 fn parse_push(mut args: Args<impl Iterator<Item = OsString>>) -> Result<Command, String> {
@@ -256,6 +258,7 @@ fn parse_push(mut args: Args<impl Iterator<Item = OsString>>) -> Result<Command,
                 .coverage
                 .push(PathBuf::from(args.value(&name, inline)?)),
             "--phpstan" => options.phpstan = Some(PathBuf::from(args.value(&name, inline)?)),
+            "--junit" => options.junit = Some(PathBuf::from(args.value(&name, inline)?)),
             "--output" => options.output = Some(PathBuf::from(args.value(&name, inline)?)),
             "--environment" => {
                 options.environment = Some(args.text(
@@ -292,7 +295,7 @@ fn parse_push(mut args: Args<impl Iterator<Item = OsString>>) -> Result<Command,
         }
     }
     options.path = path.unwrap_or_else(|| PathBuf::from("."));
-    Ok(Command::Push(options))
+    Ok(Command::Push(Box::new(options)))
 }
 
 /// `backfill [PATH] [--weeks <n>] [--dry-run] [--branch <name>] [--repository <owner/name>]`.

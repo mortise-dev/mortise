@@ -128,6 +128,7 @@
           "baseline": 3
         },
         "patch_coverage": null,
+        "test_duration_ms": 243,
         "churn": null,
         "uncommitted": null
       },
@@ -187,6 +188,7 @@
           "baseline": 0
         },
         "patch_coverage": null,
+        "test_duration_ms": 2,
         "churn": null,
         "uncommitted": null
       },
@@ -264,6 +266,7 @@
           "baseline": 0
         },
         "patch_coverage": null,
+        "test_duration_ms": 0,
         "churn": null,
         "uncommitted": null
       },
@@ -317,6 +320,7 @@
           "baseline": 0
         },
         "patch_coverage": null,
+        "test_duration_ms": 0,
         "churn": null,
         "uncommitted": null
       },
@@ -366,6 +370,7 @@
           "baseline": 0
         },
         "patch_coverage": null,
+        "test_duration_ms": 0,
         "churn": null,
         "uncommitted": null
       },
@@ -438,6 +443,7 @@
           "baseline": 0
         },
         "patch_coverage": null,
+        "test_duration_ms": 0,
         "churn": null,
         "uncommitted": null
       },
@@ -503,6 +509,7 @@
           "baseline": 4
         },
         "patch_coverage": null,
+        "test_duration_ms": 0,
         "churn": null,
         "uncommitted": null
       }
