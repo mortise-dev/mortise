@@ -202,19 +202,31 @@ pub(crate) fn public_classes(
 /// Finds the links between modules and the circles among them.
 pub(crate) fn build(modules: &[ModuleSource<'_>], rules: &Rules) -> (Vec<Link>, Vec<Cycle>) {
     let owners = Owners::new(modules);
-    // The declared names of each module in lower case: a PHP name is the same in any case.
-    let declared: Vec<BTreeSet<String>> = modules
+    // The declared names of each module by the name in lower case: a PHP name is the
+    // same in any case. Of two spellings, the first by byte order.
+    let declared: Vec<BTreeMap<String, &str>> = modules
         .iter()
         .map(|module| {
-            module
-                .declared
-                .iter()
-                .map(|class| class.to_ascii_lowercase())
-                .collect()
+            let mut names = BTreeMap::new();
+            for class in &module.declared {
+                names.entry(class.to_ascii_lowercase()).or_insert(*class);
+            }
+            names
         })
         .collect();
 
-    let mut found: BTreeMap<(String, String), Vec<Reference>> = BTreeMap::new();
+    /// One class that a file names, with the module the class belongs to.
+    struct Named<'n> {
+        from: &'n str,
+        to: usize,
+        file: &'n str,
+        line: u32,
+        class: &'n str,
+        /// The class in lower case.
+        folded: String,
+        internal: bool,
+    }
+    let mut all: Vec<Named<'_>> = Vec::new();
     for module in modules {
         for (file, refs) in &module.files {
             for named in *refs {
@@ -227,31 +239,62 @@ pub(crate) fn build(modules: &[ModuleSource<'_>], rules: &Rules) -> (Vec<Link>, 
                 }
                 // `use Modules\Billing\Contracts;` names a namespace, not a class:
                 // nothing is declared under that name, but classes are declared inside it.
-                let name = named.class.to_ascii_lowercase();
-                if !declared[index].contains(&name) {
-                    let as_namespace = format!("{name}\\");
+                let folded = named.class.to_ascii_lowercase();
+                if !declared[index].contains_key(&folded) {
+                    let as_namespace = format!("{folded}\\");
                     if declared[index]
                         .range::<String, _>(&as_namespace..)
                         .next()
-                        .is_some_and(|class| class.starts_with(&as_namespace))
+                        .is_some_and(|(class, _)| class.starts_with(&as_namespace))
                     {
                         continue;
                     }
                 }
-                found
-                    .entry((module.name.to_owned(), owner.name.to_owned()))
-                    .or_default()
-                    .push(Reference {
-                        file: file.clone(),
-                        line: named.line,
-                        class: named.class.clone(),
-                        internal: rules.public_surface_only
-                            && module.on
-                            && owner.on
-                            && !owner.offers(rules, &named.class, inside),
-                    });
+                all.push(Named {
+                    from: module.name,
+                    to: index,
+                    file,
+                    line: named.line,
+                    class: &named.class,
+                    folded,
+                    internal: rules.public_surface_only
+                        && module.on
+                        && owner.on
+                        && !owner.offers(rules, &named.class, inside),
+                });
             }
         }
+    }
+    // By file, as the user writes it from the folder of the app, then by line: the
+    // same order on every machine.
+    all.sort_by(|a, b| (a.file, a.line, a.class).cmp(&(b.file, b.line, b.class)));
+
+    // Every reference to one class carries one spelling, so that whoever lists classes
+    // by name counts a class once: the spelling of the declaration, or else of the
+    // first reference. A file makes one reference for a class, at its first line.
+    let mut found: BTreeMap<(String, String), Vec<Reference>> = BTreeMap::new();
+    let mut spelling: BTreeMap<(usize, &str), &str> = BTreeMap::new();
+    let mut seen: BTreeSet<(&str, usize, &str)> = BTreeSet::new();
+    for named in &all {
+        let class = *spelling
+            .entry((named.to, &named.folded))
+            .or_insert_with(|| {
+                declared[named.to]
+                    .get(&named.folded)
+                    .unwrap_or(&named.class)
+            });
+        if !seen.insert((named.file, named.to, &named.folded)) {
+            continue;
+        }
+        found
+            .entry((named.from.to_owned(), modules[named.to].name.to_owned()))
+            .or_default()
+            .push(Reference {
+                file: named.file.to_owned(),
+                line: named.line,
+                class: class.to_owned(),
+                internal: named.internal,
+            });
     }
 
     let edges: BTreeSet<(&str, &str)> = found
@@ -511,6 +554,8 @@ mod tests {
                 vec![
                     named(r"Modules\Billing\Contracts\Gateway", 7),
                     named(r"Illuminate\Support\Str", 3),
+                    // No file declares it: the first spelling by file and line is kept.
+                    named(r"Modules\Billing\events\gone", 9),
                 ],
             ),
             (
@@ -520,13 +565,16 @@ mod tests {
                     named(r"Modules\BillingExtras\Thing", 4),
                 ],
             ),
-            // PHP names are the same in any case.
+            // PHP names are the same in any case. A reference carries the spelling of
+            // the declaration, and a file names a class once, at its first line.
             (
                 "Modules/Checkout/app/D.php",
                 vec![
                     named(r"modules\billing\CONTRACTS", 3),
+                    named(r"modules\billing\Events\Gone", 4),
                     named(r"modules\billing\Models\Invoice", 8),
                     named(r"MODULES\BILLING\contracts\gateway", 9),
+                    named(r"Modules\Billing\MODELS\INVOICE", 12),
                 ],
             ),
         ];
@@ -563,7 +611,7 @@ mod tests {
                 (
                     "Modules/Checkout/app/D.php",
                     8,
-                    r"modules\billing\Models\Invoice",
+                    r"Modules\Billing\Models\Invoice",
                     true
                 ),
                 (
@@ -573,9 +621,21 @@ mod tests {
                     false
                 ),
                 (
+                    "Modules/Checkout/app/B.php",
+                    9,
+                    r"Modules\Billing\events\gone",
+                    false
+                ),
+                (
+                    "Modules/Checkout/app/D.php",
+                    4,
+                    r"Modules\Billing\events\gone",
+                    false
+                ),
+                (
                     "Modules/Checkout/app/D.php",
                     9,
-                    r"MODULES\BILLING\contracts\gateway",
+                    r"Modules\Billing\Contracts\Gateway",
                     false
                 ),
             ]
@@ -696,8 +756,10 @@ mod tests {
             vec![
                 named(r"Acme\SHARED\Contracts\B", 1),
                 named(r"Acme\Shared\Contracts\A", 2),
-                // Neither spelling: the first module.
+                // Neither spelling: the first module, which this file already names.
                 named(r"acme\shared\Contracts\A", 3),
+                // The same name in the spelling of the other module is its class.
+                named(r"Acme\SHARED\Contracts\A", 4),
             ],
         )];
         let mut one = source("One", r"Acme\Shared", &[]);
@@ -712,7 +774,7 @@ mod tests {
             .iter()
             .map(|link| (link.to.as_str(), link.refs.iter().map(|r| r.line).collect()))
             .collect();
-        assert_eq!(lines, [("One", vec![2, 3]), ("Two", vec![1])]);
+        assert_eq!(lines, [("One", vec![2]), ("Two", vec![1, 4])]);
         assert_eq!(
             public_classes(&modules, &Rules::default()),
             [
