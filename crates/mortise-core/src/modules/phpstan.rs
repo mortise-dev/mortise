@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::app::{lexical, shown};
+use crate::app::{inside_app, lexical, read_regular, shown};
 use crate::modules::in_folder;
 use crate::modules::module::Module;
 
@@ -57,29 +57,9 @@ pub(crate) struct PhpstanSettings {
     pub(crate) report: Option<PathBuf>,
 }
 
-/// The largest report, baseline or config that is read, in bytes.
-const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
-
-/// The bytes of a file of the app. A path of the app can name a pipe or a device, which
-/// could block the read or never end, so only a regular file is opened, up to a limit.
-fn read_file(path: &Path) -> std::io::Result<Vec<u8>> {
-    use std::io::Read;
-    if !std::fs::metadata(path)?.is_file() {
-        return Err(std::io::Error::other("it is not a file"));
-    }
-    let mut bytes = Vec::new();
-    std::fs::File::open(path)?
-        .take(MAX_FILE_BYTES + 1)
-        .read_to_end(&mut bytes)?;
-    if bytes.len() as u64 > MAX_FILE_BYTES {
-        return Err(std::io::Error::other("it is larger than 64 MiB"));
-    }
-    Ok(bytes)
-}
-
-/// The text of a file of the app, read as [`read_file`] reads.
+/// The text of a file of the app, read as [`read_regular`] reads.
 fn read_text(path: &Path) -> std::io::Result<String> {
-    String::from_utf8(read_file(path)?)
+    String::from_utf8(read_regular(path)?)
         .map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidData, "it is not UTF-8"))
 }
 
@@ -117,11 +97,11 @@ pub(crate) fn read(
                 let path = root.join(given);
                 (shown(root, &path), Ok(path))
             }
-            (None, Some(named)) => (text(&named), inside(root, &named)),
+            (None, Some(named)) => (text(&named), inside_app(root, &named)),
             (None, None) => return None,
         };
         let files = path.and_then(|path| {
-            let json = read_file(&path).map_err(|error| error.to_string())?;
+            let json = read_regular(&path).map_err(|error| error.to_string())?;
             read_report(&json)
         });
         files
@@ -186,32 +166,6 @@ pub(crate) fn read(
     faults
 }
 
-/// The file that `named` stands for, a path that a file of the repository holds. It
-/// must be relative and stay inside the app folder: such a path is never opened when it
-/// is absolute, on another drive or server, or leads out of the app.
-fn inside(root: &Path, named: &Path) -> Result<PathBuf, String> {
-    use std::path::Component;
-    let wrong = || Err("it is not a relative path inside the app folder".to_owned());
-    // Checked on the text, before any access to a disk or a network.
-    if named
-        .components()
-        .any(|part| matches!(part, Component::Prefix(_) | Component::RootDir))
-    {
-        return wrong();
-    }
-    let path = lexical(&root.join(named));
-    if !path.starts_with(lexical(root)) {
-        return wrong();
-    }
-    // A link in the app may lead out of it.
-    if let (Ok(real), Ok(real_root)) = (std::fs::canonicalize(&path), std::fs::canonicalize(root))
-        && !real.starts_with(real_root)
-    {
-        return wrong();
-    }
-    Ok(path)
-}
-
 /// The messages of each file in a report that `phpstan analyse --error-format=json`
 /// wrote: the path as the report has it, with `/` between the parts, and how many
 /// messages it has.
@@ -262,9 +216,11 @@ fn find_baselines(root: &Path) -> Result<Vec<PathBuf>, StaticAnalysisFault> {
             .into_iter()
             .filter(|include| include.ends_with("baseline.neon"))
             .map(|include| {
-                inside(root, Path::new(&include)).map_err(|message| StaticAnalysisFault::Baseline {
-                    file: include,
-                    message,
+                inside_app(root, Path::new(&include)).map_err(|message| {
+                    StaticAnalysisFault::Baseline {
+                        file: include,
+                        message,
+                    }
                 })
             })
             .collect::<Result<Vec<PathBuf>, _>>()?;
@@ -645,6 +601,19 @@ mod tests {
             "//server/share/team-baseline.neon",
             #[cfg(windows)]
             r"D:team-baseline.neon",
+            #[cfg(windows)]
+            r"D:\team-baseline.neon",
+            #[cfg(windows)]
+            r"\team-baseline.neon",
+            #[cfg(windows)]
+            r"\\?\D:\team-baseline.neon",
+            #[cfg(windows)]
+            r"\\.\pipe\team-baseline.neon",
+            // A device of Windows, whatever stands after its name.
+            #[cfg(windows)]
+            "nul.team-baseline.neon",
+            #[cfg(windows)]
+            "COM1/team-baseline.neon",
         ] {
             write("phpstan.neon", &format!("includes:\n    - '{outside}'\n"));
             assert_eq!(

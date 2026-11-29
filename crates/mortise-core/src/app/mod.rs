@@ -27,6 +27,80 @@ const LARAVEL: &str = "laravel/framework";
 const PACKAGE: &str = "nwidart/laravel-modules";
 const ACTUATOR: &str = "nwidart/laravel-actuator";
 
+/// The largest file that [`read_regular`] reads, in bytes.
+const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
+
+/// The bytes of a file that a path of the app names. Such a path can name a pipe or a
+/// device, which could block the read or never end, so only a regular file is opened, up
+/// to 64 MiB.
+pub(crate) fn read_regular(path: &Path) -> std::io::Result<Vec<u8>> {
+    use std::io::Read;
+    if !std::fs::metadata(path)?.is_file() {
+        return Err(std::io::Error::other("it is not a file"));
+    }
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)?
+        .take(MAX_FILE_BYTES + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_FILE_BYTES {
+        return Err(std::io::Error::other("it is larger than 64 MiB"));
+    }
+    Ok(bytes)
+}
+
+/// The file in the app in `root` that `named` stands for, a path that a file of the
+/// repository holds. It must be relative and stay inside the app folder, also through a
+/// link. The error is the reason, as text for a fault.
+///
+/// The form of the path is checked on its text, before any access to a disk or a
+/// network: on Windows a path on a server, on a drive or from the root, in any spelling,
+/// and the name of a device are refused there. Use it for every path that the
+/// repository chooses, and [`read_regular`] to read what it gives.
+pub(crate) fn inside_app(root: &Path, named: &Path) -> Result<PathBuf, String> {
+    use std::path::Component;
+    let wrong = || Err("it is not a relative path inside the app folder".to_owned());
+    // A prefix is `C:`, `\\server\share`, `\\?\` or `\\.\`. `C:x` and `\x` are not
+    // absolute on Windows, and still leave the app folder.
+    let leaves = named.components().any(|part| match part {
+        Component::Prefix(_) | Component::RootDir => true,
+        Component::Normal(name) => cfg!(windows) && is_device(&name.to_string_lossy()),
+        Component::CurDir | Component::ParentDir => false,
+    });
+    if leaves {
+        return wrong();
+    }
+    let path = lexical(&root.join(named));
+    if !path.starts_with(lexical(root)) {
+        return wrong();
+    }
+    // A link in the app may lead out of it.
+    if let (Ok(real), Ok(real_root)) = (std::fs::canonicalize(&path), std::fs::canonicalize(root))
+        && !real.starts_with(real_root)
+    {
+        return wrong();
+    }
+    Ok(path)
+}
+
+/// True when Windows reads `name`, one part of a path, as a device: `NUL`, `con.txt`,
+/// `COM1`. The part before the first `.` counts, in any case, without the spaces at its end.
+fn is_device(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or(name).trim_end_matches(' ');
+    let numbered = |port: &str| {
+        stem.get(..3)
+            .is_some_and(|start| start.eq_ignore_ascii_case(port))
+            && matches!(
+                &stem[3..],
+                "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"
+            )
+    };
+    ["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"]
+        .iter()
+        .any(|device| stem.eq_ignore_ascii_case(device))
+        || numbered("COM")
+        || numbered("LPT")
+}
+
 /// The coverage report an app's coverage figures come from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CoverageReport {
@@ -703,6 +777,31 @@ fn requires_laravel(root: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_device_of_windows_is_known_by_the_start_of_its_name() {
+        for device in [
+            "NUL",
+            "nul",
+            "con.txt",
+            "Aux.tar.gz",
+            "COM1",
+            "lpt9.neon",
+            "PRN ",
+        ] {
+            assert!(is_device(device), "{device}");
+        }
+        for file in [
+            "null",
+            "console.json",
+            "COM0",
+            "COM10",
+            "com",
+            "phpstan.nul",
+        ] {
+            assert!(!is_device(file), "{file}");
+        }
+    }
 
     #[test]
     fn a_path_is_shown_with_slashes_and_whole_when_outside_the_app() {
