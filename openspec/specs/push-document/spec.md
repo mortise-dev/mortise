@@ -95,6 +95,14 @@ Each module of the push document SHALL carry `static_analysis`: `errors`, the me
 - **WHEN** the document of shop-api is built with its report and its baseline
 - **THEN** Billing has 3 errors and 3 baseline entries, Users has 0 errors and 4 baseline entries, and the file of the app itself that both files name counts for no module
 
+#### Scenario: A folder of the same name deeper in a path
+- **WHEN** the report names `vendor/acme/Modules/Billing/Invoice.php` in the app, or a file of another app beside it
+- **THEN** the file counts for no module
+
+#### Scenario: A report from another machine
+- **WHEN** no file of the report is in the app folder on this computer
+- **THEN** the app folder of the report is the start of a path before a module folder with the name of the app, else the shortest such start
+
 #### Scenario: A read that takes no static analysis
 - **WHEN** the window or `mortise check` reads an app with a report and a baseline
 - **THEN** neither file is read and `static_analysis` is null for each module
@@ -116,6 +124,14 @@ A report, a baseline or a `phpstan` object of `mortise.json` that cannot be read
 #### Scenario: A report that is not JSON
 - **WHEN** the report given holds the text output of PHPStan
 - **THEN** the snapshot has a fault that names the file, each module has null `errors`, and `baseline` stays
+
+#### Scenario: A file that is no baseline, a config that cannot be read
+- **WHEN** a baseline is not empty and has no `ignoreErrors` list, or `phpstan.neon` is there and is not UTF-8
+- **THEN** the snapshot has a fault that names the file, `baseline` is null for each module, and no other config stands in
+
+#### Scenario: A report that is no regular file
+- **WHEN** the report is a folder, a pipe or a device, or is larger than 64 MiB
+- **THEN** it is not read, and the snapshot has a fault that names it
 
 #### Scenario: An included baseline that is not there
 - **WHEN** `phpstan.neon` includes `gone-baseline.neon`, which does not exist, and no report is read

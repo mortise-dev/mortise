@@ -90,6 +90,10 @@ Each document SHALL carry the commit, its committer date as `git.committed_at`, 
 ### Requirement: A past commit has its baseline and no errors of PHPStan
 The `static_analysis` of a module in a document of a past commit SHALL have null `errors`, also when `mortise.json` of the commit names a report, and `baseline` from the baseline of that commit.
 
+#### Scenario: A baseline outside the app folder
+- **WHEN** the config of a past commit includes a baseline outside the app folder
+- **THEN** the file is not opened, standard error names it, and `baseline` is null
+
 #### Scenario: A commit with a baseline
 - **WHEN** a past commit of shop-api holds `phpstan-baseline.neon`
 - **THEN** Billing has null `errors` and 3 baseline entries in its document

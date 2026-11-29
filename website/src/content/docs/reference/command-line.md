@@ -156,9 +156,14 @@ rule identifier.
   in `baseline.neon`, or the ones of `phpstan.neon.dist` when there is no `phpstan.neon`. When the
   config includes none, it is `phpstan-baseline.neon` in the app folder. Mortise reads the form that
   `phpstan analyse --generate-baseline` writes; a baseline in PHP is not read. An entry without a
-  `path` or without a `count` adds nothing. `baseline` is `null` without a baseline.
+  `path` or without a `count` adds nothing. A file that is not empty and has no `ignoreErrors` list
+  is not read as a baseline. `baseline` is `null` without a baseline.
 
-A file outside every module counts nowhere. The member is `null` when both counts are. A report or a
+A file counts for a module when it is in the folder of the module, counted from the app folder. A
+folder of the same name deeper in another path, such as under `vendor`, does not count. The report
+may come from another machine, such as a container: Mortise then finds the app folder of that machine
+from the paths. A file outside every module counts nowhere. The member is `null` when both counts are.
+Mortise opens a regular file only, of at most 64 MiB. A report or a
 baseline that cannot be read gives one warning on standard error and a `null` count, and the push
 goes on.
 
@@ -286,7 +291,7 @@ Each document is a push document as `mortise push` writes it, with these values:
 | `environment` | `null` |
 | `backfill` | `{ "position": n, "of": m }`: document `n` of the `m` that the run sends, counted from the newest |
 | Coverage | None. The tests of a past commit did not run, so a report in the commit is not read |
-| `static_analysis` of a module | `errors` is `null`: PHPStan did not run on a past commit. `baseline` comes from the baseline of that commit |
+| `static_analysis` of a module | `errors` is `null`: PHPStan did not run on a past commit. `baseline` comes from the baseline of that commit. A baseline outside the app folder is not in the commit: it gives a warning and `null` |
 | `churn` of a module | The commits of the 30 days before that commit |
 
 The newest commit goes first, so a run that stops early keeps the most useful part.

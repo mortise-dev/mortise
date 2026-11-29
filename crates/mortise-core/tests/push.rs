@@ -376,6 +376,34 @@ fn a_file_of_phpstan_that_cannot_be_read_gives_a_fault_and_no_count() {
         }]
     );
     assert_eq!(static_analysis(&read, "Billing"), Some((None, Some(3))));
+    // A report that is no file, such as a folder or a pipe, is not opened.
+    let read = read_as_push(app, Some("build"));
+    let [StaticAnalysisFault::Report { message, .. }] = &read.static_analysis_faults[..] else {
+        panic!("{:?}", read.static_analysis_faults);
+    };
+    assert_eq!(message, "it is not a file");
+
+    // A read of a past commit takes no baseline from outside the files of the commit.
+    let outside = tempfile::NamedTempFile::with_suffix("-baseline.neon").unwrap();
+    write(
+        "phpstan.neon",
+        &format!("includes:\n    - '{}'\n", outside.path().display()),
+    );
+    let past = ReadOptions {
+        static_analysis: StaticAnalysisRead::Baseline,
+        ..ReadOptions::default()
+    };
+    let read = read_app_cached(app, &Default::default(), &past, &mut ReadCache::default());
+    let read = read.unwrap();
+    let [StaticAnalysisFault::Baseline { message, .. }] = &read.static_analysis_faults[..] else {
+        panic!("{:?}", read.static_analysis_faults);
+    };
+    assert_eq!(message, "it is outside the app folder of the commit");
+    assert_eq!(static_analysis(&read, "Billing"), None);
+    // A push reads it: a baseline may live above the app, as in a repository of several apps.
+    let read = read_as_push(app, None);
+    assert_eq!(read.static_analysis_faults, []);
+    assert_eq!(static_analysis(&read, "Billing"), Some((Some(3), Some(0))));
 
     // A `phpstan` that is no object names no report. A baseline that the config
     // includes and that is not there leaves no count at all: the member is null.
