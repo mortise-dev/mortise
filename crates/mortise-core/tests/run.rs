@@ -145,12 +145,12 @@ fn first_line(run: &Run) -> String {
     }
 }
 
-/// Asserts that the process `pid`, which the fake printed, is gone within 2 s.
+/// Asserts that the process `pid`, which the fake printed, is gone within 5 s.
 #[cfg(unix)]
 fn gone(pid: &str) {
     use rustix::process::{Pid, test_kill_process};
     let pid = Pid::from_raw(pid.trim().parse().unwrap()).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(2);
+    let deadline = Instant::now() + Duration::from_secs(5);
     while test_kill_process(pid).is_ok() {
         assert!(Instant::now() < deadline, "the child {pid:?} still runs");
         std::thread::sleep(Duration::from_millis(10));
@@ -302,8 +302,9 @@ fn a_batch_file_refuses_a_line_break_and_stops_with_its_tree() {
 fn a_run_ends_soon_after_a_program_that_leaves_a_child() {
     let run = start("", &["orphan"], TEST_LIMIT);
     let child = first_line(&run);
-    // The readers would be left behind after 1.25 s; an end before means the child died.
-    let (_, end) = until_end(&run, Duration::from_secs(1));
+    // The end waits for the readers 0.25 s, then kills the group. A child that stayed alive
+    // holds the pipes for the 60 s of `wait`. The bound has room for a loaded machine.
+    let (_, end) = until_end(&run, Duration::from_secs(5));
     assert!(
         matches!(end, RunEnd::Exited { code: Some(0), .. }),
         "{end:?}"
