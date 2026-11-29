@@ -664,7 +664,7 @@ pub fn read_app_cached(
         Git::Repository { .. } => {
             let dirs: Vec<PathBuf> = found.iter().map(|module| module.dir.clone()).collect();
             let names: Vec<&str> = found.iter().map(|module| module.name.as_str()).collect();
-            let history = git::history(&root, &folders, &names);
+            let history = git::history(&root, &folders, &dirs, &names);
             let uncommitted = git::uncommitted(&root, &dirs);
             (history.churn, history.co_changes, uncommitted)
         }

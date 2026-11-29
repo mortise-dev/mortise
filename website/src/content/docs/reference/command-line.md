@@ -181,7 +181,9 @@ goes on.
 
 `snapshot.co_changes` lists the pairs of modules that change in the same commits, also when no link
 joins them. It counts the commits of the last 30 days that change a file in the folders of both
-modules, in the same read of the git history as `churn`. Each entry is
+modules, in the same read of the git history as `churn`. A modules folder outside the app folder
+counts when it is in the same repository. A module outside the repository has a `null` `churn` and
+counts for no pair. Each entry is
 `{ "modules": ["Billing", "Catalog"], "commits": 7, "linked": false }`. `linked` is `true` when one
 of the two modules uses the other. A pair with fewer than 3 commits is left out. A commit that changes
 more than 10 modules counts for no pair: it is a change across the app, such as a rename. The pairs

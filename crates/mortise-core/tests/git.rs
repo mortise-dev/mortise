@@ -291,6 +291,8 @@ fn an_app_in_a_subfolder_of_a_repository_is_counted_by_its_own_paths() {
     commit_all(&repository, 5, "first");
     touch(&root, "Modules/Users/app/Models/User.php");
     commit_all(&repository, 1, "users");
+    // A setting that would print the paths from the app folder.
+    git(&repository, 0, &["config", "diff.relative", "true"]);
 
     let app = read_app(&root).unwrap();
     assert!(matches!(&app.git, Git::Repository { branch: Some(branch), .. } if branch == "trunk"));
@@ -330,6 +332,68 @@ fn an_app_in_a_subfolder_of_a_repository_is_counted_by_its_own_paths() {
     };
     assert_eq!(uncommitted("Users"), Some(3));
     assert_eq!(uncommitted("Billing"), Some(0));
+
+    // The modules folder beside the app folder, in the same repository.
+    let outside = repository.join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::rename(root.join("Modules"), outside.join("Modules")).unwrap();
+    let config = root.join("config/modules.php");
+    std::fs::write(
+        &config,
+        "<?php return ['paths' => ['modules' => base_path('../../outside/Modules')]];",
+    )
+    .unwrap();
+    commit_all(&repository, 1, "modules beside the app");
+    for _ in 0..3 {
+        touch(&outside, "Modules/Billing/app/Models/Invoice.php");
+        touch(&outside, "Modules/Catalog/app/Models/Product.php");
+        commit_all(&repository, 1, "billing and catalog");
+    }
+    let app = read_app(&root).unwrap();
+    let churn = |app: &mortise_core::AppSnapshot, name: &str| {
+        app.modules
+            .iter()
+            .find(|module| module.name == name)
+            .unwrap()
+            .churn
+    };
+    // The move and the three commits.
+    assert_eq!(churn(&app, "Billing").unwrap().commits, 4);
+    assert_eq!(churn(&app, "Users").unwrap().commits, 1);
+    let mut pairs = app.co_changes.as_ref().unwrap().iter();
+    let pair = pairs
+        .find(|pair| pair.modules == ["Billing", "Catalog"])
+        .unwrap();
+    assert_eq!(pair.commits, 4);
+
+    // A modules folder in the app under a name that git would read as a pattern.
+    #[cfg(unix)]
+    {
+        std::fs::rename(outside.join("Modules"), root.join(":Modules")).unwrap();
+        std::fs::write(
+            &config,
+            "<?php return ['paths' => ['modules' => base_path(':Modules')]];",
+        )
+        .unwrap();
+        commit_all(&repository, 1, "modules in the app");
+        let moved = read_app(&root).unwrap();
+        assert_eq!(churn(&moved, "Billing").unwrap().commits, 1);
+        std::fs::rename(root.join(":Modules"), outside.join("Modules")).unwrap();
+    }
+
+    // The modules folder outside the repository: git knows nothing of it.
+    let elsewhere = dir.path().join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    std::fs::rename(outside.join("Modules"), elsewhere.join("Modules")).unwrap();
+    std::fs::write(
+        &config,
+        "<?php return ['paths' => ['modules' => base_path('../../../elsewhere/Modules')]];",
+    )
+    .unwrap();
+    let app = read_app(&root).unwrap();
+    assert_eq!(app.modules.len(), 7);
+    assert_eq!(churn(&app, "Billing"), None);
+    assert_eq!(app.co_changes, Some(Vec::new()));
 }
 
 #[test]
