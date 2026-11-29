@@ -375,7 +375,9 @@ fn run_tests_on_13_4_runs_module_test_and_check_translations_keeps_its_report() 
 
 #[test]
 fn a_failed_migration_is_named_and_the_toast_shows_the_output() {
-    // The fake ends only once the gate file exists, so the drawer is hidden first.
+    // The fake prints only once the gate file exists, so the drawer is hidden before
+    // the output comes. The output holds U+279C, which the bundled mono font cannot
+    // draw: the test harness panics on such a glyph in view.
     let (desk, root) = desk("");
     let gate = desk.path().join("gate");
     let mut settings = desk.saved();
