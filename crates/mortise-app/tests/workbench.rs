@@ -145,6 +145,31 @@ fn a_module_that_is_turned_off_says_so() {
 }
 
 #[test]
+fn two_folders_with_one_module_name_each_get_a_row() {
+    let desk = Desk::new();
+    let root = desk.app("shop-api");
+    // A copy of a module that is not renamed yet carries the name, and so the code, of
+    // the module it copies.
+    common::copy_dir(&root.join("Modules/Catalog"), &root.join("Modules/Copy"));
+    desk.knows(&[(&root, "SA")]);
+    let mut settings = desk.saved();
+    settings.apps[0]
+        .codes
+        .insert("Catalog".to_owned(), "CTL".to_owned());
+    settings.save(&desk.settings_path()).unwrap();
+    // The harness panics on a glyph it cannot draw, such as the one of egui's warning
+    // that two rows share an id.
+    let mut harness = desk.start();
+    harness.run();
+    assert_eq!(
+        harness
+            .query_all_by_role_and_label(Role::ListBoxOption, "Catalog")
+            .count(),
+        2
+    );
+}
+
+#[test]
 fn the_window_controls_are_drawn_only_where_mortise_draws_the_frame() {
     let (_desk, custom) = shop_api();
     for name in ["Minimise", "Maximise", "Close"] {
