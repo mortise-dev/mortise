@@ -24,7 +24,8 @@ Options of check:
   --fail-on warnings          Warnings fail the check too
 
 Options of push:
-  --coverage <clover.xml>     The coverage report. Wins over mortise.json
+  --coverage <clover.xml>     The coverage report. Wins over mortise.json. Give it once
+                              for each parallel test job: the reports merge by line
   --phpstan <report.json>     The report of phpstan analyse --error-format=json.
                               Wins over mortise.json
   --environment <name>        This run deploys the commit to this environment
@@ -58,8 +59,8 @@ Exit codes:
      push, backfill: sent; or not sent because the cloud is down or for a plan reason,
      with a warning
   1  check: a finding fails the check
-  2  The command line is wrong, the report of --coverage cannot be read, push or
-     backfill has no token, or backfill is not in a git repository
+  2  The command line is wrong, a report of --coverage cannot be read or merged, push
+     or backfill has no token, or backfill is not in a git repository
   3  The folder cannot be read as an app
   4  push: the cloud refused the document, or it is over a limit of the cloud
      backfill: the cloud refused the token or a document

@@ -240,44 +240,93 @@ fn a_shallow_clone_is_sent_without_commits_per_module_and_says_so() {
     git(origin.path(), &["init", "-q"]);
     git(origin.path(), &["add", "-A"]);
     git(origin.path(), &["commit", "-q", "-m", "first"]);
-    // The second commit adds a statement that a test runs.
+    // The second commit adds two statements. The tests of one job run the first.
     let first = common::git_says(origin.path(), &["rev-parse", "HEAD"]);
     let added = "Modules/Billing/app/Added.php";
-    std::fs::write(origin.path().join(added), "<?php\n\nreturn 1;\n").unwrap();
-    std::fs::write(
-        origin.path().join("build/coverage/clover.xml"),
+    std::fs::write(origin.path().join(added), "<?php\n\n$a = 1;\nreturn $a;\n").unwrap();
+    let report = |third: u32, fourth: u32| {
         format!(
-            r#"<coverage><file name="/ci/{added}"><line num="3" type="stmt" count="1"/><metrics statements="1" coveredstatements="1"/></file></coverage>"#
+            r#"<coverage><file name="/ci/{added}"><line num="3" type="stmt" count="{third}"/><line num="4" type="stmt" count="{fourth}"/><metrics statements="2" coveredstatements="1"/></file></coverage>"#
+        )
+    };
+    let job = origin.path().join("build/coverage/clover.xml");
+    std::fs::write(&job, report(1, 0)).unwrap();
+    git(origin.path(), &["add", "-A"]);
+    git(origin.path(), &["commit", "-q", "-m", "second"]);
+    // The report of a parallel job that runs the second statement only, and one without lines.
+    let reports = tempfile::tempdir().unwrap();
+    let other_job = reports.path().join("other.xml");
+    std::fs::write(&other_job, report(0, 1)).unwrap();
+    let counts_only = reports.path().join("counts.xml");
+    std::fs::write(
+        &counts_only,
+        format!(
+            r#"<coverage><file name="/ci/{added}"><metrics statements="2" coveredstatements="1"/></file></coverage>"#
         ),
     )
     .unwrap();
-    git(origin.path(), &["add", "-A"]);
-    git(origin.path(), &["commit", "-q", "-m", "second"]);
 
-    // In the full clone, a pull request on the first commit has the coverage of that line.
-    let dry_run = |base: &str| {
-        let path = origin.path().to_str().unwrap();
-        let pull = ["--pull-request", "7", "--base-branch", "main"];
-        let output = push(
-            &[&["--dry-run", path, "--base-commit", base][..], &pull].concat(),
-            &[],
-        );
+    // In the full clone, a pull request on the first commit has the coverage of those lines.
+    let path = origin.path().to_str().unwrap();
+    let pull = [
+        "--dry-run",
+        path,
+        "--pull-request",
+        "7",
+        "--base-branch",
+        "main",
+    ];
+    let dry_run = |args: &[&str]| {
+        let output = push(&[&pull[..], args].concat(), &[]);
         assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
         let document: Value = serde_json::from_str(&stdout(&output)).unwrap();
         let modules = document["snapshot"]["modules"].as_array().unwrap();
         let billing = modules.iter().find(|module| module["name"] == "Billing");
-        (billing.unwrap()["patch_coverage"].clone(), stderr(&output))
+        (billing.unwrap().clone(), stderr(&output))
     };
+    let (billing, notice) = dry_run(&["--base-commit", &first]);
     assert_eq!(
-        dry_run(&first),
-        (
-            serde_json::json!({ "covered": 1, "statements": 1 }),
-            String::new()
-        )
+        billing["patch_coverage"],
+        serde_json::json!({ "covered": 1, "statements": 2 })
+    );
+    assert_eq!(notice, "");
+    // The reports of two parallel jobs merge by line, for the module and for the patch.
+    let (job, other_job) = (job.to_str().unwrap(), other_job.to_str().unwrap());
+    let merged = [
+        "--base-commit",
+        &first,
+        "--coverage",
+        job,
+        "--coverage",
+        other_job,
+    ];
+    let (billing, _) = dry_run(&merged);
+    let both = serde_json::json!({ "covered": 2, "statements": 2 });
+    assert_eq!(
+        (&billing["coverage"], &billing["patch_coverage"]),
+        (&both, &both)
+    );
+    // A report without lines cannot be merged: a usage error, before any request.
+    let output = push(
+        &[
+            &pull[..],
+            &["--coverage", job, "--coverage"],
+            &[counts_only.to_str().unwrap()],
+        ]
+        .concat(),
+        &[],
+    );
+    assert_eq!(output.status.code(), Some(2));
+    assert!(
+        stderr(&output).contains(&format!(
+            "lists the statements of /ci/{added} without their lines, so it cannot be merged by line."
+        )),
+        "{}",
+        stderr(&output)
     );
     // A base commit that the clone does not hold: no figure, and one notice.
-    let (patch, notice) = dry_run(SHA);
-    assert_eq!(patch, Value::Null);
+    let (billing, notice) = dry_run(&["--base-commit", SHA]);
+    assert_eq!(billing["patch_coverage"], Value::Null);
     assert_eq!(
         notice.trim(),
         format!(

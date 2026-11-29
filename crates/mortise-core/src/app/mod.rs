@@ -462,6 +462,10 @@ pub struct ReadOptions {
     /// Coverage given for this read only, such as the flags of `mortise check`. A value
     /// that is set wins over `mortise.json`.
     pub coverage_given: CoverageSettings,
+    /// More clover reports of the same checkout, given for this read only, such as those of
+    /// parallel test jobs. They are merged by line with the report of `coverage_given`, which
+    /// they need. The snapshot names that first report. Only `mortise push` gives them.
+    pub more_coverage_reports: Vec<PathBuf>,
     /// What the package said in the reads the user started. Kept in memory only.
     pub package: PackageData,
     /// Read no coverage report, even one that is there: for a commit whose tests did
@@ -480,6 +484,7 @@ impl Default for ReadOptions {
             coverage_limit: DEFAULT_COVERAGE_LIMIT,
             coverage_report: None,
             coverage_given: CoverageSettings::default(),
+            more_coverage_reports: Vec::new(),
             package: PackageData::default(),
             no_coverage: false,
             statement_lines: false,
@@ -588,16 +593,35 @@ pub fn read_app_cached(
     let report = match &options.coverage_given.report {
         _ if options.no_coverage => None,
         Some(given) => {
-            let path = root.join(given);
-            let fault = |message: String| ReadError::CoverageReport {
-                path: path.clone(),
+            let mut paths: Vec<PathBuf> = std::iter::once(given)
+                .chain(&options.more_coverage_reports)
+                .map(|path| root.join(path))
+                .collect();
+            let fault = |path: &Path, message: String| ReadError::CoverageReport {
+                path: path.to_owned(),
                 message,
             };
-            let xml = std::fs::read(&path).map_err(|error| fault(error.to_string()))?;
-            match clover::read_report(&xml, options.statement_lines) {
-                (files, None) => Some((path, files)),
-                (_, Some(message)) => return Err(fault(message)),
+            // A merge goes by line, so it reads the lines of every report.
+            let keep_lines = options.statement_lines || paths.len() > 1;
+            let mut reports = Vec::with_capacity(paths.len());
+            for path in &paths {
+                let xml = std::fs::read(path).map_err(|error| fault(path, error.to_string()))?;
+                match clover::read_report(&xml, keep_lines) {
+                    (files, None) => reports.push(files),
+                    (_, Some(message)) => return Err(fault(path, message)),
+                }
             }
+            let files = if reports.len() == 1 {
+                reports.remove(0)
+            } else {
+                clover::merge(reports).map_err(|(at, file)| {
+                    fault(
+                        &paths[at],
+                        format!("it lists the statements of {file} without their lines, so it cannot be merged by line"),
+                    )
+                })?
+            };
+            Some((paths.swap_remove(0), files))
         }
         None => resolve(named).and_then(parse),
     };
