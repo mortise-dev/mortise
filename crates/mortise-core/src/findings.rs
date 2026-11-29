@@ -79,7 +79,7 @@ pub enum Detail {
     /// `module.json` has no `name`.
     NoManifestName { file: String },
     /// Two or more folders carry the module name, as the package compares names: without
-    /// regard to case. `folders` are sorted.
+    /// regard to the case of ASCII letters. `folders` are sorted.
     SharedModuleName { folders: Vec<String> },
     /// The namespace the module declares does not end in the name of its folder.
     NamespaceMismatch { namespace: String, folder: String },
@@ -364,14 +364,17 @@ pub(crate) fn find(subject: &Subject<'_>) -> Findings {
         .collect();
     ran(Check::ValidManifest, modules.len(), found);
 
-    // The package keys its modules by the lower case name, so it keeps one folder of a name.
-    let mut by_name: BTreeMap<String, Vec<&Module>> = BTreeMap::new();
-    for module in modules
+    // The package keys its modules by `strtolower` of the name, which lowers ASCII letters
+    // only, so it keeps one folder of a name. Only a valid module.json gives a name.
+    let named: Vec<&Module> = modules
         .iter()
         .filter(|module| module.manifest == Manifest::Valid)
-    {
+        .collect();
+    let checked = named.len();
+    let mut by_name: BTreeMap<String, Vec<&Module>> = BTreeMap::new();
+    for module in named {
         by_name
-            .entry(module.name.to_lowercase())
+            .entry(module.name.to_ascii_lowercase())
             .or_default()
             .push(module);
     }
@@ -389,7 +392,7 @@ pub(crate) fn find(subject: &Subject<'_>) -> Findings {
             }
         })
         .collect();
-    ran(Check::UniqueModuleName, modules.len(), found);
+    ran(Check::UniqueModuleName, checked, found);
 
     let found = modules
         .iter()

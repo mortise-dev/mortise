@@ -20,7 +20,7 @@ Findings are not the runtime status: that is what the running app reports throug
 | Rule: allowed use | Warning | `allowed-use` names a module that the app does not have | "mortise.json names Reports in allowed-use, and the app has no module of that name. Correct the name in mortise.json." |
 | Valid module.json | Problem | A `module.json` is not valid JSON | "Modules/Loyalty/module.json is not valid JSON: unexpected end of file at line 14." |
 | Valid module.json | Problem | A `module.json` has no `name` | "Modules/Loyalty/module.json has no name. The package needs one." |
-| Module names | Problem | Two module folders carry one module name, without regard to case | "Modules/Blog and Modules/BlogCopy carry the module name Blog. The package loads only one of them. Give each a name of its own in its module.json." |
+| Module names | Problem | Two module folders carry one module name, without regard to the case of ASCII letters | "Modules/Blog and Modules/BlogCopy carry the module name Blog. The package loads only one of them. Give each a name of its own in its module.json." |
 | Namespace | Problem | The namespace a module declares does not end in the name of its folder | "Blog declares the namespace Modules\Blogs. Its folder is Modules/Blog." |
 | Statuses file | Problem | The statuses file lists a module that has no folder | "modules_statuses.json lists Legacy, which has no folder." |
 | Coverage limit | Warning | A module that is not off is covered less than the limit of the app | "Notifications is 39% covered. The limit for shop-api is 50%." |

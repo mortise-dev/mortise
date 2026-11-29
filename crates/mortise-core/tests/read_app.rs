@@ -1051,6 +1051,14 @@ fn finds_broken_files_of_the_package() {
             folders: vec!["Modules/Shipping".into(), "Modules/ShippingCopy".into()]
         }
     );
+    // Users has no valid module.json, so it gives no name to compare.
+    let result = app
+        .findings
+        .checks
+        .iter()
+        .find(|result| result.check == Check::UniqueModuleName)
+        .unwrap();
+    assert_eq!((result.checked, result.findings), (7, 1));
     // One line on the module.json of each folder.
     let sentence = "problem: Modules/Shipping and Modules/ShippingCopy carry the module name \
                     Shipping. The package loads only one of them. Give each a name of its own \
