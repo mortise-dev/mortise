@@ -134,14 +134,10 @@ impl<'m, 'a> Owners<'m, 'a> {
     }
 
     /// The module whose namespace `class` is in, and the class name after that namespace.
-    /// PHP class names are the same in any case, so the namespace is too.
     fn of<'c>(&self, class: &'c str) -> Option<(&'m ModuleSource<'a>, &'c str)> {
         self.0.iter().find_map(|module| {
-            let (namespace, rest) = class.split_at_checked(module.namespace.len())?;
-            let inside = rest.strip_prefix('\\')?;
-            namespace
-                .eq_ignore_ascii_case(module.namespace)
-                .then_some((*module, inside))
+            let inside = class.strip_prefix(module.namespace)?.strip_prefix('\\')?;
+            Some((*module, inside))
         })
     }
 }
@@ -482,8 +478,6 @@ mod tests {
                 vec![
                     named(r"Modules\Billing\Contracts", 4),
                     named(r"Modules\BillingExtras\Thing", 4),
-                    // Another case of the namespace is the same namespace in PHP.
-                    named(r"modules\billing\Models\Invoice", 9),
                 ],
             ),
         ];
@@ -518,12 +512,6 @@ mod tests {
                     true
                 ),
                 (
-                    "Modules/Checkout/app/C.php",
-                    9,
-                    r"modules\billing\Models\Invoice",
-                    true
-                ),
-                (
                     "Modules/Checkout/app/B.php",
                     7,
                     r"Modules\Billing\Contracts\Gateway",
@@ -531,7 +519,7 @@ mod tests {
                 ),
             ]
         );
-        assert_eq!((link.files(), link.internal_files()), (3, 2));
+        assert_eq!((link.files(), link.internal_files()), (2, 1));
         assert!(link.is_problem(&Rules::default()));
         assert!(cycles.is_empty());
     }
@@ -579,7 +567,6 @@ mod tests {
             classes: vec![
                 r"Modules\Users\models\user".to_owned(),
                 r"Modules\Users\Gone".to_owned(),
-                r"Modules\Users\Missing".to_owned(),
             ],
             ..AcceptedSurface::default()
         };
@@ -590,8 +577,6 @@ mod tests {
             &[
                 r"Modules\Users\Models\User",
                 r"Modules\Users\Contracts\Lookup",
-                // The namespace in another case is still the namespace of Users.
-                r"modules\users\Gone",
             ],
         );
         let mut billing = source("Billing", r"Modules\Billing", &[]);
@@ -604,7 +589,6 @@ mod tests {
                 r"Modules\Billing\Invoice",
                 // In the namespace of the module Tax, so a reference to it is judged there.
                 r"Modules\Billing\Tax\Contracts\Rate",
-                r"Modules\Billing\tax\Events\Changed",
                 r"Other\Contracts\Thing",
             ],
         );
@@ -622,7 +606,7 @@ mod tests {
         assert_eq!(
             public_classes(&modules, &Rules::default()),
             [
-                list(&[r"Modules\Users\Models\User", r"modules\users\Gone"]),
+                list(&[r"Modules\Users\Models\User"]),
                 list(&[
                     r"Modules\Billing\Contracts\Gateway",
                     r"Modules\Billing\Events\Paid"
