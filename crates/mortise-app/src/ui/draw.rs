@@ -1366,6 +1366,38 @@ pub fn tooltip(response: Response, pal: &Palette, text: &str) -> Response {
     response.on_hover_ui(tooltip_text(pal, text))
 }
 
+/// A button over painted text, at least 24 by 24 px. Its id comes from `key`, not from the
+/// text, so that a popup it opens stays open when the text changes.
+pub fn text_button(
+    ui: &Ui,
+    rect: Rect,
+    key: impl std::hash::Hash + std::fmt::Debug,
+    name: &str,
+) -> Response {
+    let id = ui.scope_id().with(("text-button", key));
+    let response = ui.interact(hit_target(rect), id, Sense::click());
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
+    response
+}
+
+/// The whole `text` in a popup that a click on `response` opens, with a scroll bar when
+/// the text is taller than the window allows. A tooltip does not scroll, so this is how
+/// a long text is read in full. A click outside closes it.
+pub fn text_popup(response: &Response, pal: &Palette, text: &str) {
+    let max_h = (response.ctx.content_rect().height() * 0.6).max(120.0);
+    eframe::egui::Popup::from_toggle_button_response(response)
+        .close_behavior(eframe::egui::PopupCloseBehavior::CloseOnClickOutside)
+        .width(size::POPUP_TEXT_W)
+        .show(|ui| {
+            eframe::egui::ScrollArea::vertical()
+                .max_height(max_h)
+                .show(ui, |ui| {
+                    let format = ty::CODE.format(pal.ink);
+                    ui.label(LayoutJob::single_section(text.to_owned(), format));
+                });
+        });
+}
+
 /// A tooltip that shows while it is called, such as for the control with keyboard focus.
 /// It lets clicks through to what lies under it, as a hover tooltip does.
 pub fn tooltip_open(response: &Response, pal: &Palette, text: &str) {

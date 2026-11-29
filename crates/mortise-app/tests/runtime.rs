@@ -3,7 +3,9 @@
 mod common;
 
 use common::{Desk, connected, environment, shop_api_actuator, wait_for_answer, wait_until};
-use eframe::egui::{Key, Modifiers, Role};
+use eframe::egui::{
+    Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, Role, TouchPhase, vec2,
+};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use mortise_app::app::MortiseApp;
@@ -381,7 +383,7 @@ fn hidden_components_name_the_setting_that_hides_them() {
 fn a_long_detail_stops_short_of_its_component_name_and_json_is_in_short() {
     let stub = shop_api_actuator();
     // What an app's own check of its queues can say: one detail per queue.
-    let queues = (1..=30)
+    let queues = (1..=300)
         .map(|n| format!(r#""Queue{n}":{{"size":0}}"#))
         .collect::<Vec<_>>()
         .join(",");
@@ -399,7 +401,7 @@ fn a_long_detail_stops_short_of_its_component_name_and_json_is_in_short() {
     // A JSON object is drawn in short. The label and the tooltip hold the whole
     // detail as the app wrote it, for a screen reader and for the pointer.
     let whole = r#"Queue1 {"size":0}, Queue2 {"size":0}"#;
-    let detail = harness.get_by(|node| node.value().is_some_and(|text| text.starts_with(whole)));
+    let detail = harness.get_by(|node| node.label().is_some_and(|text| text.starts_with(whole)));
     let rect = detail.rect();
     assert!(
         rect.left() > name.right(),
@@ -412,6 +414,47 @@ fn a_long_detail_stops_short_of_its_component_name_and_json_is_in_short() {
     harness.get_by_label("Raw [1,2]").hover();
     harness.run_steps(12);
     assert_eq!(harness.get_all_by_label("Raw [1,2]").count(), 1);
+    // A click opens the whole detail in a popup that scrolls, as a tooltip taller than
+    // the window is cut. The popup holds all 300 queues; a wheel turn over it moves them.
+    harness
+        .get_by(|node| {
+            node.role() == Role::Button
+                && node
+                    .label()
+                    .is_some_and(|text| text.starts_with("Queue1 {"))
+        })
+        .click();
+    harness.run_steps(6);
+    let queue300 = r#"Queue300 {"size":0}"#;
+    let popup_top = |harness: &Harness<'_, MortiseApp>| {
+        harness
+            .get_all_by(|node| {
+                node.role() == Role::Label
+                    && node.value().is_some_and(|text| text.contains(queue300))
+            })
+            .next()
+            .expect("the popup holds the whole detail")
+            .rect()
+            .top()
+    };
+    let before = popup_top(&harness);
+    let popup = harness
+        .get_all_by(|node| {
+            node.role() == Role::Label && node.value().is_some_and(|text| text.contains(queue300))
+        })
+        .next()
+        .unwrap()
+        .rect();
+    harness.hover_at(popup.center_top() + vec2(0.0, 20.0));
+    harness.event(Event::MouseWheel {
+        unit: MouseWheelUnit::Line,
+        delta: vec2(0.0, -10.0),
+        modifiers: Modifiers::NONE,
+        phase: TouchPhase::Move,
+        source: MouseWheelSource::Wheel,
+    });
+    harness.run_steps(6);
+    assert!(popup_top(&harness) < before, "the popup did not scroll");
 }
 
 #[test]
