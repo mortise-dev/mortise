@@ -53,6 +53,8 @@ pub fn check_name(check: mortise_core::Check, app: &AppSnapshot) -> String {
         ),
         // Not in the spec: the drawing has findings of the first two rules.
         Check::AllowedUse => "Rule: allowed use".to_owned(),
+        // Not in the spec.
+        Check::OwnTablesOnly => "Rule: own tables only".to_owned(),
         Check::CoverageLimit => "Coverage limit".to_owned(),
         Check::TranslationsComplete => "Translations".to_owned(),
         // Not in the spec: the drawing has no finding of these four.
@@ -71,6 +73,7 @@ pub fn check_passed(check: mortise_core::Check, app: &AppSnapshot) -> String {
         Check::NoCircularUse => crate::strings::RULE_NO_CIRCULAR.to_owned(),
         Check::PublicSurfaceOnly => crate::strings::RULE_PUBLIC_SURFACE.to_owned(),
         Check::AllowedUse => crate::strings::RULE_ALLOWED_USE.to_owned(),
+        Check::OwnTablesOnly => crate::strings::RULE_OWN_TABLES.to_owned(),
         Check::ValidManifest => "Every module.json is valid JSON".to_owned(),
         // Not in the spec.
         Check::UniqueModuleName => "Each module name has one folder".to_owned(),

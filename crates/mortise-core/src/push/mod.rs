@@ -189,6 +189,7 @@ pub fn push_document(app: AppSnapshot, context: PushContext) -> PushDocument {
         co_changes,
         links,
         cycles,
+        table_reads: _,
         rules,
         rules_source,
         coverage_ignored,
@@ -251,6 +252,7 @@ pub fn push_document(app: AppSnapshot, context: PushContext) -> PushDocument {
             | Detail::ReadsInternals { .. }
             | Detail::OutsideAllowedUse { .. }
             | Detail::UnknownAllowedModule { .. }
+            | Detail::ReadsTables { .. }
             | Detail::LowCoverage { .. }
             | Detail::MissingTranslations { .. } => {}
         }

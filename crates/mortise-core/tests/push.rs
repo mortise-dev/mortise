@@ -959,3 +959,41 @@ fn patch_coverage_counts_the_statements_on_the_lines_a_pull_request_changes() {
     std::fs::remove_file(app.join("build/coverage/clover.xml")).unwrap();
     assert_eq!(none(&app, &|_| {}), NoPatchCoverage::NoReport);
 }
+
+#[test]
+fn the_rule_own_tables_only_needs_no_new_schema_version() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/tables");
+    let document = push_document(read_app(&fixture).unwrap(), context());
+    assert_eq!(document.schema_version, 1);
+    let value = serde_json::to_value(&document).unwrap();
+    assert_valid(&value);
+    let snapshot = &value["snapshot"];
+    assert_eq!(snapshot["rules"]["own_tables_only"], json!(true));
+    assert_eq!(
+        snapshot["findings"]["list"][0],
+        json!({
+            "severity": "Problem",
+            "check": "OwnTablesOnly",
+            "module": "Checkout",
+            "detail": {
+                "ReadsTables": { "of": "Billing", "files": 2, "tables": ["invoices", "payments"] }
+            }
+        })
+    );
+
+    // The schema refuses a table name that the core never reads as one.
+    let with = |tables: Value| {
+        let mut value = value.clone();
+        value["snapshot"]["findings"]["list"][0]["detail"]["ReadsTables"]["tables"] = tables;
+        validate(&value)
+    };
+    for wrong in [
+        json!([]),
+        json!([""]),
+        json!(["orders\n"]),
+        json!(["a".repeat(256)]),
+        json!(["orders", "orders"]),
+    ] {
+        assert!(with(wrong.clone()).is_err(), "{wrong} is valid");
+    }
+}

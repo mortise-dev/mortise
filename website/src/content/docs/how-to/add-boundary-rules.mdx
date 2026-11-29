@@ -7,9 +7,11 @@ sidebar:
 import { Steps, Aside } from '@astrojs/starlight/components';
 import Screen from '../../../components/Screen.astro';
 
-Mortise checks three rules: **No circular use**, **Other modules use only a module's public surface**,
-and **A module uses only the modules of its list**. The first two are on by default. The third checks
-nothing until `mortise.json` gives a module a list (see [Limit which modules a module may use](#limit-which-modules-a-module-may-use)).
+Mortise checks four rules: **No circular use**, **Other modules use only a module's public surface**,
+**A module uses only the modules of its list** and **A module reads only the tables its migrations create**.
+The first two are on by default. The third checks nothing until `mortise.json` gives a module a list
+(see [Limit which modules a module may use](#limit-which-modules-a-module-may-use)). The fourth is off
+until you turn it on (see [Keep each module to its own tables](#keep-each-module-to-its-own-tables)).
 The rules live in `mortise.json` in the app folder, so a team shares them.
 Why these rules exist is in [About boundaries](/mortise/explanation/boundaries/).
 
@@ -78,6 +80,24 @@ Under the switch, the box says how many modules have a list, such as "3 of 5 mod
 mortise.json. A module without one is not checked." Without the key it says "No module has a list yet.
 Write the lists in mortise.json, under allowed-use." and the switch is off. Turning the switch on or off
 writes `enabled` and keeps the lists.
+
+## Keep each module to its own tables
+
+The fourth rule, **Own tables only**, has a switch in the box **Rules for** your app:
+**A module reads only the tables its migrations create**. Check it, or write the key in `mortise.json`:
+
+```json
+{
+    "rules": {
+        "own-tables-only": true
+    }
+}
+```
+
+A module owns the tables that its migrations create with `Schema::create`. A file of another module that
+names such a table in `DB::table`, `Schema::table`, `->from`, a join or the `$table` property of a model
+is a problem in Findings and in `mortise check`, and a row of **Links that break a rule**, such as
+"Checkout reads Billing tables". Read the data through the module that owns the table instead.
 
 If `mortise.json` is not valid, Mortise says so and applies the default rules until the file is corrected.
 The format of the file is in [mortise.json](/mortise/reference/mortise-json/). The Boundary tab is in [Boundary](/mortise/reference/boundary/).

@@ -37,7 +37,7 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("request", "app/Http/Requests", "Requests"),
     ("config", "config", "Config"),
     ("factory", "database/factories", "Factories"),
-    ("migration", "database/migrations", "Migrations"),
+    ("migration", "database/migrations", MIGRATIONS),
     ("seeder", "database/seeders", "Seeders"),
     ("lang", "lang", "Translations"),
     ("assets", "resources/assets", "Assets"),
@@ -59,6 +59,8 @@ pub const OTHER: &str = "Other";
 pub const TESTS: &str = "Tests";
 /// The kind of the package's command generator folder.
 pub(crate) const COMMANDS: &str = "Commands";
+/// The kind of the package's migration generator folder.
+const MIGRATIONS: &str = "Migrations";
 
 /// Maps a path inside a module to a kind.
 #[derive(Debug, Clone)]
@@ -107,18 +109,35 @@ impl Kinds {
     pub(crate) fn of(&self, relative: &str) -> String {
         let file = parts(relative);
         let folder = &file[..file.len().saturating_sub(1)];
-        let known = self
-            .folders
-            .iter()
-            .filter(|(parts, _)| folder.starts_with(parts))
-            .max_by_key(|(parts, _)| parts.len());
-        match known {
-            Some((_, kind)) => (*kind).to_owned(),
+        match self.generator_kind(folder) {
+            Some(kind) => kind.to_owned(),
             None if folder.len() > self.app.len() && folder.starts_with(&self.app) => {
                 folder[self.app.len()].clone()
             }
             None => OTHER.to_owned(),
         }
+    }
+}
+
+impl Kinds {
+    /// True when the file is directly in the migrations folder that the package's config
+    /// names, not in another folder that only carries its name, such as `app/Migrations`.
+    /// The migrator loads only the files directly in the folder, not those of a folder under it.
+    pub(crate) fn is_migration(&self, relative: &str) -> bool {
+        let file = parts(relative);
+        let folder = &file[..file.len().saturating_sub(1)];
+        self.folders
+            .iter()
+            .any(|(parts, kind)| *kind == MIGRATIONS && parts.as_slice() == folder)
+    }
+
+    /// The kind of the longest generator folder that holds `folder`, as path parts.
+    fn generator_kind(&self, folder: &[String]) -> Option<&'static str> {
+        self.folders
+            .iter()
+            .filter(|(parts, _)| folder.starts_with(parts))
+            .max_by_key(|(parts, _)| parts.len())
+            .map(|(_, kind)| *kind)
     }
 }
 
@@ -147,6 +166,13 @@ mod tests {
         assert_eq!(
             kinds.of("database/migrations/2026_01_01_000000_create_orders.php"),
             "Migrations"
+        );
+        // Only the migrations folder of the config holds migrations, not a folder of that name.
+        assert!(kinds.is_migration("database/migrations/2026_01_01_000000_create_orders.php"));
+        assert_eq!(kinds.of("app/Migrations/Provisioner.php"), "Migrations");
+        assert!(!kinds.is_migration("app/Migrations/Provisioner.php"));
+        assert!(
+            !kinds.is_migration("database/migrations/archive/2025_01_01_000000_create_orders.php")
         );
         assert_eq!(
             kinds.of("resources/views/components/card.blade.php"),

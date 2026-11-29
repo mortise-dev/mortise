@@ -188,6 +188,8 @@ pub fn ago(now: i64, then: i64) -> String {
 pub const RULE_NO_CIRCULAR: &str = "No circular use";
 pub const RULE_PUBLIC_SURFACE: &str = "Other modules use only a module's public surface";
 pub const RULE_ALLOWED_USE: &str = "A module uses only the modules of its list";
+/// Not in the spec.
+pub const RULE_OWN_TABLES: &str = "A module reads only the tables its migrations create";
 
 /// What the list of `module` in `allowed-use` lets it use:
 /// `mortise.json lets Audit use no module.` and
@@ -380,6 +382,23 @@ pub fn finding(finding: &mortise_core::Finding, app: &AppSnapshot, name: &str) -
                 "{} in {module} {verb} {of}. {}",
                 files(*n as u64),
                 lets_use(module, &app.rules)
+            )
+        }
+        // Not in the spec. `2 files in Checkout read orders, a table that Billing creates.`
+        // With more tables: `... read 3 tables that Billing creates.`
+        Detail::ReadsTables {
+            of,
+            files: n,
+            tables,
+        } => {
+            let what = match tables.as_slice() {
+                [table] => format!("{table}, a table"),
+                tables => format!("{} tables", tables.len()),
+            };
+            let verb = if *n == 1 { "reads" } else { "read" };
+            format!(
+                "{} in {module} {verb} {what} that {of} creates.",
+                files(*n as u64)
             )
         }
         // `mortise.json names Reports in allowed-use, and the app has no module of that

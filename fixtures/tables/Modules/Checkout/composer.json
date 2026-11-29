@@ -1,0 +1,9 @@
+{
+    "name": "mortise/fixture-checkout",
+    "description": "",
+    "autoload": {
+        "psr-4": {
+            "Modules\\Checkout\\": "app/"
+        }
+    }
+}

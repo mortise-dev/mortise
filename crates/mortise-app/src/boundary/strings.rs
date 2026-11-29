@@ -62,6 +62,25 @@ pub fn reads_internals(a: &str, b: &str) -> String {
     format!("{a} reads {b} internals")
 }
 
+/// Not in the spec. `Checkout reads Billing tables`
+pub fn reads_tables(a: &str, b: &str) -> String {
+    format!("{a} reads {b} tables")
+}
+
+/// Not in the spec: a note on the Boundary of either module.
+/// `Checkout reads invoices and payments, tables that Billing creates.`
+pub fn reads_tables_note(a: &str, b: &str, tables: &[String]) -> String {
+    let what = if tables.len() == 1 {
+        "a table"
+    } else {
+        "tables"
+    };
+    format!(
+        "{a} reads {}, {what} that {b} creates.",
+        crate::strings::list_of(tables)
+    )
+}
+
 /// `3 of 6 files read internals`
 pub fn files_read_internals(internal: usize, files_count: usize) -> String {
     format!(

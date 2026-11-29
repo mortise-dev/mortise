@@ -434,6 +434,57 @@ fn the_third_rule_marks_a_link_outside_its_list_and_its_switch_keeps_the_lists()
 }
 
 #[test]
+fn the_fourth_rule_lists_a_module_that_reads_tables_of_another_and_its_switch_turns_it_off() {
+    let desk = Desk::new();
+    let root = desk.path().join("tables");
+    common::copy_dir(&common::fixture("tables"), &root);
+    desk.knows(&[(&root, "TA")]);
+    let mut harness = desk.start();
+    harness.key_press(Key::Num2);
+    harness.run();
+
+    assert_eq!(
+        rows(&harness),
+        [
+            "Checkout reads Billing tables",
+            "Checkout reads Orders tables"
+        ]
+    );
+    // The Findings list says each finding, and a click lands on the Boundary of the module.
+    harness.key_press(Key::F);
+    harness.run();
+    assert_eq!(
+        rows(&harness),
+        [
+            "2 files in Checkout read 2 tables that Billing creates.",
+            "2 files in Checkout read orders, a table that Orders creates.",
+        ]
+    );
+    harness
+        .get_by_role_and_label(
+            Role::Row,
+            "2 files in Checkout read orders, a table that Orders creates.",
+        )
+        .click();
+    harness.run();
+    harness.get_by_label("Checkout reads orders, a table that Orders creates.");
+    harness.get_by_label("Checkout reads invoices and payments, tables that Billing creates.");
+    harness
+        .get_by_role_and_label(Role::ListBoxOption, "All modules")
+        .click();
+    harness.run();
+
+    let switch = harness.get_by_role_and_label(Role::CheckBox, crate_strings::RULE_OWN_TABLES);
+    assert_eq!(switch.accesskit_node().toggled(), Some(Toggled::True));
+    switch.click();
+    wait_until(&mut harness, "the fourth rule is off", |app| {
+        app.app().is_some_and(|app| !app.rules.own_tables_only)
+    });
+    assert!(!Rules::load(&root).0.own_tables_only);
+    harness.get_by_label("No link breaks a rule.");
+}
+
+#[test]
 fn a_file_that_breaks_both_rules_has_a_mark_for_each() {
     let desk = Desk::new();
     let root = desk.app("shop-api");
@@ -668,6 +719,17 @@ fn tab_through_the_graph(harness: &mut Harness<'static, MortiseApp>, names: &[St
 fn above_12_modules_the_app_graph_gives_way_to_a_table_of_links() {
     let desk = Desk::new();
     let root = common::app_with_modules(&desk, "platform", 14);
+    // A read of a table of Billing, which no link carries, is a note under the table.
+    std::fs::write(
+        root.join("mortise.json"),
+        r#"{"rules": {"own-tables-only": true}}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("Modules/Checkout/app/Services/Ledger.php"),
+        "<?php\nnamespace Modules\\Checkout\\Services;\nclass Ledger { function all() { return \\DB::table('invoices')->get(); } }\n",
+    )
+    .unwrap();
     desk.knows(&[(&root, "PL")]);
     let mut harness = desk.start();
     harness.key_press(Key::Num2);
@@ -676,6 +738,7 @@ fn above_12_modules_the_app_graph_gives_way_to_a_table_of_links() {
     harness.get_by_label_contains(
         "platform has 14 modules. Above 12 modules the graph of the whole app",
     );
+    harness.get_by_label("Checkout reads invoices, a table that Billing creates.");
     harness.get_by_label("8 links, 3 problems, 8 shown");
     // Problems first.
     let all = rows(&harness);

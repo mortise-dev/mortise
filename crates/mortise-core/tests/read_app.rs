@@ -1237,3 +1237,88 @@ fn a_module_that_is_off_gets_no_coverage_warning_and_breaks_no_rule() {
         assert!(app.circles_counted_elsewhere(member).is_empty());
     }
 }
+
+#[test]
+fn a_module_that_reads_tables_of_another_module_gives_one_finding_per_pair() {
+    use mortise_core::{Check, Detail, Finding, Severity};
+
+    // Checkout reads tables that Billing and Orders create, in each form. Its test,
+    // a name built at run time, raw SQL, a table of the app and its own table give
+    // nothing. Legacy reads a table of Billing, but it is off.
+    let app = read_app(&fixture("tables")).unwrap();
+    let finding = |of: &str, tables: &[&str]| Finding {
+        severity: Severity::Problem,
+        check: Check::OwnTablesOnly,
+        module: Some("Checkout".into()),
+        detail: Detail::ReadsTables {
+            of: of.into(),
+            files: 2,
+            tables: tables.iter().map(|table| table.to_string()).collect(),
+        },
+    };
+    assert_eq!(
+        app.findings.list,
+        [
+            finding("Billing", &["invoices", "payments"]),
+            finding("Orders", &["orders"]),
+        ]
+    );
+    let reads: Vec<(&str, &str, &str, u32)> = app
+        .table_reads
+        .iter()
+        .flat_map(|reads| {
+            reads.reads.iter().map(|read| {
+                (
+                    reads.to.as_str(),
+                    read.file.as_str(),
+                    read.table.as_str(),
+                    read.line,
+                )
+            })
+        })
+        .collect();
+    assert_eq!(
+        reads,
+        [
+            (
+                "Billing",
+                "Modules/Checkout/app/Models/LegacyInvoice.php",
+                "invoices",
+                9
+            ),
+            (
+                "Billing",
+                "Modules/Checkout/app/Services/Totals.php",
+                "invoices",
+                11
+            ),
+            (
+                "Billing",
+                "Modules/Checkout/app/Services/Totals.php",
+                "payments",
+                12
+            ),
+            (
+                "Orders",
+                "Modules/Checkout/app/Services/Totals.php",
+                "orders",
+                13
+            ),
+            (
+                "Orders",
+                "Modules/Checkout/database/migrations/2026_01_03_000000_create_carts_table.php",
+                "orders",
+                11
+            ),
+        ]
+    );
+    // The rule ran with the other three.
+    assert_eq!(app.findings.rules_and_checks(), (3, 4));
+
+    // Without the key the rule is off and reads nothing.
+    let copy = copy_of("tables");
+    std::fs::remove_file(copy.path().join("mortise.json")).unwrap();
+    let app = read_app(copy.path()).unwrap();
+    assert!(app.findings.list.is_empty() && app.table_reads.is_empty());
+    assert_eq!(app.findings.rules_and_checks(), (2, 4));
+}

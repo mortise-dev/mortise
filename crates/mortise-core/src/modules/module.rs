@@ -140,6 +140,9 @@ pub(crate) struct Source {
     pub(crate) relative: String,
     /// True when the file is in a folder of tests.
     pub(crate) is_test: bool,
+    /// True when the file is in the migrations folder. Only a migration creates the
+    /// tables of its module.
+    pub(crate) is_migration: bool,
     /// What the file names and declares.
     pub(crate) analysis: Arc<Analysis>,
 }
@@ -347,6 +350,8 @@ struct Entry {
     relative: String,
     /// The kind of the folder the file is in.
     folder: String,
+    /// True when the file is in the migrations folder of the package's config.
+    is_migration: bool,
     is_test: bool,
     size: u64,
     modified: Option<SystemTime>,
@@ -433,6 +438,7 @@ fn scan(dir: &Path, kinds: &Kinds, cache: &mut ReadCache) -> Scan {
             let metadata = std::fs::metadata(path).ok();
             php.push(Entry {
                 path: path.to_owned(),
+                is_migration: kinds.is_migration(&relative),
                 relative,
                 folder: kind,
                 is_test,
@@ -496,6 +502,7 @@ fn scan(dir: &Path, kinds: &Kinds, cache: &mut ReadCache) -> Scan {
             );
         }
         scan.sources.push(Source {
+            is_migration: entry.is_migration,
             relative: entry.relative,
             is_test: entry.is_test,
             analysis: Arc::clone(&facts.analysis),

@@ -120,3 +120,38 @@ SHALL NOT edit the lists. The first change SHALL ask before `mortise.json` is cr
 #### Scenario: Turn the rule off
 - **WHEN** the user turns the switch off in `fixtures/layered`
 - **THEN** `mortise.json` holds `"enabled": false` and the 3 lists, and no link breaks a rule
+
+### Requirement: rules.own-tables-only turns on the rule own tables only
+`mortise.json` SHALL accept an optional boolean `rules.own-tables-only`. The rule SHALL be off when the key is absent, so that an upgrade does not fail a build that passed. A save SHALL NOT add the key while the rule stays off.
+
+#### Scenario: No key
+- **WHEN** `mortise.json` has no `own-tables-only` key
+- **THEN** the rule gives no result and no finding
+
+### Requirement: A module owns the tables its migrations create
+A module SHALL own a table when a migration directly in its migrations folder creates it with `Schema::create` in its `up` method, by a string literal. A table that no module creates SHALL belong to the app and give no finding. A module SHALL never read its own table, also when another module creates it too.
+
+#### Scenario: A table of the app
+- **WHEN** a module of `fixtures/tables` reads `users`, which only the app's own migrations create
+- **THEN** the read gives no finding
+
+### Requirement: What reads a table
+A file of a module outside its tests SHALL read a table when it names it by a string literal in `DB::table`, `Schema::table`, `->from`, a join that takes a table and a second argument, or the protected or public `$table` property of a model, named or anonymous. The name SHALL be the text before ` as `: ASCII letters, digits and `_ $ . -`, at most 255 characters. A name built at run time and raw SQL SHALL read nothing.
+
+#### Scenario: A name built at run time
+- **WHEN** a file calls `DB::table($name)`, `DB::table('invoice'.'s')` or `DB::select('select * from invoices')`
+- **THEN** it reads no table
+
+### Requirement: What the rule own tables only checks
+When the rule is on, each pair of a module and another module whose tables it reads SHALL be one problem of the check `OwnTablesOnly`, counted on the module that reads, with the detail `ReadsTables`: the other module, how many files, and the tables, sorted. A module that is off SHALL read and own nothing that counts. The check SHALL count as a rule, and its result SHALL count the modules of the app.
+
+#### Scenario: The fixture tables
+- **WHEN** Mortise reads `fixtures/tables`, where Checkout reads tables of Billing and of Orders in each form, its test reads a table of Billing, and Legacy, which is off, reads a table of Billing
+- **THEN** there are two problems on Checkout: Billing with 2 files and the tables invoices and payments, and Orders with 2 files and the table orders
+
+### Requirement: The window has the switch of the rule own tables only
+The rules box of S5.3 SHALL have the switch "A module reads only the tables its migrations create", which writes `rules.own-tables-only`. Each module that reads tables of another SHALL be a row of "Links that break a rule": "Checkout reads Billing tables", with its files. The Boundary of either module SHALL say which tables the one reads of the other. The finding SHALL show in the Findings list and the Summary as the other findings do.
+
+#### Scenario: Turn the rule off
+- **WHEN** the user turns the switch off in `fixtures/tables`
+- **THEN** `mortise.json` holds `"own-tables-only": false`, and no link breaks a rule

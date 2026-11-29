@@ -285,6 +285,10 @@
               }
             }
           }
+        },
+        "own_tables_only": {
+          "description": "Optional. The rule own tables only: a module reads only the tables that its own migrations create. Present only when `mortise.json` turns it on; absent means off.",
+          "type": "boolean"
         }
       }
     },
@@ -317,6 +321,21 @@
             "of": { "$ref": "#/$defs/name" },
             "files": { "$ref": "#/$defs/count" },
             "classes": { "type": "array", "items": { "type": "string", "maxLength": 1024 } }
+          }
+        },
+        "ReadsTables": {
+          "description": "Files of the module read tables that the migrations of the module `of` create. `tables` are sorted, each once. A table name is made of ASCII letters, digits and `_ $ . -`.",
+          "type": "object",
+          "required": ["of", "files", "tables"],
+          "properties": {
+            "of": { "$ref": "#/$defs/name" },
+            "files": { "$ref": "#/$defs/count" },
+            "tables": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": { "type": "string", "pattern": "^[A-Za-z0-9_$.-]{1,255}$" }
+            }
           }
         },
         "InvalidManifest": {
@@ -377,7 +396,7 @@
       }
     },
     "check": {
-      "description": "A variant of `mortise_core::Check`. Known in version 1: NoCircularUse, PublicSurfaceOnly, ValidManifest, NamespaceMatchesFolder, NoStaleStatus, CoverageLimit, TranslationsComplete. A later Mortise can add one; the cloud stores it and shows its name.",
+      "description": "A variant of `mortise_core::Check`. Known in version 1: NoCircularUse, PublicSurfaceOnly, ValidManifest, NamespaceMatchesFolder, NoStaleStatus, CoverageLimit, TranslationsComplete, OwnTablesOnly. A later Mortise can add one; the cloud stores it and shows its name.",
       "type": "string",
       "pattern": "^[A-Z][A-Za-z]{1,63}$"
     },

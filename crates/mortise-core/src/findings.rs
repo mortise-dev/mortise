@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::boundary::links::{Cycle, Link};
 use crate::boundary::rules::Rules;
+use crate::boundary::tables::TableReads;
 use crate::modules::module::{Manifest, Module, ModuleState};
 use crate::package::PackageData;
 
@@ -25,13 +26,15 @@ pub enum Severity {
     Warning,
 }
 
-/// What Mortise checks. The first three are the boundary rules of the app.
+/// What Mortise checks. The first four are the boundary rules of the app.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Check {
     NoCircularUse,
     PublicSurfaceOnly,
     /// Each module with a list in `allowed-use` uses only the modules of its list.
     AllowedUse,
+    /// A module reads only the tables that its own migrations create.
+    OwnTablesOnly,
     ValidManifest,
     /// No two module folders carry one module name. The package keeps only one of them.
     UniqueModuleName,
@@ -47,7 +50,10 @@ impl Check {
     pub fn is_rule(self) -> bool {
         matches!(
             self,
-            Check::NoCircularUse | Check::PublicSurfaceOnly | Check::AllowedUse
+            Check::NoCircularUse
+                | Check::PublicSurfaceOnly
+                | Check::AllowedUse
+                | Check::OwnTablesOnly
         )
     }
 }
@@ -70,6 +76,13 @@ pub enum Detail {
     /// `allowed-use` names a module that the app does not have: as a module with a
     /// list, or in a list.
     UnknownAllowedModule { entry: String },
+    /// Files of the module read tables that the migrations of another module create.
+    /// `tables` are sorted.
+    ReadsTables {
+        of: String,
+        files: usize,
+        tables: Vec<String>,
+    },
     /// `module.json` is not valid JSON. The message is the parser's.
     InvalidManifest {
         file: String,
@@ -229,6 +242,8 @@ pub(crate) struct Subject<'a> {
     pub(crate) modules: &'a [Module],
     pub(crate) links: &'a [Link],
     pub(crate) cycles: &'a [Cycle],
+    /// The tables each module reads of another; empty when the rule is off.
+    pub(crate) table_reads: &'a [TableReads],
     pub(crate) rules: &'a Rules,
     /// The names in the statuses file, and the file as the user writes it.
     pub(crate) status_entries: &'a [String],
@@ -339,6 +354,24 @@ pub(crate) fn find(subject: &Subject<'_>) -> Findings {
             .filter(|module| allowed.modules.contains_key(&module.name))
             .count();
         ran(Check::AllowedUse, checked, found);
+    }
+
+    if subject.rules.own_tables_only {
+        let found = subject
+            .table_reads
+            .iter()
+            .map(|reads| Finding {
+                severity: Severity::Problem,
+                check: Check::OwnTablesOnly,
+                module: Some(reads.from.clone()),
+                detail: Detail::ReadsTables {
+                    of: reads.to.clone(),
+                    files: reads.files(),
+                    tables: reads.tables(),
+                },
+            })
+            .collect();
+        ran(Check::OwnTablesOnly, modules.len(), found);
     }
 
     let found = modules
