@@ -4,7 +4,7 @@
 
 use mortise_core::{
     Check, Counted, MAX_ALLOWED_NAME, MAX_TEXT, PastError, PushLimit, ReadError,
-    StaticAnalysisFault,
+    StaticAnalysisFault, TestDurationFault,
 };
 
 pub const HELP: &str = "\
@@ -27,6 +27,8 @@ Options of push:
   --coverage <clover.xml>     The coverage report. Wins over mortise.json. Give it once
                               for each parallel test job: the reports merge by line
   --phpstan <report.json>     The report of phpstan analyse --error-format=json.
+                              Wins over mortise.json
+  --junit <report.xml>        The report of phpunit or pest --log-junit.
                               Wins over mortise.json
   --environment <name>        This run deploys the commit to this environment
   --dry-run                   Print the document and send nothing. Needs no token
@@ -197,6 +199,26 @@ pub fn static_analysis_fault(fault: &StaticAnalysisFault, commit: Option<&str>) 
              entries are left out.{write_again}",
             from_app(file),
             from_app(message)
+        ),
+    }
+}
+
+/// A JUnit report that gave no test duration. The push goes on without it.
+///
+/// `mortise: the JUnit report build/junit.xml cannot be read: it has no testsuite element. ...`
+pub fn test_duration_fault(fault: &TestDurationFault) -> String {
+    // A file name and a message come from the app. Neither can start a workflow command.
+    match fault {
+        TestDurationFault::Settings { message } => format!(
+            "mortise: the tests block of mortise.json is ignored: {}. \
+             Correct it, or give the report with --junit.",
+            no_command(message)
+        ),
+        TestDurationFault::Report { file, message } => format!(
+            "mortise: the JUnit report {} cannot be read: {}. The test durations are left out. \
+             Give --junit the file that phpunit --log-junit or pest --log-junit wrote.",
+            no_command(file),
+            no_command(message)
         ),
     }
 }

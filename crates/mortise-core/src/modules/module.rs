@@ -98,6 +98,11 @@ pub struct Module {
     /// `mortise push` sets it. `None` when it was not computed.
     #[serde(default)]
     pub patch_coverage: Option<Coverage>,
+    /// The sum of the `time` of the test cases of the JUnit report in files under the
+    /// module's folder, in whole milliseconds. 0 when the report has none. `None` when no
+    /// report was read.
+    #[serde(default)]
+    pub test_duration_ms: Option<u32>,
     /// Commits in git. `None` when the app is not in a repository.
     pub churn: Option<Churn>,
     /// Files of the module that git cannot restore: changed, staged, added,

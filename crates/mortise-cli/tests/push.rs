@@ -104,6 +104,13 @@ fn a_dry_run_on_a_pull_request_fills_the_envelope_and_sends_nothing() {
         })
     );
     assert_eq!(document["backfill"], Value::Null);
+    // Without --junit, no module has a test duration.
+    let modules = document["snapshot"]["modules"].as_array().unwrap();
+    assert!(
+        modules
+            .iter()
+            .all(|module| module["test_duration_ms"] == Value::Null)
+    );
     assert_eq!(
         document["ci"],
         serde_json::json!({
@@ -129,11 +136,16 @@ fn a_dry_run_on_a_pull_request_fills_the_envelope_and_sends_nothing() {
         "--base-commit",
         SHA,
     ];
-    // `artisan` is no report of PHPStan: a warning, no errors, and the push goes on.
-    let no_report = fixture().join("artisan");
-    let phpstan = ["--phpstan", no_report.to_str().unwrap()];
+    // `artisan` is no report of PHPStan, and the report of PHPStan is none of JUnit: a
+    // warning each, no errors, no test durations, and the push goes on.
+    let (artisan, phpstan) = (
+        fixture().join("artisan"),
+        fixture().join("build/phpstan.json"),
+    );
+    let (artisan, phpstan) = (artisan.to_str().unwrap(), phpstan.to_str().unwrap());
+    let reports = ["--phpstan", artisan, "--junit", phpstan];
     let output = push(
-        &[&["--dry-run", path][..], &flags, &phpstan].concat(),
+        &[&["--dry-run", path][..], &flags, &reports].concat(),
         &without_event,
     );
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
@@ -147,7 +159,21 @@ fn a_dry_run_on_a_pull_request_fills_the_envelope_and_sends_nothing() {
         "{}",
         stderr(&output)
     );
+    assert!(
+        stderr(&output).contains(
+            "mortise: the JUnit report build/phpstan.json cannot be read: its root element is not \
+             testsuites or testsuite. \
+             The test durations are left out."
+        ),
+        "{}",
+        stderr(&output)
+    );
     let modules = document["snapshot"]["modules"].as_array().unwrap();
+    assert!(
+        modules
+            .iter()
+            .all(|module| module["test_duration_ms"] == Value::Null)
+    );
     let billing = modules.iter().find(|module| module["name"] == "Billing");
     assert_eq!(
         billing.unwrap()["static_analysis"],

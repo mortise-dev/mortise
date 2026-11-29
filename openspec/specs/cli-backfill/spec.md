@@ -94,6 +94,13 @@ The `patch_coverage` of each module in a document of a past commit SHALL be null
 - **WHEN** `mortise backfill` sends a past commit of shop-api
 - **THEN** Billing has null `patch_coverage` in its document
 
+### Requirement: A past commit has no test duration
+The `test_duration_ms` of each module in a document of a past commit SHALL be null, also when `mortise.json` of the commit names a JUnit report: the tests of a past commit did not run.
+
+#### Scenario: A commit of shop-api
+- **WHEN** `mortise backfill` sends a past commit of shop-api
+- **THEN** Billing has null `test_duration_ms` in its document
+
 ### Requirement: A past commit has its baseline and no errors of PHPStan
 The `static_analysis` of a module in a document of a past commit SHALL have null `errors`, also when `mortise.json` of the commit names a report, and `baseline` from the baseline of that commit.
 

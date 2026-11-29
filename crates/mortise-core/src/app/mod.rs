@@ -15,6 +15,7 @@ use crate::modules::code::propose_codes;
 use crate::modules::composer::{Lock, Version};
 use crate::modules::git::{self, CoChange, Git};
 use crate::modules::in_folder;
+use crate::modules::junit::{self, TestDurationFault, TestDurationRead};
 use crate::modules::kind::Kinds;
 use crate::modules::layout::Layout;
 use crate::modules::module::{Module, ModuleState, ReadCache, find_modules};
@@ -189,6 +190,9 @@ pub struct AppSnapshot {
     /// link, and for a report given to the read. The window watches it.
     #[serde(default)]
     pub static_analysis_report: Option<PathBuf>,
+    /// Why no test duration was read. Empty when the read took none.
+    #[serde(default)]
+    pub test_duration_faults: Vec<TestDurationFault>,
     /// The keys under `rules` in `mortise.json` that this version does not know, so that
     /// a newer version may report more.
     #[serde(default)]
@@ -476,6 +480,8 @@ pub struct ReadOptions {
     pub statement_lines: bool,
     /// What the read takes from PHPStan. Nothing, unless the caller asks.
     pub static_analysis: StaticAnalysisRead,
+    /// What the read takes from a JUnit report. Nothing, unless the caller asks.
+    pub test_durations: TestDurationRead,
 }
 
 impl Default for ReadOptions {
@@ -489,6 +495,7 @@ impl Default for ReadOptions {
             no_coverage: false,
             statement_lines: false,
             static_analysis: StaticAnalysisRead::default(),
+            test_durations: TestDurationRead::default(),
         }
     }
 }
@@ -562,6 +569,7 @@ pub fn read_app_cached(
         coverage: in_file,
         coverage_ignored,
         phpstan: phpstan_in_file,
+        tests: tests_in_file,
         unknown_rules,
     } = rules::load_file(&root);
     // `mortise check` without flags takes coverage from `mortise.json` only, never from
@@ -767,6 +775,7 @@ pub fn read_app_cached(
                 coverage: coverage_of(report.as_ref(), folder),
                 static_analysis: None,
                 patch_coverage: None,
+                test_duration_ms: None,
                 churn: churn.get(folder).copied(),
                 uncommitted,
             },
@@ -778,6 +787,8 @@ pub fn read_app_cached(
         &options.static_analysis,
         phpstan_in_file,
     );
+    let test_duration_faults =
+        junit::read(&root, &mut modules, &options.test_durations, tests_in_file);
 
     let findings = findings::find(&Subject {
         root: &root,
@@ -870,6 +881,7 @@ pub fn read_app_cached(
         coverage_ignored,
         static_analysis_faults,
         static_analysis_report,
+        test_duration_faults,
         unknown_rules,
         findings,
         check_findings,

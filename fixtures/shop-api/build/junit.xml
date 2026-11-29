@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites>
+  <testsuite name="/var/www/html/phpunit.xml" tests="7" assertions="9" errors="0" failures="1" skipped="0" time="5.244500">
+    <testsuite name="Modules" tests="5" assertions="7" errors="0" failures="1" skipped="0" time="0.244500">
+      <testsuite name="Modules\Billing\Tests\Unit\InvoiceTest" file="/var/www/html/Modules/Billing/tests/Unit/InvoiceTest.php" tests="2" assertions="2" errors="0" failures="0" skipped="0" time="0.042500">
+        <testcase name="test_total_adds_the_lines" file="/var/www/html/Modules/Billing/tests/Unit/InvoiceTest.php" line="12" class="Modules\Billing\Tests\Unit\InvoiceTest" classname="Modules.Billing.Tests.Unit.InvoiceTest" assertions="1" time="0.012500"/>
+        <testcase name="test_paid_invoice_is_closed" file="/var/www/html/Modules/Billing/tests/Unit/InvoiceTest.php" line="20" class="Modules\Billing\Tests\Unit\InvoiceTest" classname="Modules.Billing.Tests.Unit.InvoiceTest" assertions="1" time="0.030000">
+          <failure type="PHPUnit\Framework\ExpectationFailedException">Failed asserting that false is true.</failure>
+        </testcase>
+      </testsuite>
+      <testsuite name="Modules\Billing\Tests\Feature\InvoiceApiTest" file="/var/www/html/Modules/Billing/tests/Feature/InvoiceApiTest.php" tests="2" assertions="4" errors="0" failures="0" skipped="0" time="0.200500">
+        <testsuite name="Modules\Billing\Tests\Feature\InvoiceApiTest::test_lists_invoices" tests="2" assertions="4" errors="0" failures="0" skipped="0" time="0.200500">
+          <testcase name="test_lists_invoices with data set &quot;paid&quot;" file="/var/www/html/Modules/Billing/tests/Feature/InvoiceApiTest.php" line="15" class="Modules\Billing\Tests\Feature\InvoiceApiTest" classname="Modules.Billing.Tests.Feature.InvoiceApiTest" assertions="2" time="0.100400"/>
+          <testcase name="test_lists_invoices with data set &quot;open&quot;" file="/var/www/html/Modules/Billing/tests/Feature/InvoiceApiTest.php" line="15" class="Modules\Billing\Tests\Feature\InvoiceApiTest" classname="Modules.Billing.Tests.Feature.InvoiceApiTest" assertions="2" time="0.100100"/>
+        </testsuite>
+      </testsuite>
+      <testsuite name="Modules\Catalog\Tests\Unit\ProductTest" file="/var/www/html/Modules/Catalog/tests/Unit/ProductTest.php" tests="2" assertions="2" errors="0" failures="0" skipped="0" time="0.001500">
+        <testcase name="test_price_is_positive" file="/var/www/html/Modules/Catalog/tests/Unit/ProductTest.php" line="9" class="Modules\Catalog\Tests\Unit\ProductTest" classname="Modules.Catalog.Tests.Unit.ProductTest" assertions="1" time="0.001450"/>
+        <testcase name="test_price_has_a_currency" file="/var/www/html/Modules/Catalog/tests/Unit/ProductTest.php" line="15" class="Modules\Catalog\Tests\Unit\ProductTest" classname="Modules.Catalog.Tests.Unit.ProductTest" assertions="1" time="0.000050"/>
+      </testsuite>
+    </testsuite>
+    <testsuite name="Feature" tests="1" assertions="1" errors="0" failures="0" skipped="0" time="5.000000">
+      <testsuite name="Tests\Feature\ExampleTest" file="/var/www/html/tests/Feature/ExampleTest.php" tests="1" assertions="1" errors="0" failures="0" skipped="0" time="5.000000">
+        <testcase name="test_the_home_page_answers" file="/var/www/html/tests/Feature/ExampleTest.php" line="10" class="Tests\Feature\ExampleTest" classname="Tests.Feature.ExampleTest" assertions="1" time="5.000000"/>
+      </testsuite>
+    </testsuite>
+  </testsuite>
+</testsuites>

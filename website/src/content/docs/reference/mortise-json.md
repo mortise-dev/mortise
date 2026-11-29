@@ -38,6 +38,9 @@ without a command.
     },
     "phpstan": {
         "report": "build/phpstan.json"
+    },
+    "tests": {
+        "junit": "build/junit.xml"
     }
 }
 ```
@@ -60,6 +63,8 @@ without a command.
 | `coverage.report` | string | None: the **Coverage report** of Settings, else `phpunit.xml` and the usual places | The clover report, as a relative path inside the app folder. Another path is not opened |
 | `phpstan` | object | None | What the window and `mortise push` read of PHPStan. `mortise check` does not read it |
 | `phpstan.report` | string | None: no errors are read | The report that `phpstan analyse --error-format=json` wrote, as a relative path inside the app folder. Another path is not opened. The flag `--phpstan` of [`mortise push`](/mortise/reference/command-line/#mortise-push) wins over it |
+| `tests` | object | None | What `mortise push` reads of the tests. The window and `mortise check` do not read it |
+| `tests.junit` | string | None: no test durations are read | The JUnit report that `phpunit --log-junit` or `pest --log-junit` wrote, as a relative path inside the app folder. Another path is not opened. The flag `--junit` of [`mortise push`](/mortise/reference/command-line/#mortise-push) wins over it |
 
 A folder name matches the first part of the class name after the namespace of the module, ignoring
 case. `Contracts\PaymentGateway` is in the folder `Contracts`. A class directly in the namespace of
@@ -145,6 +150,7 @@ A report outside the app folder is named with `--coverage`, or with **Coverage r
 | Is not a JSON object, or its `rules` or `ci` cannot be read | The defaults, for the rules, `ci` and `coverage`. The Boundary tab says "mortise.json is not valid: `<message>`. The default rules apply until it is corrected." `mortise check` says the same on standard error |
 | Has a `coverage` that cannot be read, or a limit over 100 | The rules and `ci` as read. `coverage` is ignored: the window's settings apply. The Boundary tab says "The coverage block of mortise.json is ignored: `<message>`. Coverage comes from Settings until it is corrected." `mortise check` says so on standard error |
 | Has a `phpstan` that cannot be read | The rules, `ci` and `coverage` as read. `phpstan` is ignored. `mortise push` says so on standard error and sends no errors of PHPStan, unless `--phpstan` gives the report |
+| Has a `tests` that cannot be read | The rules, `ci`, `coverage` and `phpstan` as read. `tests` is ignored. `mortise push` says so on standard error and sends no test durations, unless `--junit` gives the report |
 
 `rules`, `rules.public-surface-only`, `rules.allowed-use`, `rules.allowed-use.modules`, `ci` and
 `coverage` must each be a JSON object. A list in their place makes the file invalid. So does a list of

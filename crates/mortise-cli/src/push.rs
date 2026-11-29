@@ -10,8 +10,8 @@ use std::path::{Path, PathBuf};
 
 use mortise_core::{
     CoverageSettings, NoPatchCoverage, PushCi, PushContext, PushGit, ReadCache, ReadError,
-    ReadOptions, Repository, RulesSource, StaticAnalysisRead, byte_limit, commit_time,
-    push_document, read_app_cached, read_patch_coverage, read_repository,
+    ReadOptions, Repository, RulesSource, StaticAnalysisRead, TestDurationRead, byte_limit,
+    commit_time, push_document, read_app_cached, read_patch_coverage, read_repository,
 };
 
 use crate::github::{self, GitHub};
@@ -30,6 +30,8 @@ pub(crate) struct Options {
     pub(crate) coverage: Vec<PathBuf>,
     /// The JSON report of PHPStan, relative to the current folder. Wins over `mortise.json`.
     pub(crate) phpstan: Option<PathBuf>,
+    /// The JUnit report, relative to the current folder. Wins over `mortise.json`.
+    pub(crate) junit: Option<PathBuf>,
     /// The environment this run deploys to.
     pub(crate) environment: Option<String>,
     /// Build and print the document; send nothing.
@@ -110,6 +112,9 @@ pub(crate) fn run(options: &Options) -> u8 {
         static_analysis: StaticAnalysisRead::All {
             report: options.phpstan.as_ref().map(given),
         },
+        test_durations: TestDurationRead::Report {
+            report: options.junit.as_ref().map(given),
+        },
         statement_lines: true,
         ..ReadOptions::default()
     };
@@ -137,6 +142,9 @@ pub(crate) fn run(options: &Options) -> u8 {
     }
     for fault in &app.static_analysis_faults {
         say(&strings::static_analysis_fault(fault, None));
+    }
+    for fault in &app.test_duration_faults {
+        say(&strings::test_duration_fault(fault));
     }
 
     let repository = read_repository(&app.root);

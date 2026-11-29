@@ -72,6 +72,7 @@ pub use modules::clover::Coverage;
 pub use modules::code::{ALL_CODE, propose_codes, propose_monogram};
 pub use modules::composer::Version;
 pub use modules::git::{CHURN_DAYS, Churn, CoChange, Git};
+pub use modules::junit::{TestDurationFault, TestDurationRead};
 pub use modules::kind::{OTHER, TESTS};
 pub use modules::layout::{Layout, LayoutKey, read_layout};
 pub use modules::module::{KindCount, Manifest, Module, ModuleState, Progress, ReadCache};
