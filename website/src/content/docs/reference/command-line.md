@@ -134,8 +134,9 @@ is not sent. `backfill` is `null`: only [`mortise backfill`](#mortise-backfill) 
 
 `modules[].public_classes` lists the classes, interfaces, traits and enums that a module declares
 outside its tests and that another module may name under the rule public surface only: by the
-`surface` key of its `module.json`, or else by the public folders. Each entry is a full class name,
-also when no other module names the class yet. The list holds no path and no line. An internal class
+`surface` key of its `module.json`, or else by the public folders. Each entry is a full class name
+in the spelling of its declaration, also when no other module names the class yet. A class declared
+in two cases is listed once. The list holds no path and no line. An internal class
 that no module names is not sent. The member is `null` when the rule is off, when the module is off,
 and when the module has more than 1,000 public classes or one name is longer than 1,024 characters.
 An empty list means that the module offers no class.
