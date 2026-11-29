@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use mortise_core::{
-    AcceptedSurface, Proposal, ScanCounts, SurfaceKind, SurfaceScan, Typed, read_app,
+    AcceptedSurface, Proposal, Reference, ScanCounts, SurfaceKind, SurfaceScan, Typed, read_app,
 };
 
 fn shop_api() -> PathBuf {
@@ -155,6 +155,35 @@ fn a_class_that_is_used_from_outside_is_shown_and_not_proposed() {
     // 2 contracts, 3 events, 1 other class, 2 route patterns, 2 commands.
     assert_eq!(proposal.found(), 10);
     assert_eq!(proposal.proposed(), 9);
+
+    // A reference in another case is the same class, under the name of the declaration.
+    let mut app = read_app(&shop_api()).unwrap();
+    let link = app
+        .links
+        .iter_mut()
+        .find(|link| link.from == "Checkout" && link.to == "Billing")
+        .unwrap();
+    for class in [
+        r"modules\billing\models\invoice",
+        r"modules\billing\contracts\paymentgateway",
+    ] {
+        link.refs.push(Reference {
+            file: "Modules/Checkout/app/Other.php".to_owned(),
+            line: 1,
+            class: class.to_owned(),
+            internal: false,
+        });
+    }
+    let mut scan = SurfaceScan::start(&app, "Billing").unwrap();
+    assert_eq!(scan.counts().used_classes, 3);
+    while !scan.step(100) {}
+    let proposal = scan.finish(Some(&routes()), &scheduled());
+    assert_eq!(proposal.found(), 10);
+    assert_eq!(
+        names(&proposal, SurfaceKind::OtherClass),
+        [r"Modules\Billing\Models\Invoice"]
+    );
+    assert_eq!(proposal.entries[0].used_by, [("Checkout".to_owned(), 2)]);
 }
 
 #[test]

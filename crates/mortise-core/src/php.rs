@@ -413,21 +413,25 @@ pub(crate) fn analyze(source: &[u8]) -> Analysis {
     };
     reader.walk_program(program, &mut ());
 
-    // One entry per class: the first line that names it.
-    let declared: HashSet<&str> = reader
+    // One entry per class: the first line that names it, in the spelling of that line.
+    // A PHP name is the same class in any ASCII case.
+    let declared: HashSet<String> = reader
         .declares
         .iter()
-        .map(|declared| declared.class.as_str())
+        .map(|declared| declared.class.to_ascii_lowercase())
         .collect();
-    let mut first: HashMap<&str, u32> = HashMap::new();
+    let mut first: HashMap<String, (u32, &str)> = HashMap::new();
     for found in &reader.found {
-        let line = first.entry(found.class.as_str()).or_insert(found.line);
-        *line = (*line).min(found.line);
+        let named = (found.line, found.class.as_str());
+        let kept = first
+            .entry(found.class.to_ascii_lowercase())
+            .or_insert(named);
+        *kept = (*kept).min(named);
     }
     let mut refs: Vec<ClassRef> = first
         .into_iter()
-        .filter(|(class, _)| !declared.contains(class))
-        .map(|(class, line)| ClassRef {
+        .filter(|(folded, _)| !declared.contains(folded))
+        .map(|(_, (line, class))| ClassRef {
             class: class.to_owned(),
             line,
         })
@@ -883,7 +887,7 @@ final class InvoiceSync extends BaseSync implements Shipping\RateCalculator
 
     public function sync(?Invoice $invoice, namespace\Options $options): Issued|InvoicePaid
     {
-        $paid = new InvoicePaid(1);
+        $paid = new invoicepaid(1) ?? new \modules\checkout\services\INVOICESYNC();
         if ($invoice instanceof \Modules\Billing\Models\CreditNote) {
             return \Modules\Inventory\Stock::reserve();
         }

@@ -27,6 +27,13 @@ A class SHALL belong to the module with the longest namespace that the class nam
 - **WHEN** one module has the namespace `Acme\Shared` and another `Acme\SHARED`
 - **THEN** `Acme\SHARED\Contracts\B` belongs to the second module
 
+### Requirement: A file names a class once in any case
+A file that names one class in two cases SHALL make one reference, at the first line that names it and in the spelling of that line.
+
+#### Scenario: One class in two cases in one file
+- **WHEN** a file of Checkout names `Modules\Billing\Models\Invoice` on line 5 and `modules\billing\Models\Invoice` on line 9
+- **THEN** the file makes one reference, on line 5, in the spelling of line 5
+
 ### Requirement: A rule finding counts only when its modules are on
 A link SHALL make a rule finding only when both of its modules are on. A circle SHALL make a finding only when every module in it is on. A module counts as on unless the statuses file turns it off, so a module whose state is unknown counts as on. Boundary MUST still draw a link to or from a module that is off, in the off style.
 

@@ -543,9 +543,18 @@ pub struct SurfaceScan {
     files: Vec<(PathBuf, String)>,
     next: usize,
     found: Vec<Found>,
-    /// Each class of the module that another module uses, with the files that use
-    /// it by the module they are in.
-    used: BTreeMap<String, BTreeMap<String, BTreeSet<String>>>,
+    /// Each class of the module that another module uses, by its name in lower case:
+    /// a PHP name is the same class in any ASCII case.
+    used: BTreeMap<String, Used>,
+}
+
+/// One class of the module that another module uses.
+#[derive(Default)]
+struct Used {
+    /// The class as the first reference spells it.
+    name: String,
+    /// The files that use it, by the module they are in.
+    by: BTreeMap<String, BTreeSet<String>>,
 }
 
 impl SurfaceScan {
@@ -560,11 +569,17 @@ impl SurfaceScan {
             .collect();
 
         // Classes that other modules use: the links Mortise already has.
-        let mut used: BTreeMap<String, BTreeMap<String, BTreeSet<String>>> = BTreeMap::new();
+        let mut used: BTreeMap<String, Used> = BTreeMap::new();
         for link in app.links.iter().filter(|link| link.to == module) {
             for reference in &link.refs {
-                used.entry(reference.class.clone())
-                    .or_default()
+                let class = used
+                    .entry(reference.class.to_ascii_lowercase())
+                    .or_default();
+                if class.name.is_empty() {
+                    class.name.clone_from(&reference.class);
+                }
+                class
+                    .by
                     .entry(link.from.clone())
                     .or_default()
                     .insert(reference.file.clone());
@@ -618,7 +633,7 @@ impl SurfaceScan {
         let files: BTreeSet<&String> = self
             .used
             .values()
-            .flat_map(|users| users.values().flatten())
+            .flat_map(|class| class.by.values().flatten())
             .collect();
         ScanCounts {
             used_classes: self.used.len(),
@@ -641,9 +656,10 @@ impl SurfaceScan {
         let users = |class: &str| -> Vec<(String, usize)> {
             let mut users: Vec<(String, usize)> = self
                 .used
-                .get(class)
-                .map(|users| {
-                    users
+                .get(&class.to_ascii_lowercase())
+                .map(|class| {
+                    class
+                        .by
                         .iter()
                         .map(|(module, files)| (module.clone(), files.len()))
                         .collect()
@@ -681,24 +697,25 @@ impl SurfaceScan {
             .map(|found| class_entry(SurfaceKind::Event, found))
             .collect();
         // A class another module uses that is neither: shown, and not proposed.
-        let listed: BTreeSet<&str> = contracts
+        let listed: BTreeSet<String> = contracts
             .iter()
             .chain(&events)
-            .map(|entry| entry.name.as_str())
+            .map(|entry| entry.name.to_ascii_lowercase())
             .collect();
         let others: Vec<SurfaceEntry> = self
             .used
-            .keys()
-            .filter(|class| !listed.contains(class.as_str()))
-            .map(|class| {
-                let mut entry = SurfaceEntry::new(SurfaceKind::OtherClass, class.clone());
-                entry.folder = self
+            .iter()
+            .filter(|(folded, _)| !listed.contains(*folded))
+            .map(|(folded, class)| {
+                // The spelling of the declaration, when the module declares the class.
+                let found = self
                     .found
                     .iter()
-                    .find(|found| &found.class == class)
-                    .map(|found| found.folder.clone())
-                    .unwrap_or_default();
-                entry.used_by = users(class);
+                    .find(|found| found.class.eq_ignore_ascii_case(folded));
+                let name = found.map_or(&class.name, |found| &found.class);
+                let mut entry = SurfaceEntry::new(SurfaceKind::OtherClass, name.clone());
+                entry.folder = found.map(|found| found.folder.clone()).unwrap_or_default();
+                entry.used_by = users(name);
                 entry.proposed = false;
                 entry
             })
