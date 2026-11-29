@@ -87,6 +87,13 @@ Each document SHALL carry the commit, its committer date as `git.committed_at`, 
 - **WHEN** a module had 3 commits in the 30 days before a past commit, all older than 30 days now
 - **THEN** the document of that commit gives the module 3 commits
 
+### Requirement: A past commit has no patch coverage
+The `patch_coverage` of each module in a document of a past commit SHALL be null: a past commit is no pull request.
+
+#### Scenario: A commit of shop-api
+- **WHEN** `mortise backfill` sends a past commit of shop-api
+- **THEN** Billing has null `patch_coverage` in its document
+
 ### Requirement: A past commit has its baseline and no errors of PHPStan
 The `static_analysis` of a module in a document of a past commit SHALL have null `errors`, also when `mortise.json` of the commit names a report, and `baseline` from the baseline of that commit.
 

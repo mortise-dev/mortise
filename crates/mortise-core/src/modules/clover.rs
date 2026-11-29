@@ -35,6 +35,9 @@ pub(crate) struct FileCoverage {
     /// on the machine that ran the tests, which can be a container.
     pub(crate) path: String,
     pub(crate) coverage: Coverage,
+    /// The lines of the file that the report lists as a statement: the number of the
+    /// line, and whether a test ran it. Empty when the report has no lines.
+    pub(crate) lines: Vec<(u32, bool)>,
 }
 
 /// Finds the clover report of an app: the file `phpunit.xml` names, or one of the
@@ -82,14 +85,19 @@ fn report_in_phpunit_config(xml: &[u8]) -> Option<String> {
     }
 }
 
-/// Reads the statements of every file in a clover report. A report that is not
-/// valid XML gives what was read before the fault, and the fault. So does a file
-/// without a `coverage` element, which is no clover report.
-pub(crate) fn read_report(xml: &[u8]) -> (Vec<FileCoverage>, Option<String>) {
+/// Reads the statements of every file in a clover report, and with `keep_lines` the
+/// statement lines of each file too. A report that is not valid XML gives what was read
+/// before the fault, and the fault. So does a file without a `coverage` element, which
+/// is no clover report.
+pub(crate) fn read_report(xml: &[u8], keep_lines: bool) -> (Vec<FileCoverage>, Option<String>) {
     let mut reader = Reader::from_reader(xml);
-    let mut files = Vec::new();
+    let mut files: Vec<FileCoverage> = Vec::new();
     // The file being read, and how deep inside it the reader is.
     let mut file: Option<(String, usize)> = None;
+    // The statement lines of that file, until its metrics are read. PHPUnit writes the
+    // lines first. A report that writes the metrics first adds its lines to the file.
+    let mut lines: Vec<(u32, bool)> = Vec::new();
+    let mut listed = false;
     let mut clover = false;
     loop {
         let event = match reader.read_event() {
@@ -101,9 +109,15 @@ pub(crate) fn read_report(xml: &[u8]) -> (Vec<FileCoverage>, Option<String>) {
             Event::Start(tag) if tag.name().as_ref() == "coverage" => clover = true,
             Event::Start(tag) if tag.name().as_ref() == "file" => {
                 file = attribute(&tag, "name").map(|name| (name.replace('\\', "/"), 0));
+                lines.clear();
+                listed = false;
             }
-            Event::Start(_) => {
+            Event::Start(tag) => {
                 if let Some((_, depth)) = &mut file {
+                    // `<line ...></line>` is the same line as `<line .../>`.
+                    if *depth == 0 && keep_lines && tag.name().as_ref() == "line" {
+                        statement(&tag, &mut files, &mut lines, listed);
+                    }
                     *depth += 1;
                 }
             }
@@ -127,7 +141,14 @@ pub(crate) fn read_report(xml: &[u8]) -> (Vec<FileCoverage>, Option<String>) {
                             covered: number("coveredstatements"),
                             statements: number("statements"),
                         },
+                        lines: std::mem::take(&mut lines),
                     });
+                    listed = true;
+                }
+            }
+            Event::Empty(tag) if keep_lines && tag.name().as_ref() == "line" => {
+                if let Some((_, 0)) = &file {
+                    statement(&tag, &mut files, &mut lines, listed);
                 }
             }
             _ => {}
@@ -135,6 +156,30 @@ pub(crate) fn read_report(xml: &[u8]) -> (Vec<FileCoverage>, Option<String>) {
     }
     let fault = (!clover).then(|| "it has no coverage element".to_owned());
     (files, fault)
+}
+
+/// Keeps `tag`, a line of the file being read, when it holds a statement: in the file
+/// already pushed when its metrics were `listed`, else in `lines`. A line of type
+/// `method` is the first line of a method, and no statement.
+fn statement(
+    tag: &BytesStart<'_>,
+    files: &mut [FileCoverage],
+    lines: &mut Vec<(u32, bool)>,
+    listed: bool,
+) {
+    if attribute(tag, "type").as_deref() != Some("stmt") {
+        return;
+    }
+    let Some(number) = attribute(tag, "num").and_then(|num| num.parse().ok()) else {
+        return;
+    };
+    let ran = attribute(tag, "count")
+        .and_then(|count| count.parse::<u64>().ok())
+        .is_some_and(|count| count > 0);
+    match files.last_mut() {
+        Some(file) if listed => file.lines.push((number, ran)),
+        _ => lines.push((number, ran)),
+    }
 }
 
 fn attribute(tag: &BytesStart<'_>, name: &str) -> Option<String> {
@@ -156,12 +201,16 @@ mod tests {
       <class name="Modules\Billing\Models\Invoice" namespace="global">
         <metrics complexity="3" methods="2" coveredmethods="1" statements="99" coveredstatements="1" elements="12" coveredelements="9"/>
       </class>
+      <line num="9" type="method" name="total" count="4"/>
       <line num="12" type="stmt" count="1"/>
+      <line num="13" type="stmt" count="0"/>
+      <line num="14" type="stmt" count="2"></line>
       <metrics loc="40" ncloc="30" classes="1" methods="2" coveredmethods="1" statements="10" coveredstatements="8" elements="12" coveredelements="9"/>
     </file>
     <package name="Modules\Checkout">
       <file name="C:\code\shop\Modules\Checkout\app\Services\Cart.php">
         <metrics loc="20" statements="4" coveredstatements="1"/>
+        <line num="7" type="stmt" count="3"/>
       </file>
     </package>
     <metrics files="2" statements="14" coveredstatements="9"/>
@@ -170,8 +219,12 @@ mod tests {
 
     #[test]
     fn reads_the_statements_of_each_file_and_not_of_its_classes() {
-        let (files, fault) = read_report(REPORT.as_bytes());
+        let (files, fault) = read_report(REPORT.as_bytes(), true);
         assert_eq!(fault, None);
+        // A read that does not ask for the lines keeps none.
+        let (counts, _) = read_report(REPORT.as_bytes(), false);
+        assert!(counts.iter().all(|file| file.lines.is_empty()));
+        assert_eq!(counts[0].coverage, files[0].coverage);
         assert_eq!(
             files,
             [
@@ -181,6 +234,8 @@ mod tests {
                         covered: 8,
                         statements: 10
                     },
+                    // A line of type `method` is no statement.
+                    lines: vec![(12, true), (13, false), (14, true)],
                 },
                 FileCoverage {
                     path: "C:/code/shop/Modules/Checkout/app/Services/Cart.php".into(),
@@ -188,6 +243,8 @@ mod tests {
                         covered: 1,
                         statements: 4
                     },
+                    // The lines of a report that writes the metrics first.
+                    lines: vec![(7, true)],
                 },
             ]
         );
@@ -196,11 +253,11 @@ mod tests {
     #[test]
     fn a_broken_report_gives_what_was_read_and_the_fault() {
         let broken = REPORT.replace("</file>\n    <package", "</fil>\n    <package");
-        let (files, fault) = read_report(broken.as_bytes());
+        let (files, fault) = read_report(broken.as_bytes(), false);
         assert_eq!(files.len(), 1);
         assert!(fault.is_some());
         for not_clover in [&b"not xml at all"[..], b"", b"<phpunit/>"] {
-            let (files, fault) = read_report(not_clover);
+            let (files, fault) = read_report(not_clover, false);
             assert!(files.is_empty());
             assert_eq!(fault.as_deref(), Some("it has no coverage element"));
         }

@@ -93,6 +93,11 @@ pub struct Module {
     /// took neither, or found neither a report nor a baseline.
     #[serde(default)]
     pub static_analysis: Option<StaticAnalysis>,
+    /// Of the statements on the lines that a pull request adds or changes in the module,
+    /// how many the coverage report lists and how many of them a test ran. Only
+    /// `mortise push` sets it. `None` when it was not computed.
+    #[serde(default)]
+    pub patch_coverage: Option<Coverage>,
     /// Commits in git. `None` when the app is not in a repository.
     pub churn: Option<Churn>,
     /// Files of the module that git cannot restore: changed, staged, added,

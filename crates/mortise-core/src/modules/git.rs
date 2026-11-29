@@ -179,6 +179,188 @@ pub(crate) fn export(root: &Path, tree: &str, into: &Path, index: &Path, no_hook
     command.status().is_ok_and(|status| status.success())
 }
 
+/// The lines of each file that a pull request adds or changes, by the path of the file
+/// relative to the app folder: the first and the last line of each run of such lines, in
+/// rising order. The numbers are those of the file at the head.
+#[cfg(feature = "push")]
+pub(crate) type AddedLines = BTreeMap<String, Vec<(u32, u32)>>;
+
+/// The lines that `head` adds or changes against `base`, in the files under the app
+/// folder `root` that `keep` takes. Both are full SHAs. The lines are compared with the
+/// commit where the history of `head` left that of `base`, so a change on the base branch
+/// is no change of the pull request. A deleted line and a deleted file give nothing.
+///
+/// `None` when the clone lacks a commit, the history between the two, or the contents of
+/// a file that changed. Git downloads nothing for this.
+#[cfg(feature = "push")]
+pub(crate) fn added_lines(
+    root: &Path,
+    base: &str,
+    head: &str,
+    keep: impl Fn(&str) -> bool,
+) -> Option<AddedLines> {
+    use std::io::BufRead;
+
+    // Only a SHA reaches git: another text could read as an option.
+    let sha = |text: &str| !text.is_empty() && text.bytes().all(|b| b.is_ascii_hexdigit());
+    if !sha(base) || !sha(head) {
+        return None;
+    }
+    // The commits that the document names, not ones that stand in for them.
+    let start = git_local(root, &["--no-replace-objects", "merge-base", base, head])?;
+    let mut command = command(
+        root,
+        &[
+            "--no-replace-objects",
+            "diff",
+            // The changed lines only, each run of them as its own hunk.
+            "--unified=0",
+            "--inter-hunk-context=0",
+            // A moved file counts as added, as for the commits per module. Finding a
+            // rename compares file contents.
+            "--no-renames",
+            // A deleted file has no line at the head. A link that became a file, or a file
+            // that became a link, is a deleted file and an added one.
+            "--diff-filter=AMT",
+            // Every file gets its lines, also one that `.gitattributes` marks `-diff`.
+            "--text",
+            // No setting of the computer starts a program or changes what is printed.
+            "--no-ext-diff",
+            "--no-textconv",
+            "--no-color",
+            "--ignore-submodules=all",
+            "--src-prefix=a/",
+            "--dst-prefix=b/",
+            // The files of the app folder, by their path from it.
+            "--relative",
+            start.trim(),
+            head,
+            "--",
+        ],
+    );
+    command
+        // This variable could add lines of context around each change.
+        .env_remove("GIT_DIFF_OPTS")
+        .env("GIT_NO_LAZY_FETCH", "1")
+        .env("GIT_ALLOW_PROTOCOL", "none")
+        .stdout(Stdio::piped());
+    let mut child = command.spawn().ok()?;
+    // The diff of a large pull request is read line by line and never held as a whole.
+    let mut diff = std::io::BufReader::new(child.stdout.take()?);
+    let mut added = AddedLines::new();
+    // The file of the hunks being read, when `keep` takes it.
+    let mut file: Option<String> = None;
+    // The lines of the hunk that are still to come. A line of a file can read as a
+    // header of the diff, so the lines of a hunk are counted, not looked at.
+    let mut in_hunk = 0_u64;
+    let mut line = Vec::new();
+    loop {
+        line.clear();
+        match diff.read_until(b'\n', &mut line) {
+            Ok(0) => break,
+            Ok(_) => {}
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+        if in_hunk > 0 {
+            // `\ No newline at end of file` is no line of the file.
+            if !line.starts_with(b"\\") {
+                in_hunk -= 1;
+            }
+        } else if let Some(path) = line.strip_prefix(b"+++ ") {
+            // Git puts a tab after a name with a space in it, and quotes a name with a
+            // quote, a backslash, a tab or a line break in it.
+            let path = String::from_utf8_lossy(path);
+            let path = path.trim_end_matches(['\n', '\r']);
+            let path = path.strip_suffix('\t').unwrap_or(path);
+            let path = unquote(path);
+            file = path
+                .strip_prefix("b/")
+                .filter(|path| keep(path))
+                .map(str::to_owned);
+        } else if let Some((removed, first, count)) = hunk(&line) {
+            in_hunk = u64::from(removed) + u64::from(count);
+            if let Some(file) = &file
+                && count > 0
+            {
+                let last = first.saturating_add(count - 1);
+                added.entry(file.clone()).or_default().push((first, last));
+            }
+        }
+    }
+    child
+        .wait()
+        .is_ok_and(|status| status.success())
+        .then_some(added)
+}
+
+/// `path` as git quotes it in a header of a diff: between `"`, with `\` before a quote, a
+/// backslash and a control character, and the bytes of other characters in octal, such
+/// as `\303\251`. A path without quotes is as it is.
+#[cfg(feature = "push")]
+fn unquote(path: &str) -> std::borrow::Cow<'_, str> {
+    let Some(inner) = path
+        .strip_prefix('"')
+        .and_then(|path| path.strip_suffix('"'))
+    else {
+        return path.into();
+    };
+    let mut bytes = Vec::with_capacity(inner.len());
+    let mut rest = inner.bytes();
+    while let Some(byte) = rest.next() {
+        if byte != b'\\' {
+            bytes.push(byte);
+            continue;
+        }
+        let escaped = match rest.next() {
+            Some(b'a') => 0x07,
+            Some(b'b') => 0x08,
+            Some(b't') => b'\t',
+            Some(b'n') => b'\n',
+            Some(b'v') => 0x0b,
+            Some(b'f') => 0x0c,
+            Some(b'r') => b'\r',
+            Some(digit @ b'0'..=b'7') => {
+                let mut value = u32::from(digit - b'0');
+                for _ in 0..2 {
+                    match rest.clone().next() {
+                        Some(digit @ b'0'..=b'7') => {
+                            rest.next();
+                            value = value * 8 + u32::from(digit - b'0');
+                        }
+                        _ => break,
+                    }
+                }
+                value as u8
+            }
+            Some(other) => other,
+            None => break,
+        };
+        bytes.push(escaped);
+    }
+    String::from_utf8_lossy(&bytes).into_owned().into()
+}
+
+/// The header of a hunk, `@@ -12,3 +14,2 @@`: how many lines it removes, the first line
+/// it adds and how many lines it adds. A count that is left out is 1.
+#[cfg(feature = "push")]
+fn hunk(line: &[u8]) -> Option<(u32, u32, u32)> {
+    let line = std::str::from_utf8(line.strip_prefix(b"@@ -")?).ok()?;
+    let (old, rest) = line.split_once(" +")?;
+    let (new, _) = rest.split_once(" @@")?;
+    let range = |range: &str| -> Option<(u32, u32)> {
+        match range.split_once(',') {
+            Some((first, count)) => Some((first.parse().ok()?, count.parse().ok()?)),
+            None => Some((range.parse().ok()?, 1)),
+        }
+    };
+    let ((_, removed), (first, count)) = (range(old)?, range(new)?);
+    Some((removed, first, count))
+}
+
 /// Reads the branch and commit of the app in `root`.
 pub(crate) fn read(root: &Path) -> Git {
     let started = crate::program::command("git")

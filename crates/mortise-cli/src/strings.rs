@@ -260,8 +260,20 @@ pub const FORK_WITHOUT_TOKEN: &str = "mortise: this pull request comes from a fo
      gives such a run no secrets, so MORTISE_TOKEN is not set. Nothing was sent; the build goes on.";
 
 /// Not in the spec. The clone has only a part of the history.
-pub const SHALLOW_CLONE: &str = "mortise: shallow clone: commits per module are not sent. \
-     Set `fetch-depth: 0` on `actions/checkout`.";
+pub const SHALLOW_CLONE: &str = "mortise: shallow clone: commits per module and the \
+     coverage of the changed lines are not sent. Set `fetch-depth: 0` on `actions/checkout`.";
+
+/// Not in the spec. Git cannot give the lines that the pull request changes.
+pub fn no_patch_diff(base: &str) -> String {
+    format!(
+        "mortise: git cannot compare the checkout with the base commit {base}, so the coverage \
+         of the changed lines is not sent. Fetch the base branch with the contents of its files."
+    )
+}
+
+/// Not in the spec. The coverage report has counts for each file and no lines.
+pub const NO_PATCH_LINES: &str = "mortise: the coverage report lists no line as a statement, \
+     so the coverage of the changed lines is not sent. Write the report with PHPUnit, as Clover.";
 
 pub const NO_EVENT_FILE: &str = "mortise: GITHUB_EVENT_PATH is not set on a pull request run, \
      so the pull request is unknown. Give --pull-request, --base-branch and --base-commit.";

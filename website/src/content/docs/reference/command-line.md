@@ -125,10 +125,10 @@ It sends no source code, nothing from `.env` and no absolute path. Paths are rel
 | `--repository <owner/name>` | Default: `GITHUB_REPOSITORY` |
 
 A flag wins over the environment. `app_path`, the app folder relative to the top of the git
-repository, and `shallow` always come from git. On a shallow clone the commits per module and the
-pairs of modules that change together are left out, and the tool prints one notice: "shallow clone:
-commits per module are not sent. Set `fetch-depth: 0` on `actions/checkout`." It still sends the
-document and exits 0.
+repository, and `shallow` always come from git. On a shallow clone the commits per module, the
+pairs of modules that change together and the coverage of the changed lines are left out, and the
+tool prints one notice: "shallow clone: commits per module and the coverage of the changed lines are
+not sent. Set `fetch-depth: 0` on `actions/checkout`." It still sends the document and exits 0.
 
 `git.committed_at` is the committer date of the commit that the document names, in UTC, such as
 `2026-11-24T14:01:52Z`. It is `null` when the repository does not hold that commit. The author date
@@ -187,6 +187,41 @@ of the two modules uses the other. A pair with fewer than 3 commits is left out.
 more than 10 modules counts for no pair: it is a change across the app, such as a rename. The pairs
 with the most commits come first, and at most 100 are sent. The member is `null` on a shallow clone
 and when git cannot read the history, and an empty list when no pair is left.
+
+`modules[].patch_coverage` is the coverage of the lines that a pull request changes in a module:
+`{ "covered": 12, "statements": 15 }`. Of the statements on lines that the pull request adds or
+changes in files under the folder of the module, 15 are in the coverage report and tests ran 12 of
+them. It holds no path and no line number.
+
+- The changed lines come from git: the lines that the commit that is checked out adds or changes
+  against `git.base_commit`. On GitHub Actions the checkout is the merge commit of the pull request.
+  When the base branch went on after the pull request left it, its changes are not counted: the lines
+  are compared with the commit where the two histories part.
+- The statements come from the lines of the Clover report: each `<line>` of type `stmt`. A changed
+  line that is no statement, such as a comment or a brace, counts nowhere. A deleted line counts
+  nowhere, so a pull request that deletes tested code does not lower the figure.
+- A file belongs to a module as for the coverage of the module. A changed file outside every module
+  counts nowhere.
+- A changed file that the report does not list counts nowhere. Mortise does not guess its
+  statements. A new file that no test loads is in the report only when PHPUnit knows the source
+  folders: name the module folders under `<source><include>` in `phpunit.xml`, or under
+  `<coverage><include>` for PHPUnit 9. Without that, new code without tests does not lower the figure.
+- A moved file counts as added, as for the commits per module. So does a link that became a file.
+  A file that `.gitattributes` marks `-diff` still has its lines compared.
+
+`{ "covered": 0, "statements": 0 }` means that the pull request changes no statement of the module
+that the report lists. The member is `null` when it is not computed:
+
+- the run is for no pull request, so `git.pull_request` is `null`
+- there is no coverage report, or the report lists no lines
+- the clone is shallow: set `fetch-depth: 0`
+- git cannot compare the checkout with the base commit. The clone lacks the commit, the history
+  between the two, or the contents of a changed file, as a clone with `--filter=blob:none` does.
+  Mortise downloads nothing for this. The tool prints one notice
+- the folder of the module is outside the app folder
+
+Git reads the diff and Mortise keeps the line numbers only, in memory. Nothing of the base commit is
+read as an app, and nothing is compared but the line numbers.
 
 ### Schema of the push document
 

@@ -126,6 +126,11 @@ pub struct CoverageReport {
     pub path: PathBuf,
     /// When the file was written, in seconds since 1970.
     pub written: Option<i64>,
+    /// The files of the report with their statement lines, from the same read as the
+    /// coverage of the modules. Empty unless [`ReadOptions::statement_lines`] asked for
+    /// them. They never leave the computer.
+    #[serde(skip)]
+    pub(crate) files: Vec<clover::FileCoverage>,
 }
 
 /// Everything Mortise knows about an app from one read of its folder.
@@ -452,6 +457,9 @@ pub struct ReadOptions {
     /// Read no coverage report, even one that is there: for a commit whose tests did
     /// not run.
     pub no_coverage: bool,
+    /// Keep the statement lines of each file of the coverage report, for the coverage of
+    /// the lines that a pull request changes. Only `mortise push` asks.
+    pub statement_lines: bool,
     /// What the read takes from PHPStan. Nothing, unless the caller asks.
     pub static_analysis: StaticAnalysisRead,
 }
@@ -464,6 +472,7 @@ impl Default for ReadOptions {
             coverage_given: CoverageSettings::default(),
             package: PackageData::default(),
             no_coverage: false,
+            statement_lines: false,
             static_analysis: StaticAnalysisRead::default(),
         }
     }
@@ -562,7 +571,7 @@ pub fn read_app_cached(
     };
     let parse = |path: PathBuf| {
         let xml = read_regular(&path).ok()?;
-        Some((path, clover::read_report(&xml).0))
+        Some((path, clover::read_report(&xml, options.statement_lines).0))
     };
     let named = in_file.report.as_ref().or(options.coverage_report.as_ref());
     // A report given for this read must be read; a fault is an error, not a fallback.
@@ -575,7 +584,7 @@ pub fn read_app_cached(
                 message,
             };
             let xml = std::fs::read(&path).map_err(|error| fault(error.to_string()))?;
-            match clover::read_report(&xml) {
+            match clover::read_report(&xml, options.statement_lines) {
                 (files, None) => Some((path, files)),
                 (_, Some(message)) => return Err(fault(message)),
             }
@@ -687,6 +696,7 @@ pub fn read_app_cached(
                 tests: module.scan.tests,
                 coverage: coverage_of(report.as_ref(), folder),
                 static_analysis: None,
+                patch_coverage: None,
                 churn: churn.get(folder).copied(),
                 uncommitted,
             },
@@ -771,6 +781,12 @@ pub fn read_app_cached(
                 .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
                 .map(|since| since.as_secs() as i64),
             path,
+            // Only a read that asked for the lines keeps the files.
+            files: if options.statement_lines {
+                report.unwrap_or_default()
+            } else {
+                Vec::new()
+            },
         }),
         git,
         co_changes,

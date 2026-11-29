@@ -11,9 +11,9 @@ use std::path::{Path, PathBuf};
 use mortise_core::Detail;
 
 use mortise_core::{
-    AppSnapshot, CoChange, Counted, PushBackfill, PushCi, PushContext, PushGit, PushLimit,
-    ReadCache, ReadOptions, StaticAnalysis, StaticAnalysisFault, StaticAnalysisRead, commit_time,
-    push_document, read_app, read_app_cached,
+    AppSnapshot, CoChange, Counted, NoPatchCoverage, PushBackfill, PushCi, PushContext, PushGit,
+    PushLimit, ReadCache, ReadOptions, StaticAnalysis, StaticAnalysisFault, StaticAnalysisRead,
+    commit_time, push_document, read_app, read_app_cached, read_patch_coverage,
 };
 use serde_json::{Value, json};
 
@@ -223,6 +223,7 @@ fn the_document_of_shop_api_keeps_its_shape() {
     for module in older["snapshot"]["modules"].as_array_mut().unwrap() {
         module.as_object_mut().unwrap().remove("public_classes");
         module.as_object_mut().unwrap().remove("static_analysis");
+        module.as_object_mut().unwrap().remove("patch_coverage");
     }
     let snapshot = older["snapshot"].as_object_mut().unwrap();
     // The envelope names a shallow clone.
@@ -740,4 +741,221 @@ fn the_commit_time_is_the_committer_date_of_the_named_commit_in_the_checkout() {
     // A file with the name of the revision does not hide the commit.
     std::fs::write(origin.join(format!("{second}^{{commit}}")), "").unwrap();
     assert_eq!(commit_time(&origin, &second), Some(february));
+}
+
+#[test]
+fn patch_coverage_counts_the_statements_on_the_lines_a_pull_request_changes() {
+    // The app is in a folder of the repository, so the changed files are named from it.
+    let folder = tempfile::tempdir().unwrap();
+    let app = folder.path().join("origin/shop-api");
+    copy_dir(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/shop-api"),
+        &app,
+    );
+    let origin = app.parent().unwrap();
+    let time = 1_800_000_000;
+    let write = |file: &str, content: &str| {
+        let path = app.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, content).unwrap();
+    };
+    let commit = |message: &str| {
+        git(origin, time, &["add", "-A"]);
+        git(origin, time, &["commit", "-q", "-m", message]);
+        git(origin, time, &["rev-parse", "HEAD"])
+    };
+    let totals = "Modules/Billing/app/Services/Totals.php";
+    let class = |body: &str| {
+        format!("<?php\n\nnamespace Modules\\Billing\\Services;\n\nclass Totals\n{{\n{body}}}\n")
+    };
+    git(origin, time, &["init", "-q", "-b", "main"]);
+    git(origin, time, &["config", "uploadpack.allowFilter", "true"]);
+    write(
+        totals,
+        &class(
+            "    // The sum of the lines.\n    public function sum(array $lines): int\n    {\n        \
+             $old = 0;\n        return array_sum($lines);\n    }\n",
+        ),
+    );
+    // A file that `.gitattributes` keeps out of text diffs.
+    write(".gitattributes", "Hidden.php -diff\n");
+    let statement = "<?php\n\nreturn 1;\n";
+    let link = "Modules/Billing/app/Link.php";
+    #[cfg(unix)]
+    std::os::unix::fs::symlink("Services/Totals.php", app.join(link)).unwrap();
+    commit("base");
+
+    // The pull request: a comment changes, a line goes, and a tested and an untested
+    // method come. A file moves to another module, a file comes that no test loads, and
+    // a file comes outside the modules.
+    git(origin, time, &["checkout", "-q", "-b", "split-invoices"]);
+    write(
+        totals,
+        &class(
+            "    // The sum of all the lines.\n    public function sum(array $lines): int\n    {\n        \
+             return array_sum($lines);\n    }\n\n    public function tested(int $a): int\n    {\n        \
+             $b = $a + 1;\n        return $b;\n    }\n\n    public function untested(int $a): int\n    {\n        \
+             return $a - 1;\n    }\n",
+        ),
+    );
+    let product = "Modules/Catalog/app/Models/Product.php";
+    let moved = "Modules/Inventory/app/Models/Product.php";
+    write(moved, &std::fs::read_to_string(app.join(product)).unwrap());
+    std::fs::remove_file(app.join(product)).unwrap();
+    write("Modules/Catalog/app/Services/Fresh.php", statement);
+    write("app/Outside.php", statement);
+    let hidden = "Modules/Billing/app/Hidden.php";
+    write(hidden, statement);
+    // A link that becomes a file, and a name that git quotes. Neither can be made on
+    // every system.
+    let quoted = "Modules/Billing/app/Quo\"te.php";
+    if cfg!(unix) {
+        std::fs::remove_file(app.join(link)).unwrap();
+        write(link, statement);
+        write(quoted, statement);
+    }
+    let head = commit("head");
+    // The base branch goes on: it removes a line that the pull request still has.
+    git(origin, time, &["checkout", "-q", "main"]);
+    let user = "Modules/Users/app/Models/User.php";
+    let lines = std::fs::read_to_string(app.join(user)).unwrap();
+    write(user, lines.split_once('\n').unwrap().1);
+    let base = commit("base goes on");
+    git(origin, time, &["checkout", "-q", "split-invoices"]);
+
+    // A report made in a container. Line 10 of the class is a statement that did not
+    // change: the line above it went. Lines 15, 16 and 21 are the two new methods.
+    let report = |files: &[(&str, &str)]| {
+        let files: String = files
+            .iter()
+            .map(|(file, lines)| {
+                let lines: String = lines
+                    .split_whitespace()
+                    .filter_map(|line| line.split_once(':'))
+                    .map(|(number, count)| {
+                        format!(r#"<line num="{number}" type="stmt" count="{count}"/>"#)
+                    })
+                    .collect();
+                let file = file.replace('"', "&quot;");
+                format!(
+                    r#"<file name="/var/www/html/{file}"><line num="8" type="method" count="1"/>{lines}<metrics statements="4" coveredstatements="3"/></file>"#
+                )
+            })
+            .collect();
+        write(
+            "build/coverage/clover.xml",
+            &format!("<coverage><project>{files}</project></coverage>"),
+        );
+    };
+    let with_lines = [
+        (totals, "10:5 15:1 16:1 21:0"),
+        (moved, "5:2 6:0"),
+        (user, "1:1 2:1"),
+        ("app/Outside.php", "3:1"),
+        (hidden, "3:1"),
+        (link, "3:1"),
+        (quoted, "3:0"),
+    ];
+    report(&with_lines);
+
+    let envelope = |change: &dyn Fn(&mut PushGit)| {
+        let mut git = context().git;
+        git.shallow = false;
+        git.base_commit = Some(base.clone());
+        git.commit = head.clone();
+        change(&mut git);
+        git
+    };
+    let patch = |app: &AppSnapshot| -> Vec<(String, Option<(u64, u64)>)> {
+        app.modules
+            .iter()
+            .filter(|module| module.patch_coverage != Some(Default::default()))
+            .map(|module| {
+                let patch = module.patch_coverage;
+                (
+                    module.name.clone(),
+                    patch.map(|patch| (patch.covered, patch.statements)),
+                )
+            })
+            .collect()
+    };
+    // As `mortise push` reads: with the statement lines of the report.
+    let read_lines = |app: &Path| {
+        let options = ReadOptions {
+            statement_lines: true,
+            ..ReadOptions::default()
+        };
+        read_app_cached(
+            app,
+            &Default::default(),
+            &options,
+            &mut ReadCache::default(),
+        )
+        .unwrap()
+    };
+    let mut read = read_lines(&app);
+    assert_eq!(read_patch_coverage(&mut read, &envelope(&|_| {})), Ok(()));
+    // Every other module has no changed statement, which is not "not computed". A moved
+    // file counts as added.
+    let billing = if cfg!(unix) { (4, 6) } else { (3, 4) };
+    assert_eq!(
+        patch(&read),
+        [
+            ("Billing".to_owned(), Some(billing)),
+            ("Inventory".to_owned(), Some((1, 2))),
+        ]
+    );
+    let document = serde_json::to_value(push_document(read, context())).unwrap();
+    assert_valid(&document);
+    let billing_counts = billing;
+    let billing = &document["snapshot"]["modules"][0];
+    assert_eq!(billing["name"], "Billing");
+    assert_eq!(
+        billing["patch_coverage"],
+        json!({ "covered": billing_counts.0, "statements": billing_counts.1 })
+    );
+    // A read that does not keep the lines, as the window's, has none to count.
+    let mut plain = read_app(&app).unwrap();
+    assert_eq!(
+        read_patch_coverage(&mut plain, &envelope(&|_| {})),
+        Err(NoPatchCoverage::NoLines)
+    );
+
+    // Each reason for no figure leaves every module without one.
+    let none = |app: &Path, change: &dyn Fn(&mut PushGit)| {
+        let mut read = read_lines(app);
+        let fault = read_patch_coverage(&mut read, &envelope(change)).unwrap_err();
+        assert!(read.modules.iter().all(|m| m.patch_coverage.is_none()));
+        fault
+    };
+    assert_eq!(
+        none(&app, &|git| git.pull_request = None),
+        NoPatchCoverage::NotAPullRequest
+    );
+    assert_eq!(
+        none(&app, &|git| git.shallow = true),
+        NoPatchCoverage::Shallow
+    );
+    let missing = "e07a3d5c19b84f2a6d0c7e1b9f3a5d8c2e4b6a10".to_owned();
+    assert_eq!(
+        none(&app, &|git| git.base_commit = Some(missing.clone())),
+        NoPatchCoverage::NoDiff
+    );
+    // A clone without file contents lacks the files of the base. Git downloads none.
+    let filter = ["clone", "-q", "--no-local", "--filter=blob:none"];
+    let branch = ["--branch", "split-invoices", "origin", "clone"];
+    git(folder.path(), time, &[&filter[..], &branch].concat());
+    let clone = folder.path().join("clone/shop-api");
+    std::fs::create_dir_all(clone.join("build/coverage")).unwrap();
+    std::fs::copy(
+        app.join("build/coverage/clover.xml"),
+        clone.join("build/coverage/clover.xml"),
+    )
+    .unwrap();
+    assert_eq!(none(&clone, &|_| {}), NoPatchCoverage::NoDiff);
+    // A report with the counts of each file and no lines.
+    report(&[(totals, "")]);
+    assert_eq!(none(&app, &|_| {}), NoPatchCoverage::NoLines);
+    std::fs::remove_file(app.join("build/coverage/clover.xml")).unwrap();
+    assert_eq!(none(&app, &|_| {}), NoPatchCoverage::NoReport);
 }

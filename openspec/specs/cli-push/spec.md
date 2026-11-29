@@ -60,7 +60,7 @@ Without `--commit`, the commit SHALL be `HEAD` of the checkout that was read whe
 - **THEN** the document names `HEAD`, and standard error names both
 
 ### Requirement: A shallow clone gets one notice
-On a shallow clone `mortise push` SHALL print one notice on standard error that says the commits per module are not sent and names `fetch-depth: 0` of `actions/checkout`. It SHALL still send the document and exit 0.
+On a shallow clone `mortise push` SHALL print one notice on standard error that says the commits per module and the coverage of the changed lines are not sent and names `fetch-depth: 0` of `actions/checkout`. It SHALL still send the document and exit 0.
 
 #### Scenario: A clone of depth 1
 - **WHEN** `mortise push` runs in a clone made with `--depth 1` and the cloud accepts the document
@@ -82,6 +82,21 @@ On a shallow clone `mortise push` SHALL print one notice on standard error that 
 #### Scenario: A report that cannot be read
 - **WHEN** `mortise push --dry-run --phpstan artisan` runs on shop-api
 - **THEN** standard error names the report, Billing has null `errors` and 3 baseline entries, and the exit code is 0
+
+### Requirement: A pull request run sends the patch coverage
+On a pull request run with a coverage report, `mortise push` SHALL set `patch_coverage` of each module from the lines that the commit that is checked out adds or changes against `git.base_commit`. When git cannot give those lines, or the report lists no lines, it SHALL print one notice on standard error and go on with null `patch_coverage`. Without a pull request or a coverage report it SHALL send null and print no notice. `mortise push --dry-run` SHALL show the member.
+
+#### Scenario: A pull request that adds a tested statement
+- **WHEN** `mortise push --dry-run --pull-request 7 --base-branch main --base-commit <first>` runs in a full clone whose second commit adds one statement to Billing that the report lists as run
+- **THEN** Billing has `patch_coverage` `{ "covered": 1, "statements": 1 }`, and standard error is empty
+
+#### Scenario: A base commit that the clone does not hold
+- **WHEN** `--base-commit` names a commit that the clone does not hold
+- **THEN** standard error names the base commit once, `patch_coverage` is null for each module, and the exit code is 0
+
+#### Scenario: A run for no pull request
+- **WHEN** `mortise push` runs on a branch
+- **THEN** `patch_coverage` is null for each module
 
 ### Requirement: A flag does not take a flag as its value
 A value given as a separate argument SHALL NOT start with `-`; such a value is a usage error. A value after `=` may start with `-`.
@@ -117,7 +132,7 @@ The tool SHALL check the limits of the contract before it sends, and exit 4 with
 - **THEN** the tool names the limit, sends nothing and exits 4
 
 ### Requirement: The client sends one read
-`mortise push` SHALL send only the push document. It SHALL NOT compare with a base, keep a history, call the GitHub API, or post a comment or a check run.
+`mortise push` SHALL send only the push document. It SHALL NOT read the base of a pull request as an app, compare two reads, keep a history, call the GitHub API, or post a comment or a check run. From the base it SHALL take only which lines the pull request adds or changes, which git gives.
 
 #### Scenario: A pull request run
 - **WHEN** `mortise push` runs on a pull request

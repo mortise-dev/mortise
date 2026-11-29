@@ -240,9 +240,51 @@ fn a_shallow_clone_is_sent_without_commits_per_module_and_says_so() {
     git(origin.path(), &["init", "-q"]);
     git(origin.path(), &["add", "-A"]);
     git(origin.path(), &["commit", "-q", "-m", "first"]);
-    git(
-        origin.path(),
-        &["commit", "-q", "--allow-empty", "-m", "second"],
+    // The second commit adds a statement that a test runs.
+    let first = common::git_says(origin.path(), &["rev-parse", "HEAD"]);
+    let added = "Modules/Billing/app/Added.php";
+    std::fs::write(origin.path().join(added), "<?php\n\nreturn 1;\n").unwrap();
+    std::fs::write(
+        origin.path().join("build/coverage/clover.xml"),
+        format!(
+            r#"<coverage><file name="/ci/{added}"><line num="3" type="stmt" count="1"/><metrics statements="1" coveredstatements="1"/></file></coverage>"#
+        ),
+    )
+    .unwrap();
+    git(origin.path(), &["add", "-A"]);
+    git(origin.path(), &["commit", "-q", "-m", "second"]);
+
+    // In the full clone, a pull request on the first commit has the coverage of that line.
+    let dry_run = |base: &str| {
+        let path = origin.path().to_str().unwrap();
+        let pull = ["--pull-request", "7", "--base-branch", "main"];
+        let output = push(
+            &[&["--dry-run", path, "--base-commit", base][..], &pull].concat(),
+            &[],
+        );
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        let document: Value = serde_json::from_str(&stdout(&output)).unwrap();
+        let modules = document["snapshot"]["modules"].as_array().unwrap();
+        let billing = modules.iter().find(|module| module["name"] == "Billing");
+        (billing.unwrap()["patch_coverage"].clone(), stderr(&output))
+    };
+    assert_eq!(
+        dry_run(&first),
+        (
+            serde_json::json!({ "covered": 1, "statements": 1 }),
+            String::new()
+        )
+    );
+    // A base commit that the clone does not hold: no figure, and one notice.
+    let (patch, notice) = dry_run(SHA);
+    assert_eq!(patch, Value::Null);
+    assert_eq!(
+        notice.trim(),
+        format!(
+            "mortise: git cannot compare the checkout with the base commit {SHA}, so the \
+             coverage of the changed lines is not sent. Fetch the base branch with the \
+             contents of its files."
+        )
     );
     let folder = tempfile::tempdir().unwrap();
     let clone = folder.path().join("clone");
@@ -259,8 +301,8 @@ fn a_shallow_clone_is_sent_without_commits_per_module_and_says_so() {
         &[("MORTISE_TOKEN", TOKEN), ("MORTISE_CLOUD_URL", &url)],
     );
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
-    let notice = "mortise: shallow clone: commits per module are not sent. \
-                  Set `fetch-depth: 0` on `actions/checkout`.";
+    let notice = "mortise: shallow clone: commits per module and the coverage of the changed \
+                  lines are not sent. Set `fetch-depth: 0` on `actions/checkout`.";
     assert_eq!(
         stderr(&output).matches(notice).count(),
         1,
@@ -278,6 +320,12 @@ fn a_shallow_clone_is_sent_without_commits_per_module_and_says_so() {
     let modules = document["snapshot"]["modules"].as_array().unwrap();
     assert!(modules.iter().all(|module| module["churn"].is_null()));
     assert!(document["snapshot"]["co_changes"].is_null());
+    // The run is for no pull request.
+    assert!(
+        modules
+            .iter()
+            .all(|module| module["patch_coverage"].is_null())
+    );
 }
 
 #[test]
