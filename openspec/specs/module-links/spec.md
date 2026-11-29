@@ -13,19 +13,30 @@ Files in the `tests/` folder of a module SHALL NOT make links. They MUST NOT cou
 - **THEN** no link from Billing to Checkout comes from that file, and no rule finding comes from it
 
 ### Requirement: The namespace of a module matches in any case
-A class SHALL belong to the module with the longest namespace that the class name starts with, compared without ASCII case, for a declaration and for a reference. Among namespaces that differ only in case, the class SHALL belong to the module whose namespace it spells exactly, or else to the first of those modules. A name that no module declares as a class, compared without case, and that modules declare classes inside, SHALL make no reference.
+A class SHALL belong to the module with the longest namespace that the class name starts with, compared without ASCII case, for a declaration and for a reference. Among namespaces that differ only in case, the class SHALL belong to the module whose namespace it spells exactly, or else to the first of those modules.
 
 #### Scenario: A reference in another case
 - **WHEN** Billing has the namespace `Modules\Billing` and a file of Checkout names `modules\billing\Models\Invoice`
 - **THEN** the file makes a link from Checkout to Billing, and the reference is internal exactly when `Modules\Billing\Models\Invoice` is
 
+#### Scenario: Two namespaces that differ only in case
+- **WHEN** one module has the namespace `Acme\Shared` and another `Acme\SHARED`
+- **THEN** `Acme\SHARED\Contracts\B` belongs to the second module
+
+### Requirement: The import of a namespace makes no reference
+A name that a file names only in `use` statements, that no module declares as a class, compared without case, and that some module declares classes inside, SHALL make no reference. The module that declares classes inside the name MAY be another than the module the name belongs to. A name that a file uses as a class SHALL make a reference, also when modules declare classes inside it.
+
 #### Scenario: Use of a namespace in another case
 - **WHEN** Billing declares `Modules\Billing\Contracts\Gateway` and a file of Checkout has `use modules\billing\Contracts;`
 - **THEN** the import makes no reference
 
-#### Scenario: Two namespaces that differ only in case
-- **WHEN** one module has the namespace `Acme\Shared` and another `Acme\SHARED`
-- **THEN** `Acme\SHARED\Contracts\B` belongs to the second module
+#### Scenario: Use of the namespace of a module inside another
+- **WHEN** Billing has the namespace `Modules\Billing`, Tax has `Modules\Billing\Tax` and declares `Modules\Billing\Tax\Rate`, and a file of Checkout has `use Modules\Billing\Tax;`
+- **THEN** the import makes no reference to Billing
+
+#### Scenario: A class with the name of a namespace
+- **WHEN** Billing declares `Modules\Billing\Models\Invoice` and a file of Checkout has `new \Modules\Billing\Models()`
+- **THEN** the file makes a reference to `Modules\Billing\Models`
 
 ### Requirement: A class has one spelling on every reference
 A file that names one class in two cases SHALL make one reference, at the first line that names it. Every reference to one class SHALL carry one spelling: the spelling of the declaration in the module the class belongs to, the first by byte order when it declares two, or else the spelling of the first reference by file path from the folder of the app and then by line.
