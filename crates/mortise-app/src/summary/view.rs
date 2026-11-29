@@ -25,6 +25,8 @@ pub enum Column {
     Lines,
     Tests,
     Coverage,
+    Errors,
+    Baseline,
     Uses,
     UsedBy,
     Commits,
@@ -32,12 +34,14 @@ pub enum Column {
 }
 
 impl Column {
-    const ALL: [Column; 9] = [
+    const ALL: [Column; 11] = [
         Column::Module,
         Column::Files,
         Column::Lines,
         Column::Tests,
         Column::Coverage,
+        Column::Errors,
+        Column::Baseline,
         Column::Uses,
         Column::UsedBy,
         Column::Commits,
@@ -51,6 +55,8 @@ impl Column {
             Column::Lines => strings::COL_LINES,
             Column::Tests => strings::COL_TESTS,
             Column::Coverage => strings::COL_COVERAGE,
+            Column::Errors => strings::COL_ERRORS,
+            Column::Baseline => strings::COL_BASELINE,
             Column::Uses => crate::strings::COL_USES,
             Column::UsedBy => strings::COL_USED_BY,
             Column::Commits => strings::COL_COMMITS,
@@ -62,8 +68,8 @@ impl Column {
     fn width(self) -> f32 {
         match self {
             Column::Module => 0.0,
-            Column::Files | Column::Tests => 56.0,
-            Column::Lines => 64.0,
+            Column::Files | Column::Tests | Column::Errors => 56.0,
+            Column::Lines | Column::Baseline => 64.0,
             Column::Coverage => 74.0,
             Column::Uses => 44.0,
             Column::UsedBy => 58.0,
@@ -112,6 +118,8 @@ impl Sort {
                 Column::Lines => a.lines.cmp(&b.lines),
                 Column::Tests => a.tests.cmp(&b.tests),
                 Column::Coverage => percent(a).cmp(&percent(b)),
+                Column::Errors => errors(a).cmp(&errors(b)),
+                Column::Baseline => baseline(a).cmp(&baseline(b)),
                 Column::Uses => app.uses(&a.name).count().cmp(&app.uses(&b.name).count()),
                 Column::UsedBy => app
                     .used_by(&a.name)
@@ -136,6 +144,16 @@ impl Sort {
 
 fn percent(module: &Module) -> Option<u8> {
     module.coverage.and_then(|coverage| coverage.percent())
+}
+
+/// The PHPStan errors of the module. `None` when no report was read.
+fn errors(module: &Module) -> Option<u32> {
+    module.static_analysis.and_then(|counts| counts.errors)
+}
+
+/// The baseline entries of the module. `None` when no baseline was read.
+fn baseline(module: &Module) -> Option<u32> {
+    module.static_analysis.and_then(|counts| counts.baseline)
 }
 
 fn commits(module: &Module) -> Option<u32> {
@@ -254,6 +272,11 @@ fn all_modules(
 
     // A note when part of config/modules.php could not be read without PHP.
     if let Some(note) = strings::assumed(app, shared.name) {
+        y = note_alert(ui, pal, pos2(left, y), inner, &note, paint) + 12.0;
+    }
+    // A file of PHPStan that gave no count.
+    for fault in &app.static_analysis_faults {
+        let note = strings::static_analysis_fault(fault);
         y = note_alert(ui, pal, pos2(left, y), inner, &note, paint) + 12.0;
     }
 
@@ -518,6 +541,10 @@ fn one_module(
         let text = strings::part_of_circle_counted_on(carrier);
         top = note_alert(ui, pal, pos2(left, top), inner, &text, paint) + 12.0;
     }
+    for fault in &app.static_analysis_faults {
+        let note = strings::static_analysis_fault(fault);
+        top = note_alert(ui, pal, pos2(left, top), inner, &note, paint) + 12.0;
+    }
     let two = inner >= 720.0;
     let column_w = if two {
         ((inner - 14.0) / 2.0).floor()
@@ -577,6 +604,16 @@ fn one_module(
     ));
     let coverage = percent(module).map_or(strings::UNKNOWN.to_owned(), strings::percent);
     lines.push((strings::TEST_COVERAGE, coverage, pal.ink, StateMark::None));
+    // The counts of PHPStan, when the file they come from was read.
+    for (name, count) in [
+        (strings::PHPSTAN_ERRORS, errors(module)),
+        (strings::BASELINE_ENTRIES, baseline(module)),
+    ] {
+        if let Some(count) = count {
+            let value = crate::strings::count(u64::from(count));
+            lines.push((name, value, pal.ink, StateMark::None));
+        }
+    }
     // The routes of the module, when the running app gave its mappings.
     if let Some(routes) = &routes {
         let with = |name: &str| {
@@ -1102,8 +1139,14 @@ fn by_module(
     let left = rect.left() + 14.0;
     let right = rect.right() - 10.0;
 
-    // The columns that fit, leaving at least 170 px for the module.
+    // The columns that fit, leaving at least 170 px for the module. A column of PHPStan
+    // shows only when its file was read.
     let mut columns: Vec<Column> = Column::ALL.to_vec();
+    columns.retain(|column| match column {
+        Column::Errors => modules.iter().any(|module| errors(module).is_some()),
+        Column::Baseline => modules.iter().any(|module| baseline(module).is_some()),
+        _ => true,
+    });
     let needs = |columns: &[Column]| {
         columns
             .iter()
@@ -1115,6 +1158,8 @@ fn by_module(
         Column::UsedBy,
         Column::Uses,
         Column::Lines,
+        Column::Baseline,
+        Column::Errors,
         Column::Tests,
     ] {
         if right - left - needs(&columns[1..]) >= 170.0 {
@@ -1271,6 +1316,12 @@ fn by_module(
                 Column::Tests => (crate::strings::count(u64::from(module.tests)), pal.ink),
                 Column::Coverage => percent(module).map_or(unknown.clone(), |percent| {
                     (strings::percent(percent), pal.ink)
+                }),
+                Column::Errors => errors(module).map_or(unknown.clone(), |count| {
+                    (crate::strings::count(u64::from(count)), pal.ink)
+                }),
+                Column::Baseline => baseline(module).map_or(unknown.clone(), |count| {
+                    (crate::strings::count(u64::from(count)), pal.ink)
                 }),
                 Column::Uses => (app.uses(&module.name).count().to_string(), pal.ink),
                 Column::UsedBy => (app.used_by(&module.name).count().to_string(), pal.ink),

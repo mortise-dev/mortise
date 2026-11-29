@@ -1,6 +1,6 @@
 //! Interface text of the Summary tab (section 10 of the specification).
 
-use mortise_core::{AppSnapshot, LayoutKey};
+use mortise_core::{AppSnapshot, LayoutKey, StaticAnalysisFault};
 
 pub const MODULES_ON: &str = "Modules on";
 pub const MODULE_STATE: &str = "Module state";
@@ -61,6 +61,40 @@ pub const COL_LINES: &str = "Lines";
 pub const COL_TESTS: &str = "Tests";
 pub const COL_COVERAGE: &str = "Coverage";
 pub const COL_COMMITS: &str = "Commits, 30 days";
+/// Not in the spec: the PHPStan errors of a module, from the report.
+pub const COL_ERRORS: &str = "Errors";
+/// Not in the spec: the PHPStan baseline entries of a module.
+pub const COL_BASELINE: &str = "Baseline";
+/// Not in the spec: the line of a module's Summary with its PHPStan errors.
+pub const PHPSTAN_ERRORS: &str = "PHPStan errors";
+/// Not in the spec: the line of a module's Summary with its baseline entries.
+pub const BASELINE_ENTRIES: &str = "Baseline entries";
+
+/// Not in the spec: why a file of PHPStan gave no count, and what to do next.
+///
+/// `The PHPStan report build/phpstan.json cannot be read: it has no files object. ...`
+pub fn static_analysis_fault(fault: &StaticAnalysisFault) -> String {
+    match fault {
+        StaticAnalysisFault::Settings { message } => format!(
+            "The phpstan block of mortise.json is ignored: {message}. The PHPStan errors are \
+             left out. Correct the block to read the report."
+        ),
+        StaticAnalysisFault::Config { file, message } => format!(
+            "The PHPStan config {file} cannot be read: {message}. The baseline entries are \
+             left out. Write its includes as a list with one file on each line."
+        ),
+        StaticAnalysisFault::Report { file, message } => format!(
+            "The PHPStan report {file} cannot be read: {message}. The PHPStan errors are left \
+             out. Name in phpstan.report of mortise.json the file that phpstan analyse \
+             --error-format=json wrote."
+        ),
+        StaticAnalysisFault::Baseline { file, message } => format!(
+            "The PHPStan baseline {file} cannot be read: {message}. The baseline entries are \
+             left out. Write it again with phpstan analyse --generate-baseline, and keep it \
+             in the app folder."
+        ),
+    }
+}
 
 /// `54%`
 pub fn percent(percent: u8) -> String {

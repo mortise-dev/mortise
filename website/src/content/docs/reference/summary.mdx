@@ -8,12 +8,12 @@ import Screen from '../../../components/Screen.astro';
 
 The **Summary** tab is the first tab of the workspace (<kbd>1</kbd>). It has two forms:
 one for **All modules** and one for a single module.
-Everything on it is read from files, from git and from the coverage report, except the boxes marked "actuator".
+Everything on it is read from files, from git, from the coverage report and from the files of PHPStan, except the boxes marked "actuator".
 Those need a connected environment; see [Actuator endpoints](/mortise/reference/actuator-endpoints/).
 
 ## Summary of All modules
 
-<Screen id="s4.2-summary-all" alt="The Summary of All modules for shop-api: a strip of five figures, an alert about Checkout, the coverage bars, routes by module, the runtime box, scheduled tasks and the By module table." />
+<Screen id="s4.2-summary-all" alt="The Summary of All modules for shop-api: a strip of five figures, an alert about Checkout, the coverage bars, routes by module, the runtime box, scheduled tasks and the By module table with its Baseline column." />
 
 The parts, from top to bottom:
 
@@ -22,6 +22,16 @@ The parts, from top to bottom:
 When a setting of `config/modules.php` needs PHP to work out, a note says which and that
 "Mortise uses the default of the package instead."
 If the folder of the modules is one of them, the note adds that the list is wrong when the modules are elsewhere.
+
+### Notes on PHPStan
+
+Mortise runs no PHPStan. It reads the baseline, and the JSON report that `phpstan.report` of
+[`mortise.json`](/mortise/reference/mortise-json/) names. The baseline is each include of `phpstan.neon` or
+`phpstan.neon.dist` whose name ends in `baseline.neon`, else `phpstan-baseline.neon` in the app folder.
+A file that cannot be read gives a note, and its count is left out for every module:
+"The PHPStan baseline phpstan-baseline.neon cannot be read: …. The baseline entries are left out.
+Write it again with phpstan analyse --generate-baseline, and keep it in the app folder."
+The same notes show on the Summary of each module.
 
 ### Figures
 
@@ -71,6 +81,8 @@ When the app does not expose `mappings` or `scheduledtasks`, the box keeps its t
 | **Lines** | The lines of its PHP files. Blade views are not PHP files |
 | **Tests** | The tests in its test files |
 | **Coverage** | A percent, or **unknown** |
+| **Errors** | The errors of the PHPStan report in files of the module. Shown only when a report was read |
+| **Baseline** | The errors that the PHPStan baseline ignores in files of the module. Shown only when a baseline was read |
 | **Uses** | How many modules it uses |
 | **Used by** | How many modules use it |
 | **Commits, 30 days** | Commits that touched the module in the last 30 days. A commit that moves a file to another module counts for both modules |
@@ -78,11 +90,13 @@ When the app does not expose `mappings` or `scheduledtasks`, the box keeps its t
 
 A click on a header sorts by that column. A second click reverses the order.
 Names sort from A, numbers start with the highest.
+In a narrow workspace, the columns give way to the module name in this order: **Commits, 30 days**, **Used by**,
+**Uses**, **Lines**, **Baseline**, **Errors**, **Tests**.
 <kbd>J</kbd> and <kbd>K</kbd> move through the table while it has focus. <kbd>Enter</kbd> selects that module in the index.
 
 ## Summary of one module
 
-<Screen id="s4.3-summary-module" alt="The Summary of the module Checkout: an alert with two problems, Files by kind, Dependencies, and a box of states with Module state, Tests, Test coverage, Migrations and Git churn." />
+<Screen id="s4.3-summary-module" alt="The Summary of the module Checkout: an alert with two problems, Files by kind, Dependencies, and a box of states with Module state, Tests, Test coverage, Baseline entries, Migrations and Git churn." />
 
 ### Alert
 
@@ -113,6 +127,8 @@ The state lines:
 | **Module state** | **On**, **Off**, or **Unknown** when the state is not in a file |
 | **Tests** | The tests in its test files |
 | **Test coverage** | A percent, or **unknown** |
+| **PHPStan errors** | The errors of the PHPStan report in files of the module. Shown only when a report was read |
+| **Baseline entries** | The errors that the PHPStan baseline ignores in files of the module. Shown only when a baseline was read |
 | **Routes** | Shown when the app exposes `mappings`: "18 (12 API, 6 web)", counted by the `api` and `web` middleware |
 | **Migrations** | "9 files" until the migration state is read, then "9 ran". With migrations waiting: "9 ran" and a warning mark with "1 waiting" |
 | **Git churn** | "14 commits in 30 days, last 2 days ago", "never committed", "not a repository" or "git was not found" |

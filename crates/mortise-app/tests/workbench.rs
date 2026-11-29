@@ -257,6 +257,18 @@ fn the_table_of_modules_sorts_and_a_row_selects_its_module() {
     harness.run();
     assert_eq!(order(&harness)[0], "Checkout");
 
+    // The baseline is read. No report is named, so there is no column of errors.
+    assert!(
+        harness
+            .query_by_role_and_label(Role::ColumnHeader, "Errors")
+            .is_none()
+    );
+    harness
+        .get_by_role_and_label(Role::ColumnHeader, "Baseline")
+        .click();
+    harness.run();
+    assert_eq!(order(&harness)[..2], ["Users", "Billing"]);
+
     harness.get_by_role_and_label(Role::Row, "Checkout").click();
     harness.run();
     assert_eq!(
@@ -269,6 +281,43 @@ fn the_table_of_modules_sorts_and_a_row_selects_its_module() {
     harness.get_by_label("Git churn");
     harness.get_by_label("not a repository");
     harness.get_by_label("54%");
+    harness.get_by_label("Baseline entries");
+    assert!(harness.query_by_label("PHPStan errors").is_none());
+}
+
+#[test]
+fn the_report_that_mortise_json_names_gives_the_errors_and_a_broken_baseline_a_note() {
+    let desk = Desk::new();
+    let root = desk.app("shop-api");
+    std::fs::write(
+        root.join("mortise.json"),
+        r#"{ "phpstan": { "report": "build/phpstan.json" } }"#,
+    )
+    .unwrap();
+    std::fs::write(root.join("phpstan-baseline.neon"), "parameters: [").unwrap();
+    desk.knows(&[(&root, "SA")]);
+    let mut harness = desk.start();
+
+    harness.get_by_label_contains("The PHPStan baseline phpstan-baseline.neon cannot be read");
+    assert!(
+        harness
+            .query_by_role_and_label(Role::ColumnHeader, "Baseline")
+            .is_none()
+    );
+    harness
+        .get_by_role_and_label(Role::ColumnHeader, "Errors")
+        .click();
+    harness.run();
+    let rows: Vec<String> = harness
+        .get_all_by_role(Role::Row)
+        .filter_map(|row| row.accesskit_node().label())
+        .collect();
+    assert_eq!(rows[..2], ["Billing", "Catalog"]);
+
+    harness.get_by_role_and_label(Role::Row, "Billing").click();
+    harness.run();
+    harness.get_by_label("PHPStan errors");
+    harness.get_by_label_contains("The PHPStan baseline phpstan-baseline.neon cannot be read");
 }
 
 #[test]
