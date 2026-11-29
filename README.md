@@ -69,8 +69,9 @@ the specification is in `docs/deviations.md`.
   - The runner drawer shows the output as written, with Stop and a time limit. Mortise keeps
     the last 50 runs of each app in its own data folder, not in the app.
   - The Actions tab turns a module on or off, migrates, rolls back, seeds and checks
-    translations. Reset, refresh, drop all tables and delete module sit in a closed group,
-    and each asks first. When the app reports the environment `production`, they do not run:
+    translations. The closed group Destructive holds the actions that lose data. A module has
+    Reset migrations, Refresh migrations and Delete module. All modules has Drop all tables and
+    migrate. Each asks first. When the app reports the environment `production`, they do not run:
     Mortise only copies the command.
   - The Generate tab offers the 42 generators of `nwidart/laravel-modules` 13.3, New module
     among them. It shows the command, and after the run the files the command wrote. Replace
