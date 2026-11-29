@@ -242,6 +242,24 @@ fn the_first_change_of_a_rule_asks_before_mortise_json_is_created() {
     harness.key_press(Key::Num2);
     harness.run();
     let rules_file = root.join("mortise.json");
+    // Under the rules: what `mortise check` gives in this folder, and its command.
+    harness.get_by_label("mortise check exits 1 in this folder: 2 problems, 1 warning.");
+    harness
+        .get_by_role_and_label(Role::Button, crate_strings::COPY_COMMAND)
+        .click();
+    let copied = (0..3).find_map(|_| {
+        harness.step();
+        harness
+            .output()
+            .platform_output
+            .commands
+            .iter()
+            .find_map(|command| match command {
+                eframe::egui::OutputCommand::CopyText(text) => Some(text.clone()),
+                _ => None,
+            })
+    });
+    assert_eq!(copied.as_deref(), Some("mortise check"));
 
     // Cancel, by Esc: nothing is written.
     harness
@@ -279,6 +297,7 @@ fn the_first_change_of_a_rule_asks_before_mortise_json_is_created() {
     assert!(!rules.no_circular_use);
     assert_eq!(rows(&harness), ["Checkout reads Billing internals"]);
     harness.get_by_label("1 problem");
+    harness.get_by_label("mortise check exits 1 in this folder: 1 problem, 1 warning.");
 
     // The file exists now: the next change is written without asking.
     harness
@@ -305,6 +324,21 @@ fn the_first_change_of_a_rule_asks_before_mortise_json_is_created() {
         app.app().is_some_and(|app| !app.rules.fail_ci)
     });
     assert!(!Rules::load(&root).0.fail_ci);
+    harness.get_by_label("mortise check exits 0 in this folder: 0 problems, 1 warning.");
+
+    // With "Fail CI" off, a problem does not fail the check, and the line says why.
+    harness
+        .get_by_role_and_label(
+            Role::CheckBox,
+            "Other modules use only a module's public surface",
+        )
+        .click();
+    wait_until(&mut harness, "the second rule is on", |app| {
+        app.app().is_some_and(|app| app.rules.public_surface_only)
+    });
+    harness.get_by_label(
+        "mortise check exits 0 in this folder: 1 problem, 1 warning. Fail CI is off.",
+    );
 }
 
 #[test]
