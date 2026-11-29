@@ -10,7 +10,7 @@ use std::time::Duration;
 use notify::{RecommendedWatcher, RecursiveMode};
 use notify_debouncer_full::{DebounceEventResult, Debouncer, RecommendedCache, new_debouncer};
 
-use crate::app::{AppSnapshot, ReadError, ReadOptions, read_app_cached};
+use crate::app::{AppSnapshot, ReadError, ReadOptions, reachable, read_app_cached};
 use crate::modules::module::{Progress, ReadCache};
 
 /// How long file changes are collected before the app is read again.
@@ -284,6 +284,11 @@ impl Worker {
             phpstan: self.phpstan_report(),
             ..Plan::default()
         };
+        // A watch opens the folder, so a folder that a read would not open is not watched.
+        let root = match &*self.state.lock().expect("the state is never poisoned") {
+            LiveState::Ready(app) => app.root.clone(),
+            _ => self.root.clone(),
+        };
         let wanted = self.wanted();
         // The folder of the PHPStan report, or the nearest folder above it in the app
         // when it is not there yet or a file is in its place.
@@ -298,7 +303,10 @@ impl Worker {
                     .find(|path| path.is_dir())
             })
             .map(|folder| (folder.to_owned(), RecursiveMode::NonRecursive));
-        for (folder, mode) in wanted {
+        for (folder, mode) in wanted
+            .into_iter()
+            .filter(|(folder, _)| reachable(&root, folder))
+        {
             let watched = if folder.is_dir() {
                 (folder, mode)
             } else if folder.exists() {

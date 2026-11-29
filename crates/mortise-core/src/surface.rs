@@ -60,10 +60,10 @@ impl AcceptedSurface {
         .then_some(surface)
     }
 
-    /// The surface stored in the `module.json` file at `path`. `None` when the file
-    /// cannot be read, or holds no surface the package would read.
-    pub fn of_file(path: &std::path::Path) -> Option<Self> {
-        let text = std::fs::read(path).ok()?;
+    /// The surface stored in the `module.json` file of the module folder `dir`. `None`
+    /// when the file cannot be read, or holds no surface the package would read.
+    pub fn of_module(dir: &std::path::Path) -> Option<Self> {
+        let text = crate::app::read_in(dir, "module.json").ok()?;
         Self::of_manifest(&serde_json::from_slice(&text).ok()?)
     }
 
@@ -554,7 +554,7 @@ impl SurfaceScan {
         let found = app.module(module)?;
         let (layout, config) = Layout::read(&app.root);
         let kinds = Kinds::new(config.as_ref(), &layout.app_folder);
-        let files = files_of(&found.dir)
+        let files = files_of(&app.root, &found.dir)
             .into_iter()
             .filter(|(_, relative)| is_php(relative) && kinds.of(relative) != TESTS)
             .collect();
@@ -599,7 +599,7 @@ impl SurfaceScan {
         let end = (self.next + files).min(self.files.len());
         for (path, relative) in &self.files[self.next..end] {
             let folder = self.kinds.of(relative);
-            let analysis = analyze(&std::fs::read(path).unwrap_or_default());
+            let analysis = analyze(&crate::app::read_regular(path).unwrap_or_default());
             for declared in analysis.declares {
                 let found = Found {
                     command: command_of(&declared, &folder),

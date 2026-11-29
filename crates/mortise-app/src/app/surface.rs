@@ -125,7 +125,7 @@ impl MortiseApp {
             return false;
         };
         app.module(module)
-            .and_then(|found| AcceptedSurface::of_file(&found.dir.join("module.json")))
+            .and_then(|found| AcceptedSurface::of_module(&found.dir))
             .is_some_and(|stored| stored == surface.clone().normalized())
     }
 }

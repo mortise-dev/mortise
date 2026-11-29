@@ -50,6 +50,40 @@ pub(crate) fn read_regular(path: &Path) -> std::io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
+/// The bytes of the file `name` in the folder `base`, such as `composer.lock` in the app
+/// folder. The path passes [`inside_app`], so no link is followed, and [`read_regular`]
+/// reads it. A path that fails the check is an error with the reason.
+pub(crate) fn read_in(base: &Path, name: &str) -> std::io::Result<Vec<u8>> {
+    read_regular(&inside_app(base, Path::new(name)).map_err(std::io::Error::other)?)
+}
+
+/// True when `name` in the folder `base` is a regular file reached through no link.
+pub(crate) fn is_file_in(base: &Path, name: &str) -> bool {
+    inside_app(base, Path::new(name)).is_ok_and(|path| path.is_file())
+}
+
+/// True when Mortise may open `path`, a folder or a file that `config/modules.php` of the
+/// app in `root` names. Inside the app folder it must pass [`inside_app`]. Outside, it is
+/// a layout the user chose and is opened as it is, except a path on a server or a device
+/// of Windows, refused on its text. A server is allowed only when the app folder is on
+/// the same share: the user chose that one.
+pub(crate) fn reachable(root: &Path, path: &Path) -> bool {
+    use std::path::{Component, Prefix};
+    let (root, path) = (lexical(root), lexical(path));
+    if let Ok(inside) = path.strip_prefix(&root) {
+        return inside_app(&root, inside).is_ok();
+    }
+    let share = root.components().next();
+    !path.components().any(|part| match part {
+        Component::Prefix(prefix) => {
+            !matches!(prefix.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_))
+                && Some(part) != share
+        }
+        Component::Normal(name) => cfg!(windows) && is_device(&name.to_string_lossy()),
+        _ => false,
+    })
+}
+
 /// The file in the app in `root` that `named` stands for, a path that a file of the
 /// repository holds. It must be relative, stay inside the app folder and pass through no
 /// link. The error is the reason, as text for a fault.
@@ -407,9 +441,9 @@ pub fn read_app_env(root: &Path) -> Option<String> {
 /// `APP_URL` and `APP_ENV` from the `.env` file of the app, in one read.
 /// No other line is looked at.
 fn read_env(root: &Path) -> (Option<String>, Option<String>) {
-    match std::fs::read_to_string(root.join(".env")) {
-        Ok(env) => (env_value(&env, "APP_URL"), env_value(&env, "APP_ENV")),
-        Err(_) => (None, None),
+    match read_in(root, ".env").map(String::from_utf8) {
+        Ok(Ok(env)) => (env_value(&env, "APP_URL"), env_value(&env, "APP_ENV")),
+        _ => (None, None),
     }
 }
 
@@ -500,6 +534,21 @@ impl Default for ReadOptions {
     }
 }
 
+/// The app folder `root`, absolute, as the reads reach it, so that each check of a path
+/// inside it judges the folder that is read. Unix follows `link/..` to the parent of the
+/// link's target, while the checks resolve `..` on the text, so a root with a `..` has its
+/// links resolved there. Windows resolves `..` on the text before any link, as the checks do.
+pub(crate) fn real_root(root: &Path) -> std::io::Result<PathBuf> {
+    let root = std::path::absolute(root)?;
+    let climbs = root
+        .components()
+        .any(|part| part == std::path::Component::ParentDir);
+    if cfg!(windows) || !climbs {
+        return Ok(root);
+    }
+    std::fs::canonicalize(root)
+}
+
 /// Reads the app in `root`. Files that did not change since they were put in
 /// `cache` are not read again.
 pub fn read_app_cached(
@@ -508,17 +557,17 @@ pub fn read_app_cached(
     options: &ReadOptions,
     cache: &mut ReadCache,
 ) -> Result<AppSnapshot, ReadError> {
-    let root = std::path::absolute(root).map_err(|source| ReadError::Io {
+    let root = real_root(root).map_err(|source| ReadError::Io {
         path: root.to_owned(),
         source,
     })?;
 
-    if !root.join("artisan").is_file() && !requires_laravel(&root) {
+    if !is_file_in(&root, "artisan") && !requires_laravel(&root) {
         return Err(ReadError::NotLaravel { root });
     }
 
     let lock_path = root.join("composer.lock");
-    let lock = match std::fs::read(&lock_path) {
+    let lock = match read_in(&root, "composer.lock") {
         Ok(json) => Lock::parse(&json).map_err(|error| ReadError::InvalidLock {
             path: lock_path,
             message: error.to_string(),
@@ -539,7 +588,7 @@ pub fn read_app_cached(
 
     let (layout, config) = Layout::read(&root);
     let kinds = Kinds::new(config.as_ref(), &layout.app_folder);
-    let (found, status_entries) = find_modules(&layout, &kinds, cache);
+    let (found, status_entries) = find_modules(&root, &layout, &kinds, cache);
 
     // A code is kept once given. Only modules without one get a proposal.
     let taken: BTreeSet<String> = codes.values().cloned().collect();
@@ -893,7 +942,7 @@ pub fn read_app_cached(
 }
 
 fn requires_laravel(root: &Path) -> bool {
-    std::fs::read(root.join("composer.json"))
+    read_in(root, "composer.json")
         .ok()
         .and_then(|json| serde_json::from_slice::<serde_json::Value>(&json).ok())
         .is_some_and(|composer| {
@@ -932,6 +981,35 @@ mod tests {
             inside_app(root, Path::new("build/../clover.xml")),
             Ok(root.join("clover.xml"))
         );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_folder_of_the_layout_on_a_server_or_a_device_is_refused_on_its_text() {
+        // The folders do not exist: nothing but the text can refuse these.
+        let root = Path::new(r"C:\ci\app");
+        for named in [
+            r"\\host\share\Modules",
+            "//host/share/Modules",
+            r"\\?\UNC\host\share\Modules",
+            r"\\.\pipe\Modules",
+            r"\\?\GLOBALROOT\Device\Modules",
+            r"D:\shared\NUL",
+        ] {
+            assert!(!reachable(root, Path::new(named)), "{named}");
+        }
+        for named in [
+            r"C:\ci\app\Modules",
+            r"C:\ci\shared\Modules",
+            r"D:\Modules",
+            r"\\?\D:\Modules",
+        ] {
+            assert!(reachable(root, Path::new(named)), "{named}");
+        }
+        // The user opened the app on that share.
+        let root = Path::new(r"\\host\share\app");
+        assert!(reachable(root, Path::new(r"\\host\share\shared\Modules")));
+        assert!(!reachable(root, Path::new(r"\\other\share\Modules")));
     }
 
     #[test]
