@@ -633,6 +633,37 @@ impl MetricsStore {
         })
     }
 
+    /// `true` when the line of `span` reaches back to its start: the run of the first pair of reads
+    /// that `steps(span)` plots began before the span, or that pair starts less than its own
+    /// spacing (the pace, or a step and a pace once thinned) inside it. False while the reads began
+    /// less than `span` ago, and while a gap leaves the start of the span with no line.
+    pub(crate) fn reaches(&self, span: Duration) -> bool {
+        let Some((newest, _)) = self.latest else {
+            return false;
+        };
+        let Some((oldest, _)) = self
+            .since(span)
+            .zip(self.since(span).skip(1))
+            .find(|(before, read)| before.run == read.run && before.covered < read.covered)
+        else {
+            return false;
+        };
+        let from = newest.saturating_sub(span);
+        let earlier = self
+            .coarse
+            .iter()
+            .chain(&self.fine)
+            .take_while(|read| read.at < from)
+            .last();
+        let age = newest.saturating_sub(oldest.at);
+        let apart = if age > FINE {
+            STEP + self.every
+        } else {
+            self.every
+        };
+        earlier.is_some_and(|read| read.run == oldest.run) || age + apart > span
+    }
+
     /// The steps between neighbouring kept reads from the oldest read that `change(span)` uses to
     /// the newest. A pair whose two reads are of different runs, or that covers no time, is no step.
     /// Thinning can drop the first read of a run, so the run number tells a gap, not `starts_run`.
@@ -1253,6 +1284,21 @@ mod tests {
         store.push(secs(91), both(25.0, 53.0)).unwrap();
         assert_eq!(grew(&store, PACE, &route("/b")), Some(count(3.0)));
 
+        // After a gap of 30 min, the line of 15 min holds only the new run at its right end.
+        for at in [1_891, 1_906] {
+            store.push(secs(at), both(30.0, 60.0)).unwrap();
+        }
+        assert!(!store.reaches(secs(900)));
+
+        // A late read moves the first plotted pair 17 s inside the span. The run began before the
+        // span, so the line still counts as full.
+        let mut store = MetricsStore::new(PACE);
+        let late = (0..60).map(|n| 32 + 15 * n);
+        for at in [0, 15].into_iter().chain(late) {
+            store.push(secs(at), both(at as f64, 0.0)).unwrap();
+        }
+        assert!(store.reaches(secs(900)));
+
         // A gap longer than the fine part moves every read to the coarse part. The run after it
         // carries on from the totals and the covered time of the read before.
         let mut store = MetricsStore::new(PACE);
@@ -1382,6 +1428,9 @@ mod tests {
 
             assert!(store.len() <= 520);
             match n + 1 {
+                // Reads 0 s to 885 s fall one pace short of 15 min; the next read reaches it.
+                60 => assert!(!store.reaches(secs(900))),
+                61 => assert!(store.reaches(secs(900))),
                 5_760 => full = store.len(),
                 6_000 => assert!(grew(&store, WINDOW, &gone).is_some()),
                 pushes if pushes > 5_760 => assert!(store.len() <= full),
@@ -1390,7 +1439,8 @@ mod tests {
         }
 
         let change = store.change(WINDOW).expect("a change");
-        // The span starts at a kept read at most a step inside it.
+        // The span starts at a kept read at most a step inside it, which reaches the span.
+        assert!(store.reaches(WINDOW));
         assert!(change.covered >= WINDOW - STEP && change.covered <= WINDOW);
         let oldest = 6_999 - change.covered.as_secs() / PACE.as_secs();
         let pushed: f64 = (oldest + 1..7_000).map(stays).sum();

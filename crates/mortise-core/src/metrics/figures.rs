@@ -9,10 +9,13 @@ use crate::metrics::place::Placing;
 use crate::metrics::sample::{Cell, MetricsStore, Step, Subject};
 
 /// The time the figures of the tab cover.
+///
+/// The tab opens on 15 min, the shortest range: reads are kept only while the tab shows, so a
+/// session starts with none (`docs/deviations.md`, S86).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Range {
-    FifteenMinutes,
     #[default]
+    FifteenMinutes,
     Hour,
     Day,
 }
@@ -126,6 +129,9 @@ pub struct Row {
 pub struct Figures {
     /// The time the rates cover. `None` before two reads of one run lie in the range.
     pub covered: Option<Duration>,
+    /// The reads reach back to the start of the range. False while they began less than the range
+    /// ago, so the line of the chart does not yet reach the left end of its axis.
+    pub filled: bool,
     /// All: one row per module of the app. Module: one row per route of the module.
     /// Most requests first, then by name (route, then method).
     pub rows: Vec<Row>,
@@ -394,6 +400,7 @@ impl Figures {
         });
         Self {
             covered: change.map(|change| change.covered),
+            filled: store.reaches(range.span()),
             rows,
             outside,
             total,

@@ -324,8 +324,8 @@ struct Shown<'f> {
 }
 
 /// S7.3: the switches of the environment and the range, the chart of the selected row and the
-/// table of modules or routes, in a body that scrolls. Lines under the table say why a figure is
-/// missing.
+/// table of modules or routes, in a body that scrolls. A line under the chart says why it is
+/// short, and lines under the table say why a figure is missing.
 fn table(
     ui: &mut Ui,
     pal: &Palette,
@@ -436,7 +436,18 @@ fn table(
             switches_h
         };
 
-        let chart_h = 41.0 + draw::box_head_extra(ui, inner, &title, &note) + CHART_H + 8.0;
+        let fills = (!figures.filled).then(|| {
+            draw::galley_wrapped(
+                ui,
+                strings::CHART_FILLS,
+                ty::SECONDARY,
+                pal.ink_2,
+                inner - 26.0,
+            )
+        });
+        let fills_h = fills.as_ref().map_or(0.0, |galley| galley.size().y + 8.0);
+        let chart_h =
+            41.0 + draw::box_head_extra(ui, inner, &title, &note) + CHART_H + fills_h + 8.0;
         let table_h = size::TABLE_HEAD_H + rows.len() as f32 * size::TABLE_ROW_H + 1.0;
         let notes_h: f32 = notes.iter().map(|(galley, _)| 8.0 + galley.size().y).sum();
         let height = 14.0 + top_h + GAP + chart_h + GAP + table_h + notes_h + 16.0;
@@ -505,6 +516,11 @@ fn table(
             vec2(inner - 26.0, CHART_H),
         );
         chart::chart(ui, pal, chart_rect, &plot);
+        if let Some(galley) = fills {
+            let at = pos2(chart_rect.left(), chart_rect.bottom() + 8.0);
+            let fills_rect = draw::paint_galley(ui, at, Align2::LEFT_TOP, galley);
+            draw::announce(ui, fills_rect, Role::Label, strings::CHART_FILLS);
+        }
 
         // The table.
         let rect = Rect::from_min_size(pos2(left, chart_box.bottom() + GAP), vec2(inner, table_h));
@@ -668,36 +684,41 @@ fn table(
 
             let rates = &shown.row.rates;
             // A route has no jobs and no database time; without the module label no
-            // database time is known.
+            // database time is known. Each gets a tooltip that says why.
             let unknown = !blank && !shown.route && !figures.database_known;
+            let of_route = (!blank && shown.route).then_some(strings::NOT_OF_A_ROUTE);
             let cells = [
-                (rate(rates.requests_per_minute), right_of(requests), false),
+                (rate(rates.requests_per_minute), right_of(requests), None),
                 (
                     or_dash(rates.under_95.map(strings::under_95)),
                     right_of(under),
-                    false,
+                    None,
                 ),
                 (
                     or_dash(rates.errors.map(strings::errors)),
                     right_of(errors),
-                    false,
+                    None,
                 ),
                 (
                     or_dash((!shown.route).then(|| strings::per_minute(rates.jobs_per_minute))),
                     right_of(jobs),
-                    false,
+                    of_route,
                 ),
-                (
-                    if unknown {
-                        strings::UNKNOWN.to_owned()
-                    } else {
-                        or_dash(rates.database.map(strings::database))
-                    },
-                    right_of(database),
-                    unknown,
-                ),
+                if unknown {
+                    (
+                        strings::UNKNOWN.to_owned(),
+                        right_of(database),
+                        Some(strings::NEEDS_NEWER_PACKAGE),
+                    )
+                } else {
+                    (
+                        or_dash(rates.database.map(strings::database)),
+                        right_of(database),
+                        of_route,
+                    )
+                },
             ];
-            for (text, x, unknown) in cells {
+            for (text, x, why) in cells {
                 let Some(x) = x else { continue };
                 let cell = draw::paint_text(
                     ui,
@@ -708,8 +729,11 @@ fn table(
                     pal.ink,
                 );
                 let named = draw::announce(ui, cell, Role::Cell, &text);
-                if unknown {
-                    draw::tooltip(named, pal, strings::NEEDS_NEWER_PACKAGE);
+                // The reason is also the description of the cell, for a screen reader.
+                if let Some(why) = why {
+                    ui.ctx()
+                        .accesskit_node_builder(named.id, |node| node.set_description(why));
+                    draw::tooltip(named, pal, why);
                 }
             }
             if let Some(at) = left_of(last_hour) {

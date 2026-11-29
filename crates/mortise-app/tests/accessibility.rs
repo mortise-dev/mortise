@@ -214,7 +214,7 @@ fn the_metrics_table_and_the_routes_of_a_module() {
     // summary of the recorded rates, which repeat, so every rate is 0.
     chord(&mut harness, Key::R);
     while harness
-        .query_by_role_and_label(Role::Image, "Requests per minute, all modules, last hour")
+        .query_by_role_and_label(Role::Image, "Requests per minute, all modules, last 15 min")
         .and_then(|chart| chart.accesskit_node().description())
         .as_deref()
         != Some("Now 0, highest 0, lowest 0 requests per minute.")
