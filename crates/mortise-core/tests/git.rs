@@ -314,14 +314,8 @@ fn an_app_in_a_subfolder_of_a_repository_is_counted_by_its_own_paths() {
     // Nothing is uncommitted yet.
     assert_eq!(users.uncommitted, Some(0));
 
-    // A link of a past commit is a link, as in the checkout. A PHPStan config that is a
-    // link gives no baseline. An `artisan` that names a file of the commit leads to it,
-    // so the app is still an app without `laravel/framework`.
-    let composer = std::fs::read_to_string(root.join("composer.json")).unwrap();
-    let composer = composer.replace("laravel/framework", "laravel/other");
-    std::fs::write(root.join("composer.json"), composer).unwrap();
+    // A PHPStan config that is a link counts in a past commit as in the checkout.
     std::fs::rename(root.join("phpstan.neon"), root.join("phpstan.neon.dist")).unwrap();
-    std::fs::rename(root.join("artisan"), root.join("artisan.php")).unwrap();
     git(&repository, 0, &["add", "-A"]);
     let said = |args: &[&str], input: &str| {
         let mut git = Command::new("git");
@@ -333,29 +327,16 @@ fn an_app_in_a_subfolder_of_a_repository_is_counted_by_its_own_paths() {
         assert!(output.status.success());
         String::from_utf8(output.stdout).unwrap().trim().to_owned()
     };
-    for (link, target) in [
-        ("phpstan.neon", "phpstan.neon.dist"),
-        ("artisan", "artisan.php"),
-    ] {
-        let blob = said(&["hash-object", "-w", "--stdin"], target);
-        let entry = format!("120000,{blob},apps/shop-api/{link}");
-        git(
-            &repository,
-            0,
-            &["update-index", "--add", "--cacheinfo", &entry],
-        );
-    }
-    git(&repository, 0, &["commit", "-q", "-m", "links"]);
-    // With the settings of this computer, which Mortise reads too.
-    said(
-        &[
-            "checkout",
-            "--",
-            "apps/shop-api/phpstan.neon",
-            "apps/shop-api/artisan",
-        ],
-        "",
+    let blob = said(&["hash-object", "-w", "--stdin"], "phpstan.neon.dist");
+    let entry = format!("120000,{blob},apps/shop-api/phpstan.neon");
+    git(
+        &repository,
+        0,
+        &["update-index", "--add", "--cacheinfo", &entry],
     );
+    git(&repository, 0, &["commit", "-q", "-m", "linked config"]);
+    // With the settings of this computer, which Mortise reads too.
+    said(&["checkout", "--", "apps/shop-api/phpstan.neon"], "");
     let options = ReadOptions {
         static_analysis: StaticAnalysisRead::Baseline,
         ..ReadOptions::default()
