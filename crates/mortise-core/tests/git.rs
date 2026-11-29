@@ -3,7 +3,10 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use mortise_core::{Git, PastCommit, PastError, read_app, read_past_app};
+use mortise_core::{
+    Git, PastCommit, PastError, ReadCache, ReadOptions, StaticAnalysisRead, read_app,
+    read_app_cached, read_past_app,
+};
 
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -247,6 +250,56 @@ fn counts_the_commits_of_30_days_for_each_module() {
     }
     assert!(read_past_app(&clone, ".", &commit).is_ok());
     assert!(!clone.join(".git/hook-ran").exists());
+    // A PHPStan config that is a link counts in a past commit as in the checkout.
+    std::fs::rename(root.join("phpstan.neon"), root.join("phpstan.neon.dist")).unwrap();
+    git(&root, 0, &["add", "-A"]);
+    let mut target = Command::new("git");
+    let target = target
+        .arg("-C")
+        .arg(&root)
+        .args(["hash-object", "-w", "--stdin"]);
+    let target = target
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped());
+    let mut target = target.spawn().unwrap();
+    std::io::Write::write_all(&mut target.stdin.take().unwrap(), b"phpstan.neon.dist").unwrap();
+    let target = String::from_utf8(target.wait_with_output().unwrap().stdout).unwrap();
+    let link = format!("120000,{},phpstan.neon", target.trim());
+    git(&root, 0, &["update-index", "--add", "--cacheinfo", &link]);
+    git(&root, 0, &["commit", "-q", "-m", "linked config"]);
+    // With the settings of this computer, which Mortise reads too.
+    let mut checkout = Command::new("git");
+    let checkout = checkout
+        .arg("-C")
+        .arg(&root)
+        .args(["checkout", "--", "phpstan.neon"]);
+    assert!(checkout.status().unwrap().success());
+    let options = ReadOptions {
+        static_analysis: StaticAnalysisRead::Baseline,
+        ..ReadOptions::default()
+    };
+    let cache = &mut ReadCache::default();
+    let pushed = read_app_cached(&root, &Default::default(), &options, cache).unwrap();
+    let mut head = Command::new("git");
+    let head = head.arg("-C").arg(&root).args(["rev-parse", "HEAD"]);
+    let linked = PastCommit {
+        commit: String::from_utf8(head.output().unwrap().stdout)
+            .unwrap()
+            .trim()
+            .to_owned(),
+        ..commit.clone()
+    };
+    let baselines = |app: &mortise_core::AppSnapshot| -> Vec<Option<u32>> {
+        let modules = app.modules.iter();
+        modules
+            .map(|module| module.static_analysis.and_then(|counts| counts.baseline))
+            .collect()
+    };
+    let past = read_past_app(&root, ".", &linked).unwrap();
+    assert_eq!(baselines(&past), baselines(&pushed));
+    // Where the checkout has links, the link gives no count.
+    #[cfg(unix)]
+    assert!(baselines(&pushed).iter().all(Option::is_none));
     // A commit that keeps its modules outside the app folder is not read from there.
     let elsewhere = dir.path().join("elsewhere");
     copy_dir(&root.join("Modules"), &elsewhere);

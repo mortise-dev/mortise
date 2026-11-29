@@ -113,6 +113,9 @@ fn last_of_each_week(commits: impl Iterator<Item = PastCommit>, since: i64) -> V
 /// that changed together count the 30 days before the commit. Its paths are in a temporary folder that is gone when this returns: make
 /// the push document from it, which keeps no absolute path.
 ///
+/// Where the checkout has links, a link of the commit is a link there too, which leads
+/// to no file, so a read refuses it as in the checkout.
+///
 /// A clone without file contents downloads the files of the app folder at this commit,
 /// in one request.
 pub fn read_past_app(
@@ -185,6 +188,21 @@ pub fn read_past_app(
     if !export(root, &tree, &files, &index, &no_hooks) {
         return Err(PastError::NoFiles);
     }
+    // Git wrote each link as a file that holds its target. What a link names is not in
+    // the commit, so the link leads to no file.
+    let plain = git(root, &["config", "--bool", "core.symlinks"])
+        .is_some_and(|value| value.trim() == "false");
+    if !plain {
+        let list = ["--no-replace-objects", "ls-tree", "-r", "-z", &tree];
+        let list = git_local(root, &list).ok_or(PastError::NoFiles)?;
+        let (nowhere, made) = (folder.path().join("nowhere"), folder.path().join("link"));
+        // Each entry: the mode, the type and the object, then a tab and the path.
+        for (about, path) in list.split('\0').filter_map(|entry| entry.split_once('\t')) {
+            if about.starts_with("120000 ") {
+                relink(&made, &nowhere, &files.join(path));
+            }
+        }
+    }
     // A path in `config/modules.php` can lead out of the app folder, to files of today.
     // A commit stands for nothing that is not in it, so nothing is read from there.
     let layout = read_layout(&files);
@@ -219,6 +237,19 @@ pub fn read_past_app(
     }
     app.co_changes = history.co_changes;
     Ok(app)
+}
+
+/// Puts a link to `target` in the place of the file `path`, through `made`, a free path in
+/// the same folder as `target`. Where the system lets no program make a link, as Windows
+/// without developer mode, the file stays.
+fn relink(made: &Path, target: &Path, path: &Path) {
+    #[cfg(unix)]
+    let link = std::os::unix::fs::symlink(target, made);
+    #[cfg(windows)]
+    let link = std::os::windows::fs::symlink_file(target, made);
+    if link.and_then(|()| std::fs::rename(made, path)).is_err() {
+        let _ = std::fs::remove_file(made);
+    }
 }
 
 #[cfg(test)]
