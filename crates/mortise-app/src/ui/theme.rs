@@ -271,6 +271,8 @@ pub mod size {
     pub const DIALOG_W: f32 = 440.0;
     pub const TOAST_W: f32 = 320.0;
     pub const TOOLTIP_MAX_W: f32 = 240.0;
+    /// The width of the popup that holds a long detail in full. Not in the spec.
+    pub const POPUP_TEXT_W: f32 = 480.0;
     pub const DRAWER_H_DEFAULT: f32 = 200.0;
     pub const DRAWER_H_MIN: f32 = 120.0;
     pub const DRAWER_COLLAPSED_H: f32 = 28.0;

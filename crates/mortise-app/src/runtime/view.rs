@@ -6,7 +6,7 @@
 
 use std::collections::HashSet;
 
-use eframe::egui::{Align2, Color32, Pos2, Rect, Role, Ui, pos2, vec2};
+use eframe::egui::{Align2, Color32, Pos2, Rect, Role, Sense, Ui, pos2, vec2};
 use mortise_core::{
     Answer, AppSnapshot, Component, Environment, Route, Runtime, RuntimeState, Status, Task,
     by_module, module_of_task,
@@ -804,21 +804,27 @@ fn paint_box(
                 let mut x = right;
                 // The label holds the whole text, also of a note in short, for a
                 // screen reader.
-                let text_at = |x: f32, text: &str, whole: &str, ty: Type, color: Color32| {
-                    let room = (x - name_end).max(24.0);
-                    let galley = draw::galley_elided(ui, text, ty, color, room);
-                    let elided = galley.elided;
-                    let rect =
-                        draw::paint_galley(ui, pos2(x, line_mid), Align2::RIGHT_CENTER, galley);
-                    (rect, draw::announce(ui, rect, Role::Label, whole), elided)
-                };
+                let text_at =
+                    |x: f32, text: &str, whole: &str, ty: Type, color: Color32, sense: Sense| {
+                        let room = (x - name_end).max(24.0);
+                        let galley = draw::galley_elided(ui, text, ty, color, room);
+                        let elided = galley.elided;
+                        let rect =
+                            draw::paint_galley(ui, pos2(x, line_mid), Align2::RIGHT_CENTER, galley);
+                        (
+                            rect,
+                            draw::announce_sense(ui, rect, Role::Label, whole, sense),
+                            elided,
+                        )
+                    };
                 for part in parts.iter().rev() {
                     let part_rect = match part {
                         Part::Text(text, ty, color) => {
                             if text.is_empty() {
                                 continue;
                             }
-                            let (rect, response, elided) = text_at(x, text, text, *ty, *color);
+                            let (rect, response, elided) =
+                                text_at(x, text, text, *ty, *color, Sense::hover());
                             // Text that is cut short keeps its whole value on hover.
                             if elided {
                                 draw::tooltip(response, pal, text);
@@ -826,7 +832,10 @@ fn paint_box(
                             rect
                         }
                         Part::Tip(text, full) => {
-                            let (rect, response, _) = text_at(x, text, full, ty::BODY, pal.ink_2);
+                            let (rect, response, _) =
+                                text_at(x, text, full, ty::BODY, pal.ink_2, Sense::click());
+                            // The tooltip stops at the window; a click shows it all.
+                            draw::text_popup(&response, pal, full);
                             draw::tooltip(response, pal, full);
                             rect
                         }

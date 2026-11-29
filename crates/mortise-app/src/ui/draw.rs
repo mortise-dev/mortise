@@ -81,10 +81,15 @@ pub fn paragraph(ui: &Ui, pos: Pos2, text: &str, ty: Type, color: Color32, width
 
 /// Gives a painted, non-interactive thing a role and a name.
 pub fn announce(ui: &Ui, rect: Rect, role: Role, name: &str) -> Response {
+    announce_sense(ui, rect, role, name, Sense::hover())
+}
+
+/// `announce` for text that a click acts on.
+pub fn announce_sense(ui: &Ui, rect: Rect, role: Role, name: &str, sense: Sense) -> Response {
     let id = ui
         .scope_id()
         .with(("announce", name, rect.min.x as i32, rect.min.y as i32));
-    let response = ui.interact(rect, id, Sense::hover());
+    let response = ui.interact(rect, id, sense);
     response.widget_info(|| WidgetInfo::labeled(role, true, name));
     response
 }
@@ -1364,6 +1369,24 @@ impl ListNav {
 /// A tooltip names; it does not instruct.
 pub fn tooltip(response: Response, pal: &Palette, text: &str) -> Response {
     response.on_hover_ui(tooltip_text(pal, text))
+}
+
+/// The whole `text` in a popup that a click on `response` opens, with a scroll bar when
+/// the text is taller than the window allows. A tooltip does not scroll, so this is how
+/// a long text is read in full. A click outside closes it.
+pub fn text_popup(response: &Response, pal: &Palette, text: &str) {
+    let max_h = (response.ctx.content_rect().height() * 0.6).max(120.0);
+    eframe::egui::Popup::from_toggle_button_response(response)
+        .close_behavior(eframe::egui::PopupCloseBehavior::CloseOnClickOutside)
+        .width(size::POPUP_TEXT_W)
+        .show(|ui| {
+            eframe::egui::ScrollArea::vertical()
+                .max_height(max_h)
+                .show(ui, |ui| {
+                    let format = ty::CODE.format(pal.ink);
+                    ui.label(LayoutJob::single_section(text.to_owned(), format));
+                });
+        });
 }
 
 /// A tooltip that shows while it is called, such as for the control with keyboard focus.

@@ -412,6 +412,17 @@ fn a_long_detail_stops_short_of_its_component_name_and_json_is_in_short() {
     harness.get_by_label("Raw [1,2]").hover();
     harness.run_steps(12);
     assert_eq!(harness.get_all_by_label("Raw [1,2]").count(), 1);
+    // A click opens the whole detail in a popup that scrolls, as a tooltip taller than
+    // the window is cut. The last queue is in it.
+    harness.get_by_label_contains("Queue1 {").click();
+    harness.run_steps(6);
+    // The line and the popup both hold the last queue.
+    assert_eq!(
+        harness
+            .get_all_by_label_contains(r#"Queue30 {"size":0}"#)
+            .count(),
+        2
+    );
 }
 
 #[test]
