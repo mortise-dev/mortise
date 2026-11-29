@@ -736,6 +736,8 @@ fn table(
                     ty::BODY,
                     color,
                 );
+                // The cell takes in the mark, so the mark gives the tooltip too.
+                let mut area = cell;
                 if failing {
                     let behind = if on || response.hovered() {
                         pal.well
@@ -750,8 +752,9 @@ fn table(
                         Vec2::splat(size::STATE_MARK),
                     );
                     draw::mark_bad(ui, mark, pal.bad, behind);
+                    area = area.union(mark);
                 }
-                let named = draw::announce(ui, cell, Role::Cell, &text);
+                let named = draw::announce(ui, area, Role::Cell, &text);
                 // The reason is also the description of the cell, for a screen reader.
                 if let Some(why) = why {
                     ui.ctx()

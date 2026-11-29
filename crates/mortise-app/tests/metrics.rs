@@ -483,7 +483,12 @@ fn a_failing_route_sorts_first_and_says_why_its_errors_are_marked() {
     let why = "5% or more of the requests of this route failed with a 5xx status.";
     let failing = harness.get_by_role_and_label(Role::Cell, "10.0%");
     assert_eq!(failing.accesskit_node().description().as_deref(), Some(why));
-    failing.hover();
+    // The mark at the left of the share gives the tooltip too.
+    let rect = failing.accesskit_node().bounding_box().unwrap();
+    harness.hover_at(eframe::egui::pos2(
+        rect.x0 as f32 + 4.0,
+        ((rect.y0 + rect.y1) / 2.0) as f32,
+    ));
     harness.run_steps(12);
     harness.get_by_label(why);
     let passing = harness.get_by_role_and_label(Role::Cell, "0.0%");
