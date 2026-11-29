@@ -253,6 +253,24 @@ pub fn coverage_ignored(message: &str) -> String {
     )
 }
 
+/// Not in the spec: mortise.json has rules under `rules` that this version does not know.
+pub fn unknown_rules(version: &str, names: &[String]) -> String {
+    let (noun, these) = if names.len() == 1 {
+        ("the rule", "it")
+    } else {
+        ("the rules", "them")
+    };
+    format!(
+        "Mortise {version} does not know {noun} {} in mortise.json and ignores {these}. \
+         `mortise check` of a newer version may report more.",
+        names
+            .iter()
+            .map(|name| format!("{name:?}"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    )
+}
+
 pub const LINKS: &str = "Links";
 pub const SWITCH_WITH: &str = "Switch with";
 pub const SCAN_AGAIN: &str = "Scan again";

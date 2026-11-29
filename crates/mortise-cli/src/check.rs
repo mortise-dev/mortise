@@ -73,6 +73,9 @@ pub(crate) fn run(options: &Options) -> u8 {
     if let Some(message) = &app.coverage_ignored {
         say(&strings::coverage_ignored(message));
     }
+    if !app.unknown_rules.is_empty() {
+        say(&strings::unknown_rules(&app.unknown_rules));
+    }
 
     let findings = &app.findings;
     let fails = findings.problems() > 0 || (options.fail_on_warnings && findings.warnings() > 0);

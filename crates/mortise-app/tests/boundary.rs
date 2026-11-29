@@ -314,7 +314,7 @@ fn the_folders_of_the_second_rule_can_be_changed() {
     // A coverage block that cannot be read is ignored on its own: the rules stay.
     std::fs::write(
         root.join("mortise.json"),
-        r#"{"rules": {"public-surface-only": {"folders": ["Contracts"]}}, "coverage": {"limit": 101}}"#,
+        r#"{"rules": {"public-surface-only": {"folders": ["Contracts"]}, "max-depth": {"limit": 3}}, "coverage": {"limit": 101}}"#,
     )
     .unwrap();
     desk.knows(&[(&root, "SA")]);
@@ -326,6 +326,11 @@ fn the_folders_of_the_second_rule_can_be_changed() {
         "The coverage block of mortise.json is ignored: coverage limit 101 is over 100. \
          Coverage comes from Settings until it is corrected.",
     );
+    harness.get_by_label(&format!(
+        "Mortise {} does not know the rule \"max-depth\" in mortise.json and ignores it. \
+         `mortise check` of a newer version may report more.",
+        env!("CARGO_PKG_VERSION")
+    ));
     let field = harness.get_by_role_and_label(Role::TextInput, "Folders that count as public");
     field.focus();
     field.type_text(", Events, Models");

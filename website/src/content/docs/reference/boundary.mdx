@@ -26,6 +26,8 @@ A module that is off does not run, so its links break no rule.
 The rules are kept in `mortise.json` in the app folder. See [mortise.json](/mortise/reference/mortise-json/).
 If `mortise.json` cannot be read as rules, the tab says
 "mortise.json is not valid: …. The default rules apply until it is corrected."
+If `rules` holds a key that this version does not know, the tab says
+"Mortise 1.3.0 does not know the rule "max-depth" in mortise.json and ignores it. `mortise check` of a newer version may report more."
 
 ## One module
 

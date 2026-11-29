@@ -71,6 +71,10 @@ pub struct AppSnapshot {
     /// Why the `coverage` object of `mortise.json` is ignored, when it cannot be read.
     /// The parser's message. Coverage then comes from the settings.
     pub coverage_ignored: Option<String>,
+    /// The keys under `rules` in `mortise.json` that this version does not know, so that
+    /// a newer version may report more.
+    #[serde(default)]
+    pub unknown_rules: Vec<String>,
     /// What the rules and the checks on files found.
     pub findings: Findings,
     /// A module covered less than this many per cent is a warning.
@@ -418,6 +422,7 @@ pub fn read_app_cached(
         source: rules_source,
         coverage: in_file,
         coverage_ignored,
+        unknown_rules,
     } = rules::load_file(&root);
     let coverage_limit = options
         .coverage_given
@@ -583,6 +588,7 @@ pub fn read_app_cached(
         rules,
         rules_source,
         coverage_ignored,
+        unknown_rules,
         findings,
         coverage_limit,
         package_data,

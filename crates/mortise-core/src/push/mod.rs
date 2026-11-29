@@ -160,6 +160,7 @@ pub fn push_document(app: AppSnapshot, context: PushContext) -> PushDocument {
         rules,
         rules_source,
         coverage_ignored,
+        unknown_rules: _,
         findings,
         coverage_limit,
         package_data: _,
