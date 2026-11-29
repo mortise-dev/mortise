@@ -416,3 +416,76 @@ fn eight_long_environment_names_wrap_inside_the_tab_and_each_can_be_clicked() {
     assert!(focused(&harness));
     assert_eq!(chosen().as_ref(), Some(&names[1]));
 }
+
+/// Two routes of Billing: `/api/billing/things/0` with `ok` answers of 200, and
+/// `/api/billing/things/1` with `ok` answers of 200 and `failed` answers of 500.
+fn billing_requests(ok: u32, failed: u32) -> String {
+    let request = |route: &str, status: u16, count: u32| {
+        let labels = format!(
+            r#"http_request_method="GET",http_response_status_code="{status}",http_route="{route}""#
+        );
+        format!(
+            "http_server_request_duration_seconds_bucket{{{labels},le=\"+Inf\"}} {count}\n\
+             http_server_request_duration_seconds_sum{{{labels}}} {}\n\
+             http_server_request_duration_seconds_count{{{labels}}} {count}\n",
+            f64::from(count) * 0.1
+        )
+    };
+    format!(
+        "# TYPE http_server_request_duration_seconds histogram\n{}{}{}",
+        request("/api/billing/things/0", 200, 10 * ok),
+        request("/api/billing/things/1", 200, ok),
+        request("/api/billing/things/1", 500, failed),
+    )
+}
+
+#[test]
+fn a_failing_route_sorts_first_and_says_why_its_errors_are_marked() {
+    let stub = common::shop_api_actuator();
+    stub.expose(&["health", "info", "mappings", "scheduledtasks", "prometheus"]);
+    stub.set("/actuator/prometheus", Reply::ok(&billing_requests(0, 0)));
+    let mut desk = Desk::new();
+    let now = Arc::new(AtomicU64::new(0));
+    let clock = Arc::clone(&now);
+    desk.metrics_clock = Some(Arc::new(move || {
+        Duration::from_secs(clock.load(Ordering::SeqCst))
+    }));
+    let root = desk.app("shop-api");
+    desk.knows(&[(&root, "SA")]);
+    desk.connect(&[environment("local", &stub)]);
+    let mut harness = desk.start();
+    wait_for_answer(&mut harness);
+    open_metrics(&mut harness);
+    wait_for(&mut harness, ONE_READ);
+
+    // Over 15 s, things/0 answers 100 requests, things/1 answers 10, of which 1 failed: 10%.
+    stub.set("/actuator/prometheus", Reply::ok(&billing_requests(9, 1)));
+    now.store(15, Ordering::SeqCst);
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::R);
+    wait_while(&mut harness, "the second read", |harness| {
+        harness.query_by_label(ONE_READ).is_some()
+    });
+    harness
+        .get_by_role_and_label(Role::ListBoxOption, "Billing")
+        .click();
+    harness.run_steps(3);
+
+    // The failing route has fewer requests, yet its row is the first.
+    let top = |harness: &Harness<'static, MortiseApp>, route: &str| {
+        let row = harness.get_by_role_and_label(Role::Row, route);
+        row.accesskit_node().bounding_box().unwrap().y0
+    };
+    assert!(
+        top(&harness, "GET /api/billing/things/1") < top(&harness, "GET /api/billing/things/0")
+    );
+    // Its share of errors says why it is marked, on hover and to a screen reader. The share of
+    // the other route has no description.
+    let why = "5% or more of the requests of this route failed with a 5xx status.";
+    let failing = harness.get_by_role_and_label(Role::Cell, "10.0%");
+    assert_eq!(failing.accesskit_node().description().as_deref(), Some(why));
+    failing.hover();
+    harness.run_steps(12);
+    harness.get_by_label(why);
+    let passing = harness.get_by_role_and_label(Role::Cell, "0.0%");
+    assert_eq!(passing.accesskit_node().description(), None);
+}

@@ -161,6 +161,14 @@ pub const NEEDS_NEWER_PACKAGE: &str = "Needs a newer nwidart/laravel-modules";
 /// Not in the spec: the tooltip of the en dash of Jobs/min and Database time on a route.
 pub const NOT_OF_A_ROUTE: &str = "Jobs and database time belong to a module, not to a route.";
 
+/// Not in the spec: the tooltip and the description of the share of errors of a failing route.
+pub fn fails(limit: f64) -> String {
+    format!(
+        "{:.0}% or more of the requests of this route failed with a 5xx status.",
+        limit * 100.0
+    )
+}
+
 /// Not in the spec: under the chart while the reads cover less than the range.
 pub const CHART_FILLS: &str = "The chart fills while this tab is open.";
 

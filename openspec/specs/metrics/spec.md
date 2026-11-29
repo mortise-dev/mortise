@@ -220,7 +220,7 @@ Mortise SHALL refuse a 200 from `prometheus` whose text has no `# TYPE` line, an
 - **THEN** nothing of it is kept, and the tab reads "The answer of local is not metrics" with "Try again" and "Open settings"
 
 ### Requirement: The table shows five figures for each module over the chosen range
-When connected, the Metrics tab SHALL show a table with the columns of S7.3: Module, Requests/min, 95% under, Errors, Jobs/min, Database time and Last hour. It SHALL have one row per module of the app, most requests first, then a row "Not in a module". Each figure SHALL be worked out over the chosen range. No figure SHALL have a colour or a limit.
+When connected, the Metrics tab SHALL show a table with the columns of S7.3: Module, Requests/min, 95% under, Errors, Jobs/min, Database time and Last hour. It SHALL have one row per module of the app, most requests first, then a row "Not in a module". Each figure SHALL be worked out over the chosen range. No figure SHALL have a colour or a limit, except the share of errors of a route.
 
 #### Scenario: Two reads 15 s apart
 - **WHEN** Billing counts 10 more requests and 2 more jobs in the second read than in the first
@@ -286,6 +286,13 @@ With a module selected in the index, the chart SHALL show that module and the ta
 #### Scenario: Billing selected
 - **WHEN** Billing is selected and its routes `/billing/invoices` and `/portal` were asked for
 - **THEN** the chart is titled "Requests per minute, Billing" and the table lists both routes
+
+### Requirement: A failing route is marked and sorts first
+A route SHALL fail when 5% or more of its requests over the range were answered with a 5xx status, with no least number of requests. A route with no request SHALL NOT fail, and a module row SHALL never fail. The share of errors of a failing route SHALL be drawn in the colour of a problem with the mark of a problem, and SHALL say why on hover and to a screen reader. Failing routes SHALL sort first, then most requests, then by name.
+
+#### Scenario: A route with few requests fails
+- **WHEN** Billing is selected, `/billing/a` answers 100 requests with 4 errors and `/billing/b` answers 20 with 1 error
+- **THEN** `/billing/b` is the first row and is marked, and `/billing/a` is not marked
 
 ### Requirement: The chart follows the selected row
 The chart SHALL show the requests per minute between neighbouring kept reads over the chosen range, with straight segments in 1.5 px ink on a hairline grid, and no segment across a gap. It SHALL show the selected row, else everything in the scope. J, K, Down, Up, Home and End SHALL move the selected row while the table has focus. The chart SHALL have an accessible name and a text summary.

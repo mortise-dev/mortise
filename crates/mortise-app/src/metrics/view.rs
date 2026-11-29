@@ -1,6 +1,7 @@
 //! The Metrics tab: what the environment answered (S7.1, S7.2), and the figures of each module or
-//! route over a range, with the chart of one of them (S7.3). No figure has a colour: there are no
-//! limits yet.
+//! route over a range, with the chart of one of them (S7.3). One limit has a colour: the share of
+//! errors of a failing route is drawn in `bad`, with the mark of a problem, and such routes sort
+//! first (`docs/deviations.md`, S91). No other figure has a colour.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -9,7 +10,9 @@ use eframe::egui::{
     Align2, Color32, Pos2, Rect, Role, ScrollArea, Sense, Ui, UiBuilder, Vec2, WidgetInfo, pos2,
     vec2,
 };
-use mortise_core::{Answer, AppSnapshot, Figures, NoMetrics, Range, Row, RowOf, Scope};
+use mortise_core::{
+    Answer, AppSnapshot, ERROR_LIMIT, Figures, NoMetrics, Range, Row, RowOf, Scope,
+};
 
 use crate::app::workspace::WorkAction;
 use crate::metrics::chart::{self, CHART_H, Plot};
@@ -687,6 +690,7 @@ fn table(
             // database time is known. Each gets a tooltip that says why.
             let unknown = !blank && !shown.route && !figures.database_known;
             let of_route = (!blank && shown.route).then_some(strings::NOT_OF_A_ROUTE);
+            let fails = shown.row.fails().then(|| strings::fails(ERROR_LIMIT));
             let cells = [
                 (rate(rates.requests_per_minute), right_of(requests), None),
                 (
@@ -697,7 +701,7 @@ fn table(
                 (
                     or_dash(rates.errors.map(strings::errors)),
                     right_of(errors),
-                    None,
+                    fails.as_deref(),
                 ),
                 (
                     or_dash((!shown.route).then(|| strings::per_minute(rates.jobs_per_minute))),
@@ -718,16 +722,35 @@ fn table(
                     )
                 },
             ];
-            for (text, x, why) in cells {
+            for (column, (text, x, why)) in cells.into_iter().enumerate() {
                 let Some(x) = x else { continue };
+                // The share of errors of a failing route: `bad`, and the mark of a problem at
+                // its left, as the module list marks one. Never colour alone.
+                let failing = column == 2 && fails.is_some();
+                let color = if failing { pal.bad } else { pal.ink };
                 let cell = draw::paint_text(
                     ui,
                     pos2(x, mid),
                     Align2::RIGHT_CENTER,
                     &text,
                     ty::BODY,
-                    pal.ink,
+                    color,
                 );
+                if failing {
+                    let behind = if on || response.hovered() {
+                        pal.well
+                    } else {
+                        pal.surface
+                    };
+                    let mark = Rect::from_min_size(
+                        pos2(
+                            cell.left() - 5.0 - size::STATE_MARK,
+                            (mid - size::STATE_MARK / 2.0).round(),
+                        ),
+                        Vec2::splat(size::STATE_MARK),
+                    );
+                    draw::mark_bad(ui, mark, pal.bad, behind);
+                }
                 let named = draw::announce(ui, cell, Role::Cell, &text);
                 // The reason is also the description of the cell, for a screen reader.
                 if let Some(why) = why {

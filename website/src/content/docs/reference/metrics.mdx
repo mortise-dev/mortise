@@ -82,14 +82,14 @@ For a screen reader the chart has a summary: "Now 842, highest 910, lowest 12 re
 
 For **All modules**, one row per module of the app, then **Not in a module**.
 For one module, one row per route of the module.
-Rows sort by most requests first, then by name.
+For one module, failing routes sort first. Then rows sort by most requests first, then by name.
 
 | Column | Value |
 |---|---|
 | **Module**, or **Route** for one module | The code stamp and the name, or the method and route, such as `GET /billing/invoices/{invoice}`. A request with a `module` label and no route reads "GET without a route" |
 | **Requests/min** | Over the range. One decimal under 10, such as "4.0", else a whole number |
 | **95% under** | The smallest bucket bound under which 95% of the requests fall, such as "100 ms", or "over 10 s" past the largest bound. It is a bound of the histogram, not an exact time |
-| **Errors** | The share of requests answered with a 5xx status, such as "2.4%" |
+| **Errors** | The share of requests answered with a 5xx status, such as "2.4%". On a failing route it is red, with the mark of a problem |
 | **Jobs/min** | Over the range. An en dash for a route, with the tooltip "Jobs and database time belong to a module, not to a route." |
 | **Database time** | Database time against request time, such as "31%". **unknown**, with the tooltip "Needs a newer nwidart/laravel-modules", when no series has a `module` label. An en dash for a route, with the same tooltip as Jobs/min |
 | **Last hour** | A sparkline of the requests per minute over the last hour |
@@ -100,7 +100,9 @@ For **All modules**, **Last hour** goes first, then **Jobs/min**, then **Databas
 **Requests/min**, **95% under** and **Errors** stay. A name that is still cut shows in full on hover.
 
 A click on a row shows it in the chart. <kbd>J</kbd>, <kbd>K</kbd> and the arrows move the selected row while the table has focus.
-The colour of the figures is ink only: this version has no limits, so nothing on the tab is a state.
+A route fails when 5% or more of its requests over the range were answered with a 5xx status. The limit is fixed, and it is for routes only.
+The share of errors of a failing route is red, with the mark of a problem, and its tooltip reads "5% or more of the requests of this route failed with a 5xx status."
+Every other figure is ink: it has no limit, so it is not a state.
 
 <Screen id="s7.3-metrics-module" alt="The Metrics tab for the module Billing: the chart of Billing and a table with one row per route." />
 
