@@ -132,6 +132,9 @@ pub fn filter_id(ui: &Ui) -> egui::Id {
 
 struct Row<'a> {
     selection: Selection,
+    /// The folder of the module, empty for "All modules". Two folders can carry one
+    /// module name, and then one code; the folder keeps the id of each row its own.
+    folder: &'a std::path::Path,
     code: &'a str,
     name: &'a str,
     meta: String,
@@ -209,6 +212,7 @@ pub fn index(
     };
     let all = Row {
         selection: Selection::All,
+        folder: std::path::Path::new(""),
         code: ALL_CODE,
         name: crate::strings::ALL_MODULES,
         meta: strings::files_covered(
@@ -437,6 +441,7 @@ fn module_row<'a>(
     let coverage = module.coverage.and_then(|coverage| coverage.percent());
     Row {
         selection: Selection::Module(module.name.clone()),
+        folder: &module.dir,
         code: &module.code,
         name: &module.name,
         meta: if state == RowState::Off {
@@ -646,7 +651,7 @@ struct RowLook {
 fn index_row(ui: &Ui, pal: &Palette, rect: Rect, row: &Row<'_>, look: RowLook) -> bool {
     // The interaction comes first so that hover is known before painting. The list
     // is one stop in the Tab order: the selected row holds focus.
-    let id = ui.scope_id().with(("index-row", row.code));
+    let id = ui.scope_id().with(("index-row", row.folder));
     let response = ui.interact(rect, id, draw::one_stop(look.selected));
     if response.has_focus() {
         // The arrows move through the modules and into the workspace.

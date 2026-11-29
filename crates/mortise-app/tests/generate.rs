@@ -656,10 +656,13 @@ fn ctrl_n_opens_the_new_module_form_and_replace_asks_first() {
         "Replace the module if it exists",
     );
     run(&mut harness);
-    // The module is written while the command runs, as the package does it.
-    let loyalty = root.join("Modules/Loyalty");
-    common::copy_dir(&root.join("Modules/Catalog"), &loyalty);
-    common::rename_in_files(&loyalty, "Catalog", "Loyalty");
+    // The module is written while the command runs, as the package does it. It is
+    // made beside the app and moved in whole, so that the app never reads a copy of
+    // Catalog that still carries its name.
+    let made = desk.path().join("Loyalty");
+    common::copy_dir(&root.join("Modules/Catalog"), &made);
+    common::rename_in_files(&made, "Catalog", "Loyalty");
+    std::fs::rename(&made, root.join("Modules/Loyalty")).unwrap();
     std::fs::write(&gate, "").unwrap();
     wait_for(&mut harness, "Created the module Loyalty.");
     common::wait_until(&mut harness, "Loyalty is selected", |app| {
