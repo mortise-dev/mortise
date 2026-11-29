@@ -1142,7 +1142,12 @@ impl eframe::App for MortiseApp {
             };
             let source = palette_view::Source {
                 scope: snapshot.as_deref().map(|app| (scope, app)),
-                apps: &names,
+                // In presentation mode the palette lists only the open app, as the rail does.
+                apps: if self.presentation.is_some() {
+                    &[]
+                } else {
+                    &names
+                },
                 recent,
                 history: &history,
                 catalog,
@@ -1160,7 +1165,9 @@ impl eframe::App for MortiseApp {
         }
         match palette_action {
             Some(PaletteAction::Close) => self.palette = None,
-            Some(PaletteAction::NextApp) if !self.apps.is_empty() => {
+            Some(PaletteAction::NextApp)
+                if !self.apps.is_empty() && self.presentation.is_none() =>
+            {
                 self.palette_scope = (self.palette_scope + 1) % self.apps.len();
                 if let Some(palette) = &mut self.palette {
                     palette.row = 0;
