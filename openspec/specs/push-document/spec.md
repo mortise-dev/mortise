@@ -202,6 +202,50 @@ The schema SHALL describe `snapshot.co_changes` as a list of at most 100 entries
 - **WHEN** `co_changes` is removed from the snapshot of the document of shop-api
 - **THEN** the document is valid against `push-document-1.schema.json`
 
+### Requirement: A module carries its patch coverage
+The core SHALL give `patch_coverage` of each module as `{ covered, statements }`, for a snapshot read from a checkout on a pull request. Of the lines of type `stmt` that the Clover report lists for the files of the module, `statements` SHALL count those that the checked out commit adds or changes against the base commit, and `covered` those of them whose `count` is over 0. A file SHALL belong to a module by the rule of `coverage`. The member SHALL hold no path and no line number.
+
+#### Scenario: A tested and an untested method
+- **WHEN** a pull request changes a comment of a file of Billing, deletes a statement, and adds one method with two statements that a test runs and one method with one statement that no test runs
+- **THEN** Billing has `patch_coverage` `{ "covered": 2, "statements": 3 }`
+
+#### Scenario: An app in a folder of the repository
+- **WHEN** the app folder is below the top of the repository and the report was made in a container
+- **THEN** the changed files are matched to the files of the report by their path from the app folder
+
+### Requirement: The patch coverage counts added and changed statements only
+A deleted line, a changed line that is no statement, a file outside every module and a file that the report does not list SHALL count nowhere. A module without a changed statement that the report lists SHALL have `{ "covered": 0, "statements": 0 }`. The lines SHALL be compared with the commit where the history of the checkout left that of the base commit, with rename detection off.
+
+#### Scenario: Files that count nowhere
+- **WHEN** the pull request also adds a file outside the modules that the report lists, and a file in Catalog that the report does not list
+- **THEN** no module counts the first file, and Catalog has `{ "covered": 0, "statements": 0 }`
+
+#### Scenario: A file moved to another module
+- **WHEN** the pull request moves a file with two statements from Catalog to Inventory
+- **THEN** Inventory counts both statements
+
+#### Scenario: A base branch that went on
+- **WHEN** the base commit removes a line that the checkout still has
+- **THEN** that line does not count as added
+
+### Requirement: The patch coverage is null when it cannot be computed
+`patch_coverage` SHALL be null for each module when the envelope names no pull request, the snapshot has no coverage report, the clone is shallow, the report lists no line of type `stmt`, or git cannot compare the checkout with the base commit. Git SHALL download nothing for it. A module whose folder is outside the app folder SHALL have null. A read that the patch coverage read does not follow, such as the window's, SHALL have null.
+
+#### Scenario: A clone without file contents
+- **WHEN** the clone was made with `--filter=blob:none` and lacks the files of the base commit
+- **THEN** the read gives the reason, downloads nothing, and each module has null `patch_coverage`
+
+#### Scenario: A report without lines
+- **WHEN** the report has the `metrics` of each file and no `line`
+- **THEN** each module has null `patch_coverage`
+
+### Requirement: The patch coverage needs no new schema version
+The schema SHALL describe `patch_coverage` with the shape of `coverage`, or null, and SHALL NOT require it. `SCHEMA_VERSION` SHALL stay 1 and the `$id` SHALL NOT change.
+
+#### Scenario: A document without the member
+- **WHEN** `patch_coverage` is removed from every module of the document of shop-api
+- **THEN** the document is valid against `push-document-1.schema.json`
+
 ### Requirement: The schema describes and bounds the rule allowed use
 The schema SHALL describe `rules.allowed_use` as an object, never null, that requires the boolean `enabled` and the object `modules`. It SHALL NOT require the member. `modules` SHALL have at most 2,000 members, each an array of at most 2,000 strings. A member name and a string SHALL have at most 255 characters. `SCHEMA_VERSION` SHALL stay 1 and the `$id` SHALL NOT change.
 

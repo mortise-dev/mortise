@@ -5,6 +5,7 @@
 //! [`SCHEMA_VERSION`]. `tests/push.rs` compares the document of a fixture with a committed file.
 
 mod past;
+mod patch;
 mod repository;
 
 use std::path::{Component, Path, PathBuf};
@@ -20,6 +21,7 @@ use crate::modules::layout::Layout;
 use crate::modules::module::Module;
 
 pub use past::{PastCommit, PastError, read_past_app, weekly_commits};
+pub use patch::{NoPatchCoverage, read_patch_coverage};
 pub use repository::{Repository, commit_time, read_repository};
 
 /// The version of the push document that this Mortise writes.
@@ -139,7 +141,8 @@ pub struct PushSnapshot {
     /// Its folders relative to the app.
     pub layout: Layout,
     /// Each folder relative to the app. `uncommitted` is always `None`. `public_classes`
-    /// is `None` when the list is over a limit of the cloud.
+    /// is `None` when the list is over a limit of the cloud. `patch_coverage` is set only
+    /// when [`read_patch_coverage`] ran on the app first.
     pub modules: Vec<Module>,
     /// Its path relative to the app.
     pub coverage_report: Option<CoverageReport>,

@@ -47,9 +47,9 @@ its base. Mortise itself judges one commit; `push` only sends.
    commit that is checked out.
    It prints the URL of the snapshot in the cloud.
 
-   `fetch-depth: 0` gives the full history, which the commits per module need. With the default
-   depth of 1 the checkout is faster, `mortise push` leaves the commits per module out, prints a
-   notice and still sends the rest.
+   `fetch-depth: 0` gives the full history, which the commits per module and the coverage of the
+   changed lines need. With the default depth of 1 the checkout is faster, `mortise push` leaves both
+   out, prints a notice and still sends the rest.
 
 </Steps>
 
@@ -58,6 +58,34 @@ GitHub gives no secrets to a pull request from a fork. There `mortise push` prin
 A Dependabot pull request also has no secrets but is not a fork: skip the step for it with
 `if: github.actor != 'dependabot[bot]'`.
 </Aside>
+
+## Send the coverage of the changed lines
+
+On a pull request, the coverage of a whole module barely moves when a small change comes without
+tests. Run the tests with a Clover report before the push, in a checkout with `fetch-depth: 0`:
+
+```yaml
+- run: vendor/bin/phpunit --coverage-clover build/coverage/clover.xml
+- run: mortise push --coverage build/coverage/clover.xml
+  env:
+    MORTISE_TOKEN: ${{ secrets.MORTISE_TOKEN }}
+```
+
+The document then holds, for each module, how many statements are on the lines that the pull request
+adds or changes, and how many of them the tests ran. It holds counts only.
+
+A new file that no test loads counts only when it is in the report. Name the module folders as source
+folders in `phpunit.xml`, so that PHPUnit lists every file of them:
+
+```xml
+<source>
+    <include>
+        <directory>Modules</directory>
+    </include>
+</source>
+```
+
+The details are in [Command line tool](/mortise/reference/command-line/#mortise-push).
 
 ## Send the PHPStan errors
 

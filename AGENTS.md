@@ -22,6 +22,8 @@ room for feedback). Milestone 33 (hardening and the release 1.1.0) is open. The 
   and `prometheus` only. It never asks for `env` and follows no redirect.
 - `mortise push` sends only the push document, to the cloud host, when CI or the user runs it.
   The token comes from `MORTISE_TOKEN` only and is never printed. The window has no push button.
+  On a pull request it asks git which lines the checkout adds or changes against the base commit, to
+  count the coverage of those lines. It reads no app at the base and git downloads nothing for it.
 - `mortise backfill` sends one push document for each past week, under the same rules. It reads a past
   commit from a temporary folder outside the app and leaves the checkout as it is. In a clone without
   file contents, git downloads the files of that commit into `.git`; Mortise writes nothing there itself.

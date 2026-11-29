@@ -35,6 +35,9 @@ pub(crate) struct FileCoverage {
     /// on the machine that ran the tests, which can be a container.
     pub(crate) path: String,
     pub(crate) coverage: Coverage,
+    /// The lines of the file that the report lists as a statement: the number of the
+    /// line, and whether a test ran it. Empty when the report has no lines.
+    pub(crate) lines: Vec<(u32, bool)>,
 }
 
 /// Finds the clover report of an app: the file `phpunit.xml` names, or one of the
@@ -87,9 +90,13 @@ fn report_in_phpunit_config(xml: &[u8]) -> Option<String> {
 /// without a `coverage` element, which is no clover report.
 pub(crate) fn read_report(xml: &[u8]) -> (Vec<FileCoverage>, Option<String>) {
     let mut reader = Reader::from_reader(xml);
-    let mut files = Vec::new();
+    let mut files: Vec<FileCoverage> = Vec::new();
     // The file being read, and how deep inside it the reader is.
     let mut file: Option<(String, usize)> = None;
+    // The statement lines of that file, until its metrics are read. PHPUnit writes the
+    // lines first. A report that writes the metrics first adds its lines to the file.
+    let mut lines: Vec<(u32, bool)> = Vec::new();
+    let mut listed = false;
     let mut clover = false;
     loop {
         let event = match reader.read_event() {
@@ -101,6 +108,8 @@ pub(crate) fn read_report(xml: &[u8]) -> (Vec<FileCoverage>, Option<String>) {
             Event::Start(tag) if tag.name().as_ref() == "coverage" => clover = true,
             Event::Start(tag) if tag.name().as_ref() == "file" => {
                 file = attribute(&tag, "name").map(|name| (name.replace('\\', "/"), 0));
+                lines.clear();
+                listed = false;
             }
             Event::Start(_) => {
                 if let Some((_, depth)) = &mut file {
@@ -127,7 +136,25 @@ pub(crate) fn read_report(xml: &[u8]) -> (Vec<FileCoverage>, Option<String>) {
                             covered: number("coveredstatements"),
                             statements: number("statements"),
                         },
+                        lines: std::mem::take(&mut lines),
                     });
+                    listed = true;
+                }
+            }
+            // A line of the file itself that holds a statement. A line of type `method`
+            // is the first line of a method, and no statement.
+            Event::Empty(tag) if tag.name().as_ref() == "line" => {
+                if let Some((_, 0)) = &file
+                    && attribute(&tag, "type").as_deref() == Some("stmt")
+                    && let Some(number) = attribute(&tag, "num").and_then(|num| num.parse().ok())
+                {
+                    let ran = attribute(&tag, "count")
+                        .and_then(|count| count.parse::<u64>().ok())
+                        .is_some_and(|count| count > 0);
+                    match files.last_mut() {
+                        Some(file) if listed => file.lines.push((number, ran)),
+                        _ => lines.push((number, ran)),
+                    }
                 }
             }
             _ => {}
@@ -156,12 +183,15 @@ mod tests {
       <class name="Modules\Billing\Models\Invoice" namespace="global">
         <metrics complexity="3" methods="2" coveredmethods="1" statements="99" coveredstatements="1" elements="12" coveredelements="9"/>
       </class>
+      <line num="9" type="method" name="total" count="4"/>
       <line num="12" type="stmt" count="1"/>
+      <line num="13" type="stmt" count="0"/>
       <metrics loc="40" ncloc="30" classes="1" methods="2" coveredmethods="1" statements="10" coveredstatements="8" elements="12" coveredelements="9"/>
     </file>
     <package name="Modules\Checkout">
       <file name="C:\code\shop\Modules\Checkout\app\Services\Cart.php">
         <metrics loc="20" statements="4" coveredstatements="1"/>
+        <line num="7" type="stmt" count="3"/>
       </file>
     </package>
     <metrics files="2" statements="14" coveredstatements="9"/>
@@ -181,6 +211,8 @@ mod tests {
                         covered: 8,
                         statements: 10
                     },
+                    // A line of type `method` is no statement.
+                    lines: vec![(12, true), (13, false)],
                 },
                 FileCoverage {
                     path: "C:/code/shop/Modules/Checkout/app/Services/Cart.php".into(),
@@ -188,6 +220,8 @@ mod tests {
                         covered: 1,
                         statements: 4
                     },
+                    // The lines of a report that writes the metrics first.
+                    lines: vec![(7, true)],
                 },
             ]
         );

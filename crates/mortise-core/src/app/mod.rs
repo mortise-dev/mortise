@@ -687,6 +687,7 @@ pub fn read_app_cached(
                 tests: module.scan.tests,
                 coverage: coverage_of(report.as_ref(), folder),
                 static_analysis: None,
+                patch_coverage: None,
                 churn: churn.get(folder).copied(),
                 uncommitted,
             },

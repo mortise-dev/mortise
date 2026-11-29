@@ -38,7 +38,7 @@ is about where that line falls.
 | `.env` | `APP_URL` and `APP_ENV` only. No other line is read |
 | A clover report, such as `build/coverage/clover.xml` | Test coverage per module |
 | The JSON report and the baseline of PHPStan, for the window and `mortise push` | How many errors and baseline entries each module has |
-| `git` | The branch and how often each module changed in 30 days |
+| `git` | The branch and how often each module changed in 30 days. For `mortise push` on a pull request, also which lines the pull request adds or changes |
 
 Git is the one program Mortise runs during a read. It only reads. Without git, or outside a repository,
 that data is absent and nothing else changes.

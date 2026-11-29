@@ -195,6 +195,10 @@
         "commands": { "type": "array", "maxItems": 1000, "items": { "type": "string", "maxLength": 255 } },
         "tests": { "$ref": "#/$defs/count" },
         "coverage": { "oneOf": [{ "$ref": "#/$defs/coverage" }, { "type": "null" }] },
+        "patch_coverage": {
+          "description": "Of the statements on the lines that the pull request adds or changes in files under the module's folder, how many the coverage report lists (`statements`) and how many of them a test ran (`covered`). Both are 0 when the pull request changes no statement of the module that the report lists. Null when it is not computed: the run is for no pull request, there is no coverage report or it lists no lines, the clone is shallow, or git cannot compare the checkout with the base commit.",
+          "oneOf": [{ "$ref": "#/$defs/coverage" }, { "type": "null" }]
+        },
         "static_analysis": {
           "description": "What PHPStan says of the module, as counts only. `errors` is the number of messages of the JSON report in files under the module's folder; null when no report was read. `baseline` is the sum of `count` of the baseline entries whose `path` is under the module's folder; null when no baseline was read. The member is null when both are.",
           "oneOf": [

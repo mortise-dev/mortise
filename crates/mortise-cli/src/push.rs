@@ -9,9 +9,9 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use mortise_core::{
-    CoverageSettings, PushCi, PushContext, PushGit, ReadCache, ReadError, ReadOptions, Repository,
-    RulesSource, StaticAnalysisRead, byte_limit, commit_time, push_document, read_app_cached,
-    read_repository,
+    CoverageSettings, NoPatchCoverage, PushCi, PushContext, PushGit, ReadCache, ReadError,
+    ReadOptions, Repository, RulesSource, StaticAnalysisRead, byte_limit, commit_time,
+    push_document, read_app_cached, read_patch_coverage, read_repository,
 };
 
 use crate::github::{self, GitHub};
@@ -112,7 +112,7 @@ pub(crate) fn run(options: &Options) -> u8 {
         },
         ..ReadOptions::default()
     };
-    let app = match read_app_cached(
+    let mut app = match read_app_cached(
         &options.path,
         &BTreeMap::new(),
         &read_options,
@@ -151,6 +151,18 @@ pub(crate) fn run(options: &Options) -> u8 {
         .is_some_and(|repository| repository.shallow)
     {
         say(strings::SHALLOW_CLONE);
+    }
+    // The coverage of the lines that the pull request changes. Without a pull request or
+    // a coverage report there is none to miss, and the notice of a shallow clone names it.
+    match read_patch_coverage(&mut app, &context.git) {
+        Err(NoPatchCoverage::NoDiff) => say(&strings::no_patch_diff(
+            context.git.base_commit.as_deref().unwrap_or_default(),
+        )),
+        Err(NoPatchCoverage::NoLines) => say(strings::NO_PATCH_LINES),
+        Ok(())
+        | Err(
+            NoPatchCoverage::NotAPullRequest | NoPatchCoverage::NoReport | NoPatchCoverage::Shallow,
+        ) => {}
     }
     let document = push_document(app, context);
 
