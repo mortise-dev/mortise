@@ -364,12 +364,24 @@ fn the_scan_writes_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("shop-api");
     copy_dir(&shop_api(), &root);
+    // The same interface in another case, as a file for another version of PHP can hold.
+    std::fs::write(
+        root.join("Modules/Billing/app/Contracts/Lower.php"),
+        "<?php\nnamespace Modules\\Billing\\Contracts;\ninterface paymentgateway {}\n",
+    )
+    .unwrap();
     let before = listing(&root);
     let app = read_app(&root).unwrap();
     let mut scan = SurfaceScan::start(&app, "Billing").unwrap();
     while !scan.step(3) {}
-    scan.finish(Some(&routes()), &scheduled());
+    let proposal = scan.finish(Some(&routes()), &scheduled());
     assert_eq!(listing(&root), before);
+    // A class declared in two cases is one entry, with its users.
+    assert_eq!(
+        names(&proposal, SurfaceKind::Contract),
+        names(&billing(), SurfaceKind::Contract)
+    );
+    assert_eq!(proposal.entries[0].used_by, [("Checkout".to_owned(), 1)]);
 }
 
 fn copy_dir(from: &Path, to: &Path) {

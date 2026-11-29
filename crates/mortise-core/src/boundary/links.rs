@@ -120,31 +120,56 @@ impl ModuleSource<'_> {
 }
 
 /// The modules that have a namespace, to find the module a class belongs to.
-struct Owners<'m, 'a>(Vec<&'m ModuleSource<'a>>);
+/// Each with its place in the list of modules.
+struct Owners<'m, 'a>(Vec<(usize, &'m ModuleSource<'a>)>);
 
 impl<'m, 'a> Owners<'m, 'a> {
     fn new(modules: &'m [ModuleSource<'a>]) -> Self {
         // Longest namespace first, so that `Modules\Billing\Tax` wins over `Modules\Billing`.
-        let mut owners: Vec<&ModuleSource<'_>> = modules
+        let mut owners: Vec<(usize, &ModuleSource<'_>)> = modules
             .iter()
-            .filter(|module| !module.namespace.is_empty())
+            .enumerate()
+            .filter(|(_, module)| !module.namespace.is_empty())
             .collect();
-        owners.sort_by_key(|module| std::cmp::Reverse(module.namespace.len()));
+        owners.sort_by_key(|(_, module)| std::cmp::Reverse(module.namespace.len()));
         Self(owners)
     }
 
-    /// The module whose namespace `class` is in, and the class name after that namespace.
-    fn of<'c>(&self, class: &'c str) -> Option<(&'m ModuleSource<'a>, &'c str)> {
-        self.0.iter().find_map(|module| {
-            let inside = class.strip_prefix(module.namespace)?.strip_prefix('\\')?;
-            Some((*module, inside))
-        })
+    /// The module whose namespace `class` is in, its place in the list of modules, and
+    /// the class name after that namespace.
+    ///
+    /// PHP names are the same in any ASCII case, so the namespace matches in any case
+    /// and the longest one wins. Among namespaces that differ only in case, the one
+    /// that `class` spells exactly wins, then the first module.
+    fn of<'c>(&self, class: &'c str) -> Option<(usize, &'m ModuleSource<'a>, &'c str)> {
+        let mut found: Option<(usize, &'m ModuleSource<'a>)> = None;
+        for &(index, module) in &self.0 {
+            let namespace = module.namespace;
+            if found.is_some_and(|(_, first)| namespace.len() < first.namespace.len()) {
+                break;
+            }
+            let Some((start, rest)) = class.split_at_checked(namespace.len()) else {
+                continue;
+            };
+            if !rest.starts_with('\\') {
+                continue;
+            }
+            if start == namespace {
+                found = Some((index, module));
+                break;
+            }
+            if found.is_none() && start.eq_ignore_ascii_case(namespace) {
+                found = Some((index, module));
+            }
+        }
+        found.map(|(index, module)| (index, module, &class[module.namespace.len() + 1..]))
     }
 }
 
 /// For each module, the classes it declares outside its tests that another module may
-/// name under the rule public surface only, sorted by byte order. `None` when the rule is
-/// off or the module is off: no reference into the module is then internal.
+/// name under the rule public surface only, sorted by byte order. A class declared in
+/// two cases is listed once, in the first spelling by byte order. `None` when the rule
+/// is off or the module is off: no reference into the module is then internal.
 ///
 /// The test is the one that sets [`Reference::internal`], so the two never disagree.
 pub(crate) fn public_classes(
@@ -154,16 +179,18 @@ pub(crate) fn public_classes(
     let owners = Owners::new(modules);
     modules
         .iter()
-        .map(|module| {
+        .enumerate()
+        .map(|(index, module)| {
             (rules.public_surface_only && module.on).then(|| {
+                let mut listed = BTreeSet::new();
                 module
                     .declared_outside_tests
                     .iter()
                     .filter(|class| {
                         // A class in the namespace of another module is judged as its class.
-                        owners.of(class).is_some_and(|(owner, inside)| {
-                            std::ptr::eq(owner, module) && owner.offers(rules, class, inside)
-                        })
+                        owners.of(class).is_some_and(|(owner, _, inside)| {
+                            owner == index && module.offers(rules, class, inside)
+                        }) && listed.insert(class.to_ascii_lowercase())
                     })
                     .map(|class| (*class).to_owned())
                     .collect()
@@ -175,12 +202,35 @@ pub(crate) fn public_classes(
 /// Finds the links between modules and the circles among them.
 pub(crate) fn build(modules: &[ModuleSource<'_>], rules: &Rules) -> (Vec<Link>, Vec<Cycle>) {
     let owners = Owners::new(modules);
+    // The declared names of each module by the name in lower case: a PHP name is the
+    // same in any case. Of two spellings, the first by byte order.
+    let declared: Vec<BTreeMap<String, &str>> = modules
+        .iter()
+        .map(|module| {
+            let mut names = BTreeMap::new();
+            for class in &module.declared {
+                names.entry(class.to_ascii_lowercase()).or_insert(*class);
+            }
+            names
+        })
+        .collect();
 
-    let mut found: BTreeMap<(String, String), Vec<Reference>> = BTreeMap::new();
+    /// One class that a file names, with the module the class belongs to.
+    struct Named<'n> {
+        from: &'n str,
+        to: usize,
+        file: &'n str,
+        line: u32,
+        class: &'n str,
+        /// The class in lower case.
+        folded: String,
+        internal: bool,
+    }
+    let mut all: Vec<Named<'_>> = Vec::new();
     for module in modules {
         for (file, refs) in &module.files {
             for named in *refs {
-                let Some((owner, inside)) = owners.of(&named.class) else {
+                let Some((index, owner, inside)) = owners.of(&named.class) else {
                     continue;
                 };
                 // A module using itself is not a link.
@@ -189,29 +239,62 @@ pub(crate) fn build(modules: &[ModuleSource<'_>], rules: &Rules) -> (Vec<Link>, 
                 }
                 // `use Modules\Billing\Contracts;` names a namespace, not a class:
                 // nothing is declared under that name, but classes are declared inside it.
-                let as_namespace = format!("{}\\", named.class);
-                if !owner.declared.contains(named.class.as_str())
-                    && owner
-                        .declared
-                        .iter()
-                        .any(|declared| declared.starts_with(&as_namespace))
-                {
-                    continue;
+                let folded = named.class.to_ascii_lowercase();
+                if !declared[index].contains_key(&folded) {
+                    let as_namespace = format!("{folded}\\");
+                    if declared[index]
+                        .range::<String, _>(&as_namespace..)
+                        .next()
+                        .is_some_and(|(class, _)| class.starts_with(&as_namespace))
+                    {
+                        continue;
+                    }
                 }
-                found
-                    .entry((module.name.to_owned(), owner.name.to_owned()))
-                    .or_default()
-                    .push(Reference {
-                        file: file.clone(),
-                        line: named.line,
-                        class: named.class.clone(),
-                        internal: rules.public_surface_only
-                            && module.on
-                            && owner.on
-                            && !owner.offers(rules, &named.class, inside),
-                    });
+                all.push(Named {
+                    from: module.name,
+                    to: index,
+                    file,
+                    line: named.line,
+                    class: &named.class,
+                    folded,
+                    internal: rules.public_surface_only
+                        && module.on
+                        && owner.on
+                        && !owner.offers(rules, &named.class, inside),
+                });
             }
         }
+    }
+    // By file, as the user writes it from the folder of the app, then by line: the
+    // same order on every machine.
+    all.sort_by(|a, b| (a.file, a.line, a.class).cmp(&(b.file, b.line, b.class)));
+
+    // Every reference to one class carries one spelling, so that whoever lists classes
+    // by name counts a class once: the spelling of the declaration, or else of the
+    // first reference. A file makes one reference for a class, at its first line.
+    let mut found: BTreeMap<(String, String), Vec<Reference>> = BTreeMap::new();
+    let mut spelling: BTreeMap<(usize, &str), &str> = BTreeMap::new();
+    let mut seen: BTreeSet<(&str, usize, &str)> = BTreeSet::new();
+    for named in &all {
+        let class = *spelling
+            .entry((named.to, &named.folded))
+            .or_insert_with(|| {
+                declared[named.to]
+                    .get(&named.folded)
+                    .unwrap_or(&named.class)
+            });
+        if !seen.insert((named.file, named.to, &named.folded)) {
+            continue;
+        }
+        found
+            .entry((named.from.to_owned(), modules[named.to].name.to_owned()))
+            .or_default()
+            .push(Reference {
+                file: named.file.to_owned(),
+                line: named.line,
+                class: class.to_owned(),
+                internal: named.internal,
+            });
     }
 
     let edges: BTreeSet<(&str, &str)> = found
@@ -471,6 +554,8 @@ mod tests {
                 vec![
                     named(r"Modules\Billing\Contracts\Gateway", 7),
                     named(r"Illuminate\Support\Str", 3),
+                    // No file declares it: the first spelling by file and line is kept.
+                    named(r"Modules\Billing\events\gone", 9),
                 ],
             ),
             (
@@ -478,6 +563,18 @@ mod tests {
                 vec![
                     named(r"Modules\Billing\Contracts", 4),
                     named(r"Modules\BillingExtras\Thing", 4),
+                ],
+            ),
+            // PHP names are the same in any case. A reference carries the spelling of
+            // the declaration, and a file names a class once, at its first line.
+            (
+                "Modules/Checkout/app/D.php",
+                vec![
+                    named(r"modules\billing\CONTRACTS", 3),
+                    named(r"modules\billing\Events\Gone", 4),
+                    named(r"modules\billing\Models\Invoice", 8),
+                    named(r"MODULES\BILLING\contracts\gateway", 9),
+                    named(r"Modules\Billing\MODELS\INVOICE", 12),
                 ],
             ),
         ];
@@ -512,14 +609,38 @@ mod tests {
                     true
                 ),
                 (
+                    "Modules/Checkout/app/D.php",
+                    8,
+                    r"Modules\Billing\Models\Invoice",
+                    true
+                ),
+                (
                     "Modules/Checkout/app/B.php",
                     7,
                     r"Modules\Billing\Contracts\Gateway",
                     false
                 ),
+                (
+                    "Modules/Checkout/app/B.php",
+                    9,
+                    r"Modules\Billing\events\gone",
+                    false
+                ),
+                (
+                    "Modules/Checkout/app/D.php",
+                    4,
+                    r"Modules\Billing\events\gone",
+                    false
+                ),
+                (
+                    "Modules/Checkout/app/D.php",
+                    9,
+                    r"Modules\Billing\Contracts\Gateway",
+                    false
+                ),
             ]
         );
-        assert_eq!((link.files(), link.internal_files()), (2, 1));
+        assert_eq!((link.files(), link.internal_files()), (3, 2));
         assert!(link.is_problem(&Rules::default()));
         assert!(cycles.is_empty());
     }
@@ -589,7 +710,12 @@ mod tests {
                 r"Modules\Billing\Invoice",
                 // In the namespace of the module Tax, so a reference to it is judged there.
                 r"Modules\Billing\Tax\Contracts\Rate",
+                r"Modules\Billing\tax\Contracts\Lower",
                 r"Other\Contracts\Thing",
+                // The same class as `Gateway`: listed once.
+                r"Modules\Billing\Contracts\gateway",
+                // The namespace of the module in another case.
+                r"modules\billing\Events\Refunded",
             ],
         );
         // Declared by a test file only.
@@ -609,7 +735,8 @@ mod tests {
                 list(&[r"Modules\Users\Models\User"]),
                 list(&[
                     r"Modules\Billing\Contracts\Gateway",
-                    r"Modules\Billing\Events\Paid"
+                    r"Modules\Billing\Events\Paid",
+                    r"modules\billing\Events\Refunded",
                 ]),
                 list(&[r"Modules\Billing\Tax\Contracts\Vat"]),
                 None,
@@ -620,6 +747,42 @@ mod tests {
             ..Rules::default()
         };
         assert_eq!(public_classes(&modules, &rules), [None, None, None, None]);
+    }
+
+    #[test]
+    fn a_class_belongs_to_the_namespace_it_spells_exactly_when_two_differ_only_in_case() {
+        let checkout = [(
+            "a.php",
+            vec![
+                named(r"Acme\SHARED\Contracts\B", 1),
+                named(r"Acme\Shared\Contracts\A", 2),
+                // Neither spelling: the first module, which this file already names.
+                named(r"acme\shared\Contracts\A", 3),
+                // The same name in the spelling of the other module is its class.
+                named(r"Acme\SHARED\Contracts\A", 4),
+            ],
+        )];
+        let mut one = source("One", r"Acme\Shared", &[]);
+        one.declared_outside_tests = BTreeSet::from([r"Acme\Shared\Contracts\A"]);
+        let mut two = source("Two", r"Acme\SHARED", &[]);
+        two.declared_outside_tests =
+            BTreeSet::from([r"Acme\SHARED\Contracts\B", r"acme\shared\Contracts\C"]);
+        let modules = [source("Checkout", r"Modules\Checkout", &checkout), one, two];
+
+        let (links, _) = build(&modules, &Rules::default());
+        let lines: Vec<(&str, Vec<u32>)> = links
+            .iter()
+            .map(|link| (link.to.as_str(), link.refs.iter().map(|r| r.line).collect()))
+            .collect();
+        assert_eq!(lines, [("One", vec![2]), ("Two", vec![1, 4])]);
+        assert_eq!(
+            public_classes(&modules, &Rules::default()),
+            [
+                Some(vec![]),
+                Some(vec![r"Acme\Shared\Contracts\A".to_owned()]),
+                Some(vec![r"Acme\SHARED\Contracts\B".to_owned()]),
+            ]
+        );
     }
 
     #[test]

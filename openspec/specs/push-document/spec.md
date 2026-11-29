@@ -56,7 +56,7 @@ Each module of the push document SHALL carry its accepted public surface as the 
 - **THEN** Users has a `surface` with one class, every other module has a null `surface`, and the document is valid against `push-document-1.schema.json`
 
 ### Requirement: A module carries its public classes
-Each module of the push document SHALL carry the member `public_classes`: the full names of the classes that the module declares outside its tests and that another module may name under the rule public surface only, without duplicate, sorted by byte order. The test SHALL be the one that sets `internal` on a reference. The member SHALL be null when the rule is off or the module is off.
+Each module of the push document SHALL carry the member `public_classes`: the full names of the classes that the module declares outside its tests and that another module may name under the rule public surface only, sorted by byte order. The test SHALL be the one that sets `internal` on a reference. The member SHALL be null when the rule is off or the module is off.
 
 #### Scenario: The document of shop-api
 - **WHEN** the document of shop-api is built
@@ -65,6 +65,13 @@ Each module of the push document SHALL carry the member `public_classes`: the fu
 #### Scenario: A class that a reference cannot reach
 - **WHEN** a module declares a class in a test file, in the namespace of another module, or lists a class in `surface.classes` that no file declares
 - **THEN** the class is not in its list
+
+### Requirement: A public class is listed once, as declared
+An entry of `public_classes` SHALL keep the spelling of its declaration. A class declared in two cases SHALL be listed once, in the first spelling by byte order.
+
+#### Scenario: A declaration in another case
+- **WHEN** Billing has the namespace `Modules\Billing` and declares `modules\billing\Events\Refunded`, and declares `Contracts\Gateway` and `Contracts\gateway`
+- **THEN** its list has `modules\billing\Events\Refunded` and `Modules\Billing\Contracts\Gateway`, and not `Modules\Billing\Contracts\gateway`
 
 ### Requirement: The public classes need no new schema version
 The schema SHALL describe `public_classes` and SHALL NOT require it, and `SCHEMA_VERSION` SHALL stay 1. The member SHALL be null for a module with more than 1,000 public classes or one name longer than 1,024 characters. The core SHALL NOT cut the list and SHALL NOT report a limit for it.

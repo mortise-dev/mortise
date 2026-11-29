@@ -601,12 +601,23 @@ impl SurfaceScan {
             let folder = self.kinds.of(relative);
             let analysis = analyze(&std::fs::read(path).unwrap_or_default());
             for declared in analysis.declares {
-                self.found.push(Found {
+                let found = Found {
                     command: command_of(&declared, &folder),
                     class: declared.class,
                     interface: declared.kind == DeclaredKind::Interface,
                     folder: folder.clone(),
-                });
+                };
+                // A class declared in two cases is one class. The first spelling by
+                // byte order stays, as on the references of a link.
+                match self
+                    .found
+                    .iter_mut()
+                    .find(|other| other.class.eq_ignore_ascii_case(&found.class))
+                {
+                    Some(other) if found.class < other.class => *other = found,
+                    Some(_) => {}
+                    None => self.found.push(found),
+                }
             }
         }
         self.next = end;
