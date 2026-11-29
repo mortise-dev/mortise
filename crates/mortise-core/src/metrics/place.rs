@@ -208,10 +208,11 @@ mod tests {
         assert_eq!(
             routes_of,
             [
+                // Every request of this route failed: it sorts first.
+                route("/billing/fail", 3.0, 3.0),
                 route("/billing/invoices/{invoice}", 10.0, 0.0),
                 route("/billing/invoices/{invoice}/lines/{line?}", 6.0, 0.0),
                 route("/billing/invoices/{invoice}/charge", 4.0, 0.0),
-                route("/billing/fail", 3.0, 3.0),
                 route("/portal", 3.0, 0.0),
             ]
         );

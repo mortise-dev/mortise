@@ -1349,12 +1349,15 @@ fn prometheus_of(checkout: u32, billing: u32) -> String {
         )
     };
     format!(
-        "# TYPE http_server_request_duration_seconds histogram\n{}{}{}{}\
+        "# TYPE http_server_request_duration_seconds histogram\n{}{}{}{}{}{}\
          # TYPE messaging_process_duration_seconds histogram\n{}{}",
         request("200", "/api/checkout/things/0", 100 + 30 * n),
         request("500", "/api/checkout/things/0", 3 * n),
         request("200", "/api/checkout/things/1", 40 + 12 * n),
         request("200", "/billing/things/2", 20 + 6 * billing),
+        // A route of Billing with few requests, a fifth of them failed: it sorts first.
+        request("200", "/api/billing/things/0", 2 * billing),
+        request("500", "/api/billing/things/0", billing / 2),
         job("SendInvoice", 10 + 3 * billing),
         job("ChargeInvoice", 5 + 2 * billing),
     )

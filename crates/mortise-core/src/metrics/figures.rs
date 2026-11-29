@@ -111,6 +111,10 @@ impl Line {
     }
 }
 
+/// The share of errors at which a route fails: 5% of its requests over the range answered with a
+/// 5xx status, with no least number of requests. A fixed value (`docs/deviations.md`, S91).
+pub const ERROR_LIMIT: f64 = 0.05;
+
 /// One row of the table.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Row {
@@ -124,6 +128,15 @@ pub struct Row {
     pub last_hour: Line,
 }
 
+impl Row {
+    /// A route with a share of errors at or over [`ERROR_LIMIT`]. A route with no request has no
+    /// share and does not fail. A module never fails: the limit is for routes only.
+    pub fn fails(&self) -> bool {
+        matches!(self.of, RowOf::Route { .. })
+            && self.rates.errors.is_some_and(|share| share >= ERROR_LIMIT)
+    }
+}
+
 /// The figures of a scope over a range.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Figures {
@@ -133,7 +146,7 @@ pub struct Figures {
     /// ago, so the line of the chart does not yet reach the left end of its axis.
     pub filled: bool,
     /// All: one row per module of the app. Module: one row per route of the module.
-    /// Most requests first, then by name (route, then method).
+    /// Failing routes first, then most requests, then by name (route, then method).
     pub rows: Vec<Row>,
     /// All: "Not in a module". Module: `None`.
     pub outside: Option<Row>,
@@ -393,9 +406,13 @@ impl Figures {
         let total = rows.pop().unwrap_or_default();
         let outside = rows.pop().filter(|_| scope == Scope::All);
         rows.sort_by(|a, b| {
-            b.rates
-                .requests_per_minute
-                .total_cmp(&a.rates.requests_per_minute)
+            b.fails()
+                .cmp(&a.fails())
+                .then_with(|| {
+                    b.rates
+                        .requests_per_minute
+                        .total_cmp(&a.rates.requests_per_minute)
+                })
                 .then_with(|| a.of.cmp(&b.of))
         });
         Self {
@@ -524,6 +541,63 @@ mod tests {
             billing.and_then(|row| row.rates.under_95),
             Some(Under::Bound(2.0))
         );
+    }
+
+    #[test]
+    fn a_route_at_the_error_limit_fails_and_sorts_first() {
+        let app = shop();
+        let placing = Placing::new(&app, None);
+        let mut store = MetricsStore::new(PACE);
+        store.push(secs(0), reading(&[], Vec::new())).unwrap();
+        let cell = |count: f64, errors: f64| Cell {
+            count,
+            errors,
+            ..Cell::default()
+        };
+        let cells = vec![
+            // 4%: under the limit.
+            (request("billing", "/billing/a"), cell(100.0, 4.0)),
+            // 5%: at the limit, with fewer requests.
+            (request("billing", "/billing/b"), cell(20.0, 1.0)),
+            // No request: no share.
+            (request("billing", "/billing/c"), cell(0.0, 0.0)),
+            // Every request failed: it sorts after the failing route with more requests.
+            (request("billing", "/billing/d"), cell(10.0, 10.0)),
+        ];
+        store.push(secs(15), reading(&[], cells)).unwrap();
+
+        let figures = Figures::of(
+            &app,
+            &placing,
+            Scope::Module("Billing"),
+            &store,
+            Range::Hour,
+            None,
+        );
+        let rows: Vec<(Option<&str>, bool)> = figures
+            .rows
+            .iter()
+            .map(|row| match &row.of {
+                RowOf::Route { route, .. } => (route.as_deref(), row.fails()),
+                RowOf::Module(_) => (None, row.fails()),
+            })
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                (Some("/billing/b"), true),
+                (Some("/billing/d"), true),
+                (Some("/billing/a"), false),
+                (Some("/billing/c"), false),
+            ]
+        );
+        // A module over the limit, 15 of 130, does not fail: the limit is for routes only.
+        let all = Figures::of(&app, &placing, Scope::All, &store, Range::Hour, None);
+        let billing = all
+            .rows
+            .iter()
+            .find(|row| row.of == RowOf::Module("Billing".to_owned()));
+        assert!(billing.is_some_and(|row| row.rates.errors > Some(ERROR_LIMIT) && !row.fails()));
     }
 
     #[test]
