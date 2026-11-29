@@ -214,6 +214,14 @@ pub(crate) fn build(modules: &[ModuleSource<'_>], rules: &Rules) -> (Vec<Link>, 
             names
         })
         .collect();
+    // The names that modules declare outside their tests, in lower case, to tell a
+    // namespace from a class. The links leave tests out, so their declarations count
+    // neither.
+    let declared_anywhere: BTreeSet<String> = modules
+        .iter()
+        .flat_map(|module| &module.declared_outside_tests)
+        .map(|class| class.to_ascii_lowercase())
+        .collect();
 
     /// One class that a file names, with the module the class belongs to.
     struct Named<'n> {
@@ -229,34 +237,53 @@ pub(crate) fn build(modules: &[ModuleSource<'_>], rules: &Rules) -> (Vec<Link>, 
     let mut all: Vec<Named<'_>> = Vec::new();
     for module in modules {
         for (file, refs) in &module.files {
-            for named in *refs {
-                let Some((index, owner, inside)) = owners.of(&named.class) else {
-                    continue;
-                };
-                // A module using itself is not a link.
-                if owner.name == module.name || inside.is_empty() {
-                    continue;
-                }
-                // `use Modules\Billing\Contracts;` names a namespace, not a class:
-                // nothing is declared under that name, but classes are declared inside it.
-                let folded = named.class.to_ascii_lowercase();
-                if !declared[index].contains_key(&folded) {
+            // The classes of other modules that the file names, each in lower case.
+            let named_here: Vec<_> = refs
+                .iter()
+                .filter_map(|named| {
+                    let (index, owner, inside) = owners.of(&named.class)?;
+                    // A module using itself is not a link.
+                    (owner.name != module.name && !inside.is_empty()).then(|| {
+                        (
+                            index,
+                            owner,
+                            inside,
+                            named.class.to_ascii_lowercase(),
+                            named,
+                        )
+                    })
+                })
+                .collect();
+            // A name the file uses as a class in any spelling is no import of a namespace.
+            let used_as_class: BTreeSet<(usize, &str)> = named_here
+                .iter()
+                .filter(|(.., named)| !named.imported_only)
+                .map(|(index, _, _, folded, _)| (*index, folded.as_str()))
+                .collect();
+            for (index, owner, inside, folded, named) in &named_here {
+                // `use Modules\Billing\Contracts;` names a namespace, not a class: the
+                // file names it only in a `use`, no module declares a class under that
+                // name, and some module declares classes inside it. That module can be
+                // another than the owner: the namespace of one module can hold another.
+                if !used_as_class.contains(&(*index, folded.as_str()))
+                    && !declared_anywhere.contains(folded)
+                {
                     let as_namespace = format!("{folded}\\");
-                    if declared[index]
+                    if declared_anywhere
                         .range::<String, _>(&as_namespace..)
                         .next()
-                        .is_some_and(|(class, _)| class.starts_with(&as_namespace))
+                        .is_some_and(|class| class.starts_with(&as_namespace))
                     {
                         continue;
                     }
                 }
                 all.push(Named {
                     from: module.name,
-                    to: index,
+                    to: *index,
                     file,
                     line: named.line,
                     class: &named.class,
-                    folded,
+                    folded: folded.clone(),
                     internal: rules.public_surface_only
                         && module.on
                         && owner.on
@@ -517,6 +544,15 @@ mod tests {
         ClassRef {
             class: class.to_owned(),
             line,
+            imported_only: false,
+        }
+    }
+
+    /// A name that the file names only in a `use`.
+    fn imported(class: &str, line: u32) -> ClassRef {
+        ClassRef {
+            imported_only: true,
+            ..named(class, line)
         }
     }
 
@@ -545,7 +581,8 @@ mod tests {
             (
                 "Modules/Checkout/app/A.php",
                 vec![
-                    named(r"Modules\Billing\Models\Invoice", 5),
+                    // A class, even when the file only imports it.
+                    imported(r"Modules\Billing\Models\Invoice", 5),
                     named(r"Modules\Checkout\Models\Order", 6),
                 ],
             ),
@@ -561,7 +598,7 @@ mod tests {
             (
                 "Modules/Checkout/app/C.php",
                 vec![
-                    named(r"Modules\Billing\Contracts", 4),
+                    imported(r"Modules\Billing\Contracts", 4),
                     named(r"Modules\BillingExtras\Thing", 4),
                 ],
             ),
@@ -570,11 +607,29 @@ mod tests {
             (
                 "Modules/Checkout/app/D.php",
                 vec![
-                    named(r"modules\billing\CONTRACTS", 3),
+                    imported(r"modules\billing\CONTRACTS", 3),
                     named(r"modules\billing\Events\Gone", 4),
                     named(r"modules\billing\Models\Invoice", 8),
                     named(r"MODULES\BILLING\contracts\gateway", 9),
                     named(r"Modules\Billing\MODELS\INVOICE", 12),
+                ],
+            ),
+            (
+                "Modules/Checkout/app/E.php",
+                vec![
+                    // The namespace of the module Tax, which only Tax declares classes in.
+                    imported(r"Modules\Billing\Tax", 2),
+                    // Used as a class, so a class, though classes are declared inside it.
+                    named(r"Modules\Billing\Models", 6),
+                ],
+            ),
+            (
+                "Modules/Checkout/app/F.php",
+                vec![
+                    // Imported in one case and used as a class in another: one
+                    // reference, at the line and in the spelling of the import.
+                    imported(r"Modules\Billing\Models", 3),
+                    named(r"modules\billing\models", 7),
                 ],
             ),
         ];
@@ -583,7 +638,15 @@ mod tests {
             r"Modules\Billing\Contracts\Gateway",
             r"Modules\Billing\Models\Invoice",
         ]);
-        let modules = [source("Checkout", r"Modules\Checkout", &checkout), billing];
+        billing.declared_outside_tests = billing.declared.clone();
+        let mut tax = source("Tax", r"Modules\Billing\Tax", &[]);
+        tax.declared = BTreeSet::from([r"Modules\Billing\Tax\Rate"]);
+        tax.declared_outside_tests = tax.declared.clone();
+        let mut checkout_module = source("Checkout", r"Modules\Checkout", &checkout);
+        // A test declares a class under the name of a namespace. Tests make no links,
+        // so `use Modules\Billing\Contracts;` stays the import of a namespace.
+        checkout_module.declared = BTreeSet::from([r"Modules\Billing\Contracts"]);
+        let modules = [checkout_module, billing, tax];
         let (links, cycles) = build(&modules, &Rules::default());
 
         assert_eq!(links.len(), 1);
@@ -615,6 +678,18 @@ mod tests {
                     true
                 ),
                 (
+                    "Modules/Checkout/app/E.php",
+                    6,
+                    r"Modules\Billing\Models",
+                    true
+                ),
+                (
+                    "Modules/Checkout/app/F.php",
+                    3,
+                    r"Modules\Billing\Models",
+                    true
+                ),
+                (
                     "Modules/Checkout/app/B.php",
                     7,
                     r"Modules\Billing\Contracts\Gateway",
@@ -640,7 +715,7 @@ mod tests {
                 ),
             ]
         );
-        assert_eq!((link.files(), link.internal_files()), (3, 2));
+        assert_eq!((link.files(), link.internal_files()), (5, 4));
         assert!(link.is_problem(&Rules::default()));
         assert!(cycles.is_empty());
     }

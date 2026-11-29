@@ -29,7 +29,8 @@ Mortise finds links in the source, without running PHP. For each PHP file of a m
 class, interface, trait and enum the file names, resolved the way PHP resolves them. When a name
 belongs to another module, that file makes a link from its module to the other one.
 A name belongs to a module when it starts with the namespace of that module, in any case, as PHP
-reads names.
+reads names. A `use` that imports a namespace, such as `use Modules\Billing\Contracts;`, names no
+class and makes no link. A name that the file also uses as a class does make one.
 
 A link therefore has a direction: Checkout uses Billing. It is made of references: each file, the
 first line that names the class, and the class itself. The Boundary tab draws the links as a graph,

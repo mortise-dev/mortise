@@ -353,6 +353,9 @@ pub(crate) struct ClassRef {
     pub(crate) class: String,
     /// The first line of the file that names it. Lines start at 1.
     pub(crate) line: u32,
+    /// True when the file names it only in `use` statements. Such a name can be a
+    /// namespace: `use Modules\Billing\Contracts;` before `Contracts\Gateway`.
+    pub(crate) imported_only: bool,
 }
 
 /// What kind of thing a PHP file declares.
@@ -413,23 +416,28 @@ pub(crate) fn analyze(source: &[u8]) -> Analysis {
     };
     reader.walk_program(program, &mut ());
 
-    // One entry per class: the first line that names it.
+    // One entry per class: the first line that names it, and whether every
+    // line that names it is a `use`.
     let declared: HashSet<&str> = reader
         .declares
         .iter()
         .map(|declared| declared.class.as_str())
         .collect();
-    let mut first: HashMap<&str, u32> = HashMap::new();
+    let mut first: HashMap<&str, (u32, bool)> = HashMap::new();
     for found in &reader.found {
-        let line = first.entry(found.class.as_str()).or_insert(found.line);
+        let (line, imported_only) = first
+            .entry(found.class.as_str())
+            .or_insert((found.line, found.imported_only));
         *line = (*line).min(found.line);
+        *imported_only &= found.imported_only;
     }
     let mut refs: Vec<ClassRef> = first
         .into_iter()
         .filter(|(class, _)| !declared.contains(class))
-        .map(|(class, line)| ClassRef {
+        .map(|(class, (line, imported_only))| ClassRef {
             class: class.to_owned(),
             line,
+            imported_only,
         })
         .collect();
     refs.sort_by(|a, b| a.line.cmp(&b.line).then_with(|| a.class.cmp(&b.class)));
@@ -457,11 +465,17 @@ impl<'arena> ClassReader<'_, 'arena> {
     }
 
     fn name(&mut self, name: &Identifier<'arena>) {
+        self.take(name, false);
+    }
+
+    /// Takes a name once. `imported` is true for the name of a `use` statement.
+    fn take(&mut self, name: &Identifier<'arena>, imported: bool) {
         if self.seen.insert(name.span().start.offset) {
             let line = self.file.line_number(name.span().start.offset) + 1;
             self.found.push(ClassRef {
                 class: self.full_name(name, name.value()),
                 line,
+                imported_only: imported,
             });
         }
     }
@@ -530,14 +544,15 @@ impl<'ast, 'arena> MutWalker<'ast, 'arena, ()> for ClassReader<'_, 'arena> {
     fn walk_in_use(&mut self, r#use: &'ast Use<'arena>, _: &mut ()) {
         // `use function` and `use const` do not name classes.
         match &r#use.items {
-            UseItems::Sequence(sequence) => {
-                sequence.items.iter().for_each(|item| self.name(&item.name))
-            }
+            UseItems::Sequence(sequence) => sequence
+                .items
+                .iter()
+                .for_each(|item| self.take(&item.name, true)),
             UseItems::MixedList(list) => list
                 .items
                 .iter()
                 .filter(|item| item.r#type.is_none())
-                .for_each(|item| self.name(&item.item.name)),
+                .for_each(|item| self.take(&item.item.name, true)),
             UseItems::TypedSequence(_) | UseItems::TypedList(_) => {}
         }
     }
@@ -925,6 +940,14 @@ final class InvoiceSync extends BaseSync implements Shipping\RateCalculator
                 ("RuntimeException", 23),
             ]
         );
+        // Only the alias of a namespace is named in a `use` and nowhere else.
+        let imported_only: Vec<&str> = analysis
+            .refs
+            .iter()
+            .filter(|found| found.imported_only)
+            .map(|found| found.class.as_str())
+            .collect();
+        assert_eq!(imported_only, ["Modules\\Shipping\\Contracts"]);
     }
 
     #[test]
