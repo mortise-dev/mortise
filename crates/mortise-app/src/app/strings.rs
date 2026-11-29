@@ -28,6 +28,8 @@ pub const MAXIMISE: &str = "Maximise";
 /// Not in the spec.
 pub const RESTORE: &str = "Restore";
 pub const CLOSE: &str = "Close";
+/// Not in the spec: the mark in the title bar while `MORTISE_DEMO=1` is set (deviation S89).
+pub const PRESENTING: &str = "Presentation mode";
 
 /// `CHK is the code for Checkout`
 pub fn code_is_for(code: &str, module: &str) -> String {

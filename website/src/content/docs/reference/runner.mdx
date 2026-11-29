@@ -64,6 +64,11 @@ The top edge of the drawer is a handle, named "Height of the runner drawer".
 A run keeps at most 1 MB of output. Output past that is read and dropped, so the command never
 blocks. The drawer then says "Output past 1 MB is not kept."
 
+The output shows as the command wrote it, with one exception. In presentation mode
+(`MORTISE_DEMO=1`, see [Files and folders](/mortise/reference/files-and-folders/#environment-variables)),
+the drawer shows your home folder as `~` where a path starts with it, also in the JSON form of a
+Windows path. Copy output and the history keep the output as written, and the `$` line stays exact.
+
 ### States
 
 | State | Status on the bar | Example |

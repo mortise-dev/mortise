@@ -429,8 +429,9 @@ fn the_rail_selects_apps_by_click_and_by_key() {
     ]);
     let mut harness = desk.start();
 
-    // The title bar names the app on screen.
+    // The title bar names the app on screen. Presentation mode is off.
     assert_eq!(harness.state().current(), Some(0));
+    assert!(harness.query_by_label("Presentation mode").is_none());
     assert_eq!(
         harness.get_all_by_label("shop-api").count(),
         3,
@@ -484,6 +485,44 @@ fn the_rail_selects_apps_by_click_and_by_key() {
         app.current() == Some(1)
     });
     harness.get_by_role_and_label(Role::Heading, "Billing");
+}
+
+#[test]
+fn presentation_mode_shows_only_the_open_app_on_the_rail() {
+    let mut desk = Desk::new();
+    let shop = desk.app("shop-api");
+    let crm = desk.app("crm");
+    desk.knows(&[(&shop, "SA"), (&crm, "CR")]);
+    desk.presenting = true;
+    let mut harness = desk.start();
+
+    // The title bar says the mode is on. The rail has one tile, the open app's.
+    harness.get_by_label("Presentation mode");
+    // The options on the rail, left of the index.
+    let tiles = |harness: &egui_kittest::Harness<'static, mortise_app::app::MortiseApp>| {
+        harness
+            .get_all_by_role(Role::ListBoxOption)
+            .filter(|tile| {
+                tile.accesskit_node().bounding_box().unwrap().x1 <= f64::from(size::RAIL_W)
+            })
+            .filter_map(|tile| tile.accesskit_node().label())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(tiles(&harness), ["shop-api"]);
+    harness
+        .get_by_role_and_label(Role::ListBoxOption, "shop-api")
+        .click();
+    harness.run();
+    assert_eq!(harness.state().current(), Some(0));
+
+    // The keys still open the other app, which then is the only tile.
+    harness.key_press_modifiers(COMMAND_ALT, Key::Num2);
+    wait_until(&mut harness, "crm is on screen", |app| {
+        app.current() == Some(1)
+    });
+    assert_eq!(tiles(&harness), ["crm"]);
+    // Both apps stay in the settings.
+    assert_eq!(desk.saved().apps.len(), 2);
 }
 
 #[test]

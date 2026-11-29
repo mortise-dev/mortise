@@ -637,6 +637,9 @@ pub struct Inputs<'a> {
     /// True while a command runs in any app: the bar is one for the window, so
     /// Close stays off then.
     pub any_running: bool,
+    /// In presentation mode, the home folder: the output shows it as `~` (deviation S89).
+    /// `None` shows the output as written.
+    pub home: Option<&'a Path>,
     /// True while the keyboard is in use: focus rings are drawn.
     pub keyboard: bool,
     pub mac: bool,
@@ -1300,6 +1303,7 @@ fn current_body(
         &current.output,
         &notes,
         true,
+        inputs.home,
     );
 
     if let Some((text, galley)) = sentence {
@@ -1452,7 +1456,8 @@ fn scroll_bar_room(ui: &Ui) -> f32 {
 
 /// Lines of output in `rect`, as rows of the runner line height: only the rows in
 /// view are laid out, so a long output stays quick. `first` is a line before the
-/// output, `notes` lines after it, both dim.
+/// output, `notes` lines after it, both dim. With `home`, the output shows that
+/// folder as `~`; `first` and `notes` stay as they are.
 #[allow(clippy::too_many_arguments)]
 fn output_rows(
     ui: &mut Ui,
@@ -1463,6 +1468,7 @@ fn output_rows(
     output: &Output,
     notes: &[String],
     stick: bool,
+    home: Option<&Path>,
 ) {
     let skip = usize::from(first.is_some());
     let rows = skip + output.rows.len() + notes.len();
@@ -1489,8 +1495,14 @@ fn output_rows(
                         let line = first.unwrap_or_default();
                         (dim(line), line.to_owned())
                     } else if let Some(spans) = output.rows.get(row - skip) {
+                        let mut spans = spans.clone();
+                        if let Some(home) = home {
+                            for span in &mut spans {
+                                span.text = shorten_home(&span.text, home);
+                            }
+                        }
                         let plain = spans.iter().map(|span| span.text.as_str()).collect();
-                        (spans.clone(), plain)
+                        (spans, plain)
                     } else {
                         let note = &notes[row - skip - output.rows.len()];
                         (dim(note), note.clone())
@@ -1588,6 +1600,7 @@ fn history_body(
             output,
             &[],
             false,
+            inputs.home,
         );
     }
 }
@@ -1655,9 +1668,68 @@ fn result_of(ended: &Ended) -> (Mark, String) {
     }
 }
 
+/// `text` with `home` shown as `~` where a path starts with it, as `tilde()` does
+/// for a path. The JSON form of the folder, each `\` written `\\`, is shortened too:
+/// a package writes paths in JSON.
+fn shorten_home(text: &str, home: &Path) -> String {
+    let plain = home.display().to_string();
+    let escaped = plain.replace('\\', "\\\\");
+    let mut text = replace_folder(text, &plain);
+    if escaped != plain {
+        text = replace_folder(&text, &escaped);
+    }
+    text
+}
+
+/// `text` with each `folder` that stands as a whole path start replaced by `~`.
+fn replace_folder(text: &str, folder: &str) -> String {
+    // A character that can be part of a name in a path.
+    let in_name = |c: char| c.is_alphanumeric() || "._-~".contains(c);
+    if folder.is_empty() {
+        return text.to_owned();
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut from = 0;
+    for (at, _) in text.match_indices(folder) {
+        let end = at + folder.len();
+        let starts = text[..at]
+            .chars()
+            .last()
+            .is_none_or(|c| !in_name(c) && c != '/' && c != '\\');
+        let ends = text[end..].chars().next().is_none_or(|c| !in_name(c));
+        if starts && ends {
+            out.push_str(&text[from..at]);
+            out.push('~');
+            from = end;
+        }
+    }
+    out.push_str(&text[from..]);
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_home_folder_is_shortened_only_where_a_path_starts_with_it() {
+        let home = Path::new("/Users/sam");
+        assert_eq!(
+            shorten_home(r#"  "path": "/Users/sam/code/shop-api","#, home),
+            r#"  "path": "~/code/shop-api","#
+        );
+        assert_eq!(shorten_home("cd /Users/sam", home), "cd ~");
+        // Another folder that starts with the same letters, and the folder inside another.
+        assert_eq!(shorten_home("/Users/samuel/x", home), "/Users/samuel/x");
+        assert_eq!(shorten_home("/mnt/Users/sam/x", home), "/mnt/Users/sam/x");
+        // The JSON form of a folder of Windows.
+        let home = Path::new(r"C:\Users\sam");
+        assert_eq!(
+            shorten_home(r#""path": "C:\\Users\\sam\\code""#, home),
+            r#""path": "~\\code""#
+        );
+        assert_eq!(shorten_home(r"C:\Users\sam\code", home), r"~\code");
+    }
 
     #[test]
     fn the_harpoon_is_drawn_as_an_arrow() {

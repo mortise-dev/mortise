@@ -80,6 +80,25 @@ pub struct Config {
     /// The clock of the metrics reads. `None` is the clock of a real run; tests pass one
     /// that steps, so that two reads give the same figures on every run.
     pub metrics_clock: Option<MetricsClock>,
+    /// Presentation mode, for screenshots and recordings (deviation S89). `None` is off.
+    pub presentation: Option<Presentation>,
+}
+
+/// Presentation mode: the rail shows only the open app, the title bar says the mode
+/// is on, and the runner drawer shows `home` as `~` in the output of a command.
+/// The output is kept as written: Copy output and the history are unchanged.
+pub struct Presentation {
+    /// The folder shortened to `~`. `None` shortens nothing.
+    pub home: Option<PathBuf>,
+}
+
+impl Presentation {
+    /// On when `MORTISE_DEMO=1` is set, read once at start.
+    fn from_env() -> Option<Self> {
+        (std::env::var("MORTISE_DEMO").as_deref() == Ok("1")).then(|| Self {
+            home: std::env::home_dir(),
+        })
+    }
 }
 
 /// An environment that is asked for its runtime status, and what it was opened with.
@@ -230,6 +249,8 @@ pub struct MortiseApp {
     pace: Pace,
     /// The clock of the metrics reads; `None` is the real one.
     metrics_clock: Option<MetricsClock>,
+    /// Presentation mode; `None` is off.
+    presentation: Option<Presentation>,
     /// What the operating system said about motion, and when it was asked.
     system_motion: Option<(bool, std::time::Instant)>,
     /// The menu bar of macOS, in the real window.
@@ -340,6 +361,7 @@ impl MortiseApp {
             quick_read: config.quick_read,
             pace: config.pace,
             metrics_clock: config.metrics_clock,
+            presentation: config.presentation,
             system_motion: None,
             #[cfg(target_os = "macos")]
             menu: None,
@@ -622,17 +644,21 @@ impl eframe::App for MortiseApp {
             .current
             .map(|current| self.settings.apps[current].display_name().to_owned());
         let shown_name = app_name.as_deref().unwrap_or(strings::NO_APP);
-        if chrome::title_bar(ui, pal, bar, chrome, frame, Some(shown_name)) {
+        let presenting = self.presentation.is_some();
+        if chrome::title_bar(ui, pal, bar, chrome, frame, Some(shown_name), presenting) {
             self.open_palette();
         }
 
         let below = Rect::from_min_max(pos2(window.left(), bar.bottom()), window.max);
         let rail_rect = Rect::from_min_size(below.min, vec2(size::RAIL_W, below.height()));
-        let tiles: Vec<Tile<'_>> = self
-            .settings
-            .apps
+        // In presentation mode the rail shows only the open app; `shown` maps a tile
+        // back to its app.
+        let shown: Vec<usize> = (0..self.apps.len())
+            .filter(|&index| !presenting || self.current == Some(index))
+            .collect();
+        let tiles: Vec<Tile<'_>> = shown
             .iter()
-            .zip(&self.apps)
+            .map(|&index| (&self.settings.apps[index], &self.apps[index]))
             .map(|(app, open)| Tile {
                 root: &app.root,
                 name: app.display_name(),
@@ -645,8 +671,16 @@ impl eframe::App for MortiseApp {
             .collect();
         let adding = self.adding.is_some();
         let settings_open = self.settings_open.is_some();
-        let on_rail = if settings_open { None } else { self.current };
-        let rail_action = rail::rail(ui, pal, rail_rect, &tiles, on_rail, adding, settings_open);
+        let on_rail = self
+            .current
+            .filter(|_| !settings_open)
+            .and_then(|current| shown.iter().position(|&index| index == current));
+        let rail_action = rail::rail(ui, pal, rail_rect, &tiles, on_rail, adding, settings_open)
+            .map(|action| match action {
+                RailAction::Select(tile) => RailAction::Select(shown[tile]),
+                RailAction::Move(from, to) => RailAction::Move(shown[from], shown[to]),
+                other => other,
+            });
 
         let rest = Rect::from_min_max(pos2(rail_rect.right(), below.top()), below.max);
         let set_index_w = f32::from(self.settings.general.index_width);
@@ -985,6 +1019,10 @@ impl eframe::App for MortiseApp {
                         snapshot: &app,
                         busy: busy.as_deref(),
                         any_running,
+                        home: self
+                            .presentation
+                            .as_ref()
+                            .and_then(|presentation| presentation.home.as_deref()),
                         keyboard: self.keyboard,
                         mac,
                     };
@@ -1688,6 +1726,7 @@ pub fn run(chrome: Chrome, folder: Option<PathBuf>) -> eframe::Result {
                 pace: Pace::default(),
                 updates: Some(Arc::new(crate::update::Release::of_this_build())),
                 metrics_clock: None,
+                presentation: Presentation::from_env(),
             };
             let app = MortiseApp::new(cc, config);
             // The system menu bar: Mortise, File, View, Window and Help.

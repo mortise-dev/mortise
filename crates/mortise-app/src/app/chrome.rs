@@ -56,6 +56,7 @@ pub fn title_bar(
     chrome: Chrome,
     frame: &eframe::Frame,
     app_name: Option<&str>,
+    presenting: bool,
 ) -> bool {
     ui.painter().rect_filled(bar, 0, pal.frame);
     draw::hline(ui, bar.left()..bar.right(), bar.bottom() - 1.0, pal.line_2);
@@ -162,13 +163,32 @@ pub fn title_bar(
     let keys = format!("{} K", crate::strings::command_key(mac));
     draw::keycap(ui, pal, pos2(find.right() - 8.0, mid), &keys);
 
-    // Right: the current app.
+    // Right: the current app, and before it the mark of presentation mode
+    // (deviation S89).
     if let Some(app_name) = app_name {
-        draw::label(
+        right = draw::label(
             ui,
             pos2(right, mid),
             Align2::RIGHT_CENTER,
             app_name,
+            ty::SECONDARY,
+            pal.ink_2,
+        )
+        .left()
+            - 12.0;
+    }
+    if presenting {
+        let galley = draw::galley(ui, strings::PRESENTING, ty::SECONDARY, pal.ink_2);
+        let tag = Rect::from_min_size(
+            pos2(right - galley.size().x - 16.0, mid - 10.0),
+            vec2(galley.size().x + 16.0, 20.0),
+        );
+        draw::outlined(ui, tag, radius::CONTROL, pal.frame, pal.ink_2);
+        draw::label(
+            ui,
+            tag.center(),
+            Align2::CENTER_CENTER,
+            strings::PRESENTING,
             ty::SECONDARY,
             pal.ink_2,
         );
