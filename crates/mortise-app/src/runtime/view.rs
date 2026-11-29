@@ -4,6 +4,8 @@
 //! routes and scheduled tasks. Runtime is never mixed with Findings: its marks are
 //! strokes, and its words are Up, Down, Out of service and Unknown.
 
+use std::collections::HashSet;
+
 use eframe::egui::{Align2, Color32, Pos2, Rect, Role, Ui, pos2, vec2};
 use mortise_core::{
     Answer, AppSnapshot, Component, Environment, Route, Runtime, RuntimeState, Status, Task,
@@ -309,8 +311,9 @@ fn detail(component: &Component, of: Of) -> String {
 /// `detail` for a line, where a JSON object or array of an unknown component is too
 /// long: each one is in short, such as `2 keys`. A string that holds JSON is not one.
 fn short_detail(component: &Component, of: Of) -> String {
+    let structured: HashSet<&str> = component.structured.iter().map(String::as_str).collect();
     details(component, of, |key, value| {
-        if !component.structured.iter().any(|name| name == key) {
+        if !structured.contains(key) {
             return value.to_owned();
         }
         match serde_json::from_str::<serde_json::Value>(value) {
@@ -804,9 +807,10 @@ fn paint_box(
                 let text_at = |x: f32, text: &str, whole: &str, ty: Type, color: Color32| {
                     let room = (x - name_end).max(24.0);
                     let galley = draw::galley_elided(ui, text, ty, color, room);
+                    let elided = galley.elided;
                     let rect =
                         draw::paint_galley(ui, pos2(x, line_mid), Align2::RIGHT_CENTER, galley);
-                    (rect, draw::announce(ui, rect, Role::Label, whole))
+                    (rect, draw::announce(ui, rect, Role::Label, whole), elided)
                 };
                 for part in parts.iter().rev() {
                     let part_rect = match part {
@@ -814,10 +818,15 @@ fn paint_box(
                             if text.is_empty() {
                                 continue;
                             }
-                            text_at(x, text, text, *ty, *color).0
+                            let (rect, response, elided) = text_at(x, text, text, *ty, *color);
+                            // Text that is cut short keeps its whole value on hover.
+                            if elided {
+                                draw::tooltip(response, pal, text);
+                            }
+                            rect
                         }
                         Part::Tip(text, full) => {
-                            let (rect, response) = text_at(x, text, full, ty::BODY, pal.ink_2);
+                            let (rect, response, _) = text_at(x, text, full, ty::BODY, pal.ink_2);
                             draw::tooltip(response, pal, full);
                             rect
                         }
