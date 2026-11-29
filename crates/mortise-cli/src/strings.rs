@@ -2,7 +2,7 @@
 //! draws no command line, so none of this text is in the spec. The sentences of the
 //! findings are in `mortise-core/src/report/strings.rs`.
 
-use mortise_core::{Check, Counted, MAX_TEXT, PastError, PushLimit, ReadError};
+use mortise_core::{Check, Counted, MAX_ALLOWED_NAME, MAX_TEXT, PastError, PushLimit, ReadError};
 
 pub const HELP: &str = "\
 Mortise checks the boundary rules of a Laravel app that uses nwidart/laravel-modules,
@@ -162,14 +162,17 @@ pub fn unknown_rules(names: &[String]) -> String {
         env!("CARGO_PKG_VERSION"),
         names
             .iter()
-            // A name comes from the file of the app. In quotes, with the markers of a
-            // GitHub Actions workflow command broken, it cannot start one.
-            .map(|name| format!("{name:?}")
-                .replace("::", ":\\:")
-                .replace("##[", "#\\#["))
+            // A name comes from the file of the app. In quotes, it cannot start a line.
+            .map(|name| no_command(&format!("{name:?}")))
             .collect::<Vec<_>>()
             .join(", ")
     )
+}
+
+/// `text` from the app with the markers of a GitHub Actions workflow command broken.
+/// The runner reads a command anywhere on a line of the output.
+fn no_command(text: &str) -> String {
+    text.replace("::", ":\\:").replace("##[", "#\\#[")
 }
 
 /// `mortise: /tmp is not a Laravel app. Run mortise check in the folder of an app ...`
@@ -265,6 +268,8 @@ pub fn limit_passed(limit: &PushLimit) -> String {
                 Counted::Links => "links between modules",
                 Counted::References => "references between modules",
                 Counted::Findings => "findings",
+                Counted::AllowedLists => "lists in allowed-use of mortise.json",
+                Counted::AllowedEntries => "modules in one list of allowed-use of mortise.json",
                 Counted::DocumentBytes => "bytes of JSON",
                 Counted::BodyBytes => "bytes after gzip",
             };
@@ -280,6 +285,15 @@ pub fn limit_passed(limit: &PushLimit) -> String {
                 "the document names {start}..., which is longer than {} characters. \
                  Mortise Cloud takes no longer path or class name",
                 thousands(MAX_TEXT)
+            )
+        }
+        PushLimit::AllowedNameTooLong { name } => {
+            let start: String = name.chars().take(60).collect();
+            let start = no_command(&start);
+            format!(
+                "allowed-use of mortise.json names {start}..., which is longer than {} \
+                 characters. Mortise Cloud takes no longer module name",
+                thousands(MAX_ALLOWED_NAME)
             )
         }
     }

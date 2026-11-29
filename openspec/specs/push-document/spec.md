@@ -42,7 +42,7 @@ The repository SHALL keep the JSON Schema of the push document once, as `website
 - **THEN** it loads the schema from `website/public/schema/` and checks that the `$id` is the public URL
 
 ### Requirement: The size limits of the contract
-The core SHALL report when a document has more than 2,000 modules, 50,000 links, 100,000 references or 50,000 findings, or a path or a class name of a reference longer than 1,024 characters. The paths are `app_path`, the layout's folders, module folders, the coverage report, reference files and finding files.
+The core SHALL report when a document has more than 2,000 modules, 50,000 links, 100,000 references or 50,000 findings, or a path or a class name of a reference longer than 1,024 characters. The paths are `app_path`, the layout's folders, module folders, the coverage report, reference files and finding files. The core SHALL also report when `rules.allowed_use.modules` has more than 2,000 lists, a list of more than 2,000 entries, or a module name or an entry longer than 255 characters.
 
 #### Scenario: A long class name
 - **WHEN** a module names a class of another module with a name of 1,100 characters
@@ -76,6 +76,25 @@ The schema SHALL describe `public_classes` and SHALL NOT require it, and `SCHEMA
 #### Scenario: A module over the limit
 - **WHEN** a module has 1,001 public classes, or one with a name of 1,025 characters
 - **THEN** its `public_classes` is null, and the list of every other module stays
+
+#### Scenario: The rule allowed use over a limit
+- **WHEN** `rules.allowed_use.modules` has 2,001 lists, a list of 2,001 entries, or a name of 256 characters
+- **THEN** the document is over a limit, and the limit names the count or the name
+
+### Requirement: The schema describes and bounds the rule allowed use
+The schema SHALL describe `rules.allowed_use` as an object, never null, that requires the boolean `enabled` and the object `modules`. It SHALL NOT require the member. `modules` SHALL have at most 2,000 members, each an array of at most 2,000 strings. A member name and a string SHALL have at most 255 characters. `SCHEMA_VERSION` SHALL stay 1 and the `$id` SHALL NOT change.
+
+#### Scenario: A name that is no module
+- **WHEN** a member name or an entry is empty, or names no module of the app
+- **THEN** the document is valid against `push-document-1.schema.json`
+
+#### Scenario: A value of the wrong type
+- **WHEN** `enabled` is `"yes"`, `modules` is an array, or an entry is a number
+- **THEN** the document is not valid against `push-document-1.schema.json`
+
+#### Scenario: A value over a limit
+- **WHEN** `modules` has 2,001 lists, a list of 2,001 entries, or a name of 256 characters
+- **THEN** the document is not valid against `push-document-1.schema.json`
 
 ### Requirement: The allowed use rule needs no new schema version
 The push document SHALL carry the check `AllowedUse`, its details `OutsideAllowedUse` and `UnknownAllowedModule`, and the member `rules.allowed_use` when `mortise.json` has the key, without raising `SCHEMA_VERSION`. The contract allows a new `Check` variant and an optional member. `rules.allowed_use` SHALL be left out when the file has no key.

@@ -105,6 +105,10 @@ The tool SHALL check the limits of the contract before it sends, and exit 4 with
 - **WHEN** a module names a class of another module with a name of 1,100 characters
 - **THEN** the tool sends nothing and exits 4
 
+#### Scenario: A rules file over a limit
+- **WHEN** `allowed-use` of `mortise.json` has an entry of 256 characters
+- **THEN** the tool names the limit, sends nothing and exits 4
+
 ### Requirement: The client sends one read
 `mortise push` SHALL send only the push document. It SHALL NOT compare with a base, keep a history, call the GitHub API, or post a comment or a check run.
 

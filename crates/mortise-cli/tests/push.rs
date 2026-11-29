@@ -342,4 +342,29 @@ fn a_document_over_a_limit_is_not_sent() {
     );
     assert_eq!(output.status.code(), Some(4), "{}", stderr(&output));
     assert!(stderr(&output).contains("longer than 1,024 characters"));
+
+    // A `mortise.json` over a limit of the rule allowed use is not sent either.
+    std::fs::remove_file(app.path().join("Modules/Checkout/app/Services/Long.php")).unwrap();
+    let (url, taken) = stub(vec![(202, "", r#"{"id": "snp_1", "status": "queued"}"#)]);
+    std::fs::write(
+        app.path().join("mortise.json"),
+        format!(
+            r###"{{"rules": {{"allowed-use": {{"modules": {{"Billing": ["##[set-output name=a]::{}"]}}}}}}}}"###,
+            "Long".repeat(64)
+        ),
+    )
+    .unwrap();
+    let output = push(
+        &[app.path().to_str().unwrap(), "--commit", SHA],
+        &[("MORTISE_TOKEN", TOKEN), ("MORTISE_CLOUD_URL", &url)],
+    );
+    assert_eq!(output.status.code(), Some(4), "{}", stderr(&output));
+    assert!(stderr(&output).ends_with(
+        "which is longer than 255 characters. Mortise Cloud takes no longer module name. \
+         Nothing was sent.\n"
+    ));
+    // The name cannot give the GitHub runner a workflow command.
+    let said = stderr(&output);
+    assert!(!said.contains("##[") && !said.contains("::"), "{said}");
+    assert!(requests(&taken).is_empty());
 }

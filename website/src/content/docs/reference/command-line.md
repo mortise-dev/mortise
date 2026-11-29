@@ -162,7 +162,8 @@ The document goes gzipped to `POST /api/v1/snapshots` on the cloud host. A redir
 Text from the cloud is printed with the token replaced by `[MORTISE_TOKEN]`.
 The tool checks the limits of the cloud before it sends: 2,000 modules, 50,000 links, 100,000
 references, 50,000 findings, 1,024 characters for any path or the class name of a reference, 16 MiB of JSON
-and 4 MiB as sent.
+and 4 MiB as sent. For `allowed-use` of `mortise.json`: 2,000 lists, 2,000 modules in one list, and 255
+characters for a name. Over a limit, the tool names the limit, sends nothing and exits 4.
 
 | Answer | What the tool does |
 |---|---|

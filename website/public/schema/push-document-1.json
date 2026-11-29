@@ -246,7 +246,24 @@
       "properties": {
         "no_circular_use": { "type": "boolean" },
         "public_surface_only": { "type": "boolean" },
-        "public_folders": { "type": "array", "maxItems": 100, "items": { "type": "string", "maxLength": 255 } }
+        "public_folders": { "type": "array", "maxItems": 100, "items": { "type": "string", "maxLength": 255 } },
+        "allowed_use": {
+          "type": "object",
+          "required": ["enabled", "modules"],
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "modules": {
+              "type": "object",
+              "maxProperties": 2000,
+              "propertyNames": { "maxLength": 255 },
+              "additionalProperties": {
+                "type": "array",
+                "maxItems": 2000,
+                "items": { "type": "string", "maxLength": 255 }
+              }
+            }
+          }
+        }
       }
     },
     "rules_source": {
