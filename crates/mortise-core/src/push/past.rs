@@ -7,7 +7,9 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use crate::app::{AppSnapshot, ReadError, ReadOptions, lexical, read_app_cached, shown};
+use crate::app::{
+    AppSnapshot, ReadError, ReadOptions, inside_app, lexical, read_app_cached, shown,
+};
 use crate::modules::git::{export, git, git_local, history_at};
 use crate::modules::layout::read_layout;
 use crate::modules::module::ReadCache;
@@ -113,8 +115,9 @@ fn last_of_each_week(commits: impl Iterator<Item = PastCommit>, since: i64) -> V
 /// that changed together count the 30 days before the commit. Its paths are in a temporary folder that is gone when this returns: make
 /// the push document from it, which keeps no absolute path.
 ///
-/// Where the checkout has links, a link of the commit is a link there too, which leads
-/// to no file, so a read refuses it as in the checkout.
+/// Where the checkout has links, a link of the commit is a link there too, so a read
+/// refuses it as in the checkout. It leads to the file of the commit that it names, or to
+/// no file.
 ///
 /// A clone without file contents downloads the files of the app folder at this commit,
 /// in one request.
@@ -188,18 +191,44 @@ pub fn read_past_app(
     if !export(root, &tree, &files, &index, &no_hooks) {
         return Err(PastError::NoFiles);
     }
-    // Git wrote each link as a file that holds its target. What a link names is not in
-    // the commit, so the link leads to no file.
+    // Git wrote each link as a file that holds its target. Where the checkout has links,
+    // a link of the commit is a link here too. One that names a file of the commit, through
+    // no other link, leads to that file. Any other leads to no file: what it names is not
+    // in the commit.
     let plain = git(root, &["config", "--bool", "core.symlinks"])
         .is_some_and(|value| value.trim() == "false");
     if !plain {
-        let list = ["--no-replace-objects", "ls-tree", "-r", "-z", &tree];
+        // The paths from the folder of the tree, not from the app folder where git runs.
+        let list = [
+            "--no-replace-objects",
+            "ls-tree",
+            "--full-tree",
+            "-r",
+            "-z",
+            &tree,
+        ];
         let list = git_local(root, &list).ok_or(PastError::NoFiles)?;
         let (nowhere, made) = (folder.path().join("nowhere"), folder.path().join("link"));
-        // Each entry: the mode, the type and the object, then a tab and the path.
+        let mut links = Vec::new();
+        // Each entry: the mode, the type and the object, then a tab and the path. A name
+        // that is not UTF-8 reads as another name here, so it stays a file.
         for (about, path) in list.split('\0').filter_map(|entry| entry.split_once('\t')) {
-            if about.starts_with("120000 ") {
+            if about.starts_with("120000 ") && !path.contains(char::REPLACEMENT_CHARACTER) {
+                let target = std::fs::read_to_string(files.join(path)).ok();
                 relink(&made, &nowhere, &files.join(path));
+                links.push((path, target));
+            }
+        }
+        // Every link is a link now, so `inside_app` refuses a target through one.
+        for (path, target) in links {
+            let named = target.map(|target| {
+                Path::new(path)
+                    .parent()
+                    .unwrap_or(Path::new(""))
+                    .join(target)
+            });
+            if let Some(Ok(file)) = named.map(|named| inside_app(&files, &named)) {
+                relink(&made, &file, &files.join(path));
             }
         }
     }
@@ -239,14 +268,18 @@ pub fn read_past_app(
     Ok(app)
 }
 
-/// Puts a link to `target` in the place of the file `path`, through `made`, a free path in
-/// the same folder as `target`. Where the system lets no program make a link, as Windows
-/// without developer mode, the file stays.
+/// Puts a link to `target` in the place of `path`, through `made`, a free path on the same
+/// disk. Where the system lets no program make a link, as Windows without developer mode,
+/// `path` stays as it is.
 fn relink(made: &Path, target: &Path, path: &Path) {
     #[cfg(unix)]
     let link = std::os::unix::fs::symlink(target, made);
     #[cfg(windows)]
-    let link = std::os::windows::fs::symlink_file(target, made);
+    let link = if target.is_dir() {
+        std::os::windows::fs::symlink_dir(target, made)
+    } else {
+        std::os::windows::fs::symlink_file(target, made)
+    };
     if link.and_then(|()| std::fs::rename(made, path)).is_err() {
         let _ = std::fs::remove_file(made);
     }
