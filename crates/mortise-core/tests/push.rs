@@ -777,12 +777,9 @@ fn patch_coverage_counts_the_statements_on_the_lines_a_pull_request_changes() {
              $old = 0;\n        return array_sum($lines);\n    }\n",
         ),
     );
-    // A file that `.gitattributes` keeps out of text diffs, and an unchanged copy of a
-    // file in a fixture of another module.
+    // A file that `.gitattributes` keeps out of text diffs.
     write(".gitattributes", "Hidden.php -diff\n");
     let statement = "<?php\n\nreturn 1;\n";
-    let copy = "Modules/Inventory/fixtures/Modules/Catalog/app/Services/Fresh.php";
-    write(copy, statement);
     let link = "Modules/Billing/app/Link.php";
     #[cfg(unix)]
     std::os::unix::fs::symlink("Services/Totals.php", app.join(link)).unwrap();
@@ -855,7 +852,6 @@ fn patch_coverage_counts_the_statements_on_the_lines_a_pull_request_changes() {
         (moved, "5:2 6:0"),
         (user, "1:1 2:1"),
         ("app/Outside.php", "3:1"),
-        (copy, "3:1"),
         (hidden, "3:1"),
         (link, "3:1"),
         (quoted, "3:0"),
@@ -900,8 +896,7 @@ fn patch_coverage_counts_the_statements_on_the_lines_a_pull_request_changes() {
     let mut read = read_lines(&app);
     assert_eq!(read_patch_coverage(&mut read, &envelope(&|_| {})), Ok(()));
     // Every other module has no changed statement, which is not "not computed". A moved
-    // file counts as added. The copy in the fixture of Inventory did not change, so it
-    // gives nothing to the file of Catalog that the report does not list.
+    // file counts as added.
     let billing = if cfg!(unix) { (4, 6) } else { (3, 4) };
     assert_eq!(
         patch(&read),

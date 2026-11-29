@@ -4,11 +4,10 @@
 //! The lines come from git, the statements from the coverage report. Only counts leave:
 //! no path and no line number.
 
-use std::path::Path;
-
 use crate::app::{AppSnapshot, lexical, shown};
 use crate::modules::clover::Coverage;
 use crate::modules::git::{added_lines, git};
+use crate::modules::in_folder;
 
 use super::PushGit;
 
@@ -34,10 +33,9 @@ pub enum NoPatchCoverage {
 /// The changed lines are those that the commit that is checked out adds or changes
 /// against `envelope.base_commit`. The report belongs to the files of the checkout, so its line
 /// numbers are those of that commit. A statement counts when the report lists its line and
-/// the line is added or changed. A file of the report is the file of the checkout that the
-/// longest end of its path names, and it belongs to the module whose folder holds it. A
-/// file that the report does not list counts nowhere, and so does a file outside every
-/// module.
+/// the line is added or changed. A file belongs to a module as for the coverage of the
+/// module. A file that the report does not list counts nowhere, and so does a file outside
+/// every module.
 ///
 /// A module whose folder is outside the app folder keeps `None`: the changed lines are
 /// read for the app folder only.
@@ -76,7 +74,7 @@ pub fn read_patch_coverage(
         folders
             .iter()
             .flatten()
-            .any(|folder| in_module(path, folder))
+            .any(|folder| in_folder(path, folder))
     };
     let head =
         git(&app.root, &["rev-parse", "-q", "--verify", "HEAD"]).ok_or(NoPatchCoverage::NoDiff)?;
@@ -88,13 +86,17 @@ pub fn read_patch_coverage(
         .map(|folder| folder.as_ref().map(|_| Coverage::default()))
         .collect();
     for file in &files {
-        let Some(ranges) = in_checkout(&app.root, &file.path).and_then(|path| {
-            let ranges = added.get(path)?;
-            Some((path, ranges))
-        }) else {
+        // The report has the path on the machine that ran the tests, which can be a
+        // container. The changed file is the one whose path from the app folder ends it.
+        // The longest such path wins. No path of the report reaches the disk.
+        let from_app = std::iter::once(file.path.as_str()).chain(
+            file.path
+                .match_indices('/')
+                .map(|(at, _)| &file.path[at + 1..]),
+        );
+        let Some(ranges) = from_app.into_iter().find_map(|path| added.get(path)) else {
             continue;
         };
-        let (path, ranges) = ranges;
         let mut patch = Coverage::default();
         for (line, ran) in &file.lines {
             // The ranges rise, so the first one that ends at the line or after it decides.
@@ -106,7 +108,7 @@ pub fn read_patch_coverage(
         }
         for (total, folder) in totals.iter_mut().zip(&folders) {
             if let (Some(total), Some(folder)) = (total, folder)
-                && in_module(path, folder)
+                && in_folder(&file.path, folder)
             {
                 total.add(patch);
             }
@@ -116,28 +118,4 @@ pub fn read_patch_coverage(
         module.patch_coverage = total;
     }
     Ok(())
-}
-
-/// True when `path`, a file relative to the app folder, is in `folder`, a module's folder
-/// relative to it.
-fn in_module(path: &str, folder: &str) -> bool {
-    path.strip_prefix(folder)
-        .is_some_and(|rest| rest.starts_with('/'))
-}
-
-/// The file of the checkout that `path`, a file as the report names it, stands for: the
-/// longest end of `path` that names a file in the app folder `root`, relative to it. The
-/// report has the paths of the machine that ran the tests, which can be a container. A
-/// file of the report that is also in the app under a longer path, such as a copy in
-/// `vendor` or in a test fixture, is that file and no other.
-fn in_checkout<'a>(root: &Path, path: &'a str) -> Option<&'a str> {
-    let whole = (!path.starts_with('/') && !path.contains(':')).then_some(path);
-    let ends = path.match_indices('/').map(|(at, _)| &path[at + 1..]);
-    whole.into_iter().chain(ends).find(|end| {
-        !end.is_empty()
-            && end
-                .split('/')
-                .all(|part| !part.is_empty() && part != "." && part != "..")
-            && root.join(end).is_file()
-    })
 }
