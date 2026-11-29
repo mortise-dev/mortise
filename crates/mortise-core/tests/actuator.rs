@@ -172,7 +172,8 @@ fn a_503_from_health_is_an_answer() {
             503,
             r#"{"status":"DOWN","components":{
             "ping":{"status":"UP"},
-            "db":{"status":"DOWN","details":{"error":"Illuminate\\Database\\QueryException: SQLSTATE[HY000] [2002] Connection refused"}}}}"#,
+            "db":{"status":"DOWN","details":{"error":"Illuminate\\Database\\QueryException: SQLSTATE[HY000] [2002] Connection refused",
+            "raw":"[1,2]","rows":[1,2],"duration":"PT0.1S"}}}}"#,
         ),
     );
     let runtime = answered(ask(&local(&stub), &None));
@@ -184,6 +185,16 @@ fn a_503_from_health_is_an_answer() {
         components[1].details[0].1,
         r"Illuminate\Database\QueryException: SQLSTATE[HY000] [2002] Connection refused"
     );
+    // A string that holds JSON has the same text as the array. Only the array is structured.
+    assert_eq!(
+        components[1].details[1],
+        ("raw".to_owned(), "[1,2]".to_owned())
+    );
+    assert_eq!(
+        components[1].details[2],
+        ("rows".to_owned(), "[1,2]".to_owned())
+    );
+    assert_eq!(components[1].structured, ["rows"]);
 
     stub.set(
         "/actuator/health",
