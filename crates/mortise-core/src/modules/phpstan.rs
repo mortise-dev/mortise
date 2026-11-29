@@ -69,8 +69,8 @@ fn text(path: &Path) -> String {
 }
 
 /// Sets the static analysis of each module of the app in `root`, and gives what could
-/// not be read, and the report it tried to read, absolute. `in_file` is the `phpstan`
-/// object of `mortise.json`, or why it is ignored.
+/// not be read, and the report `mortise.json` names when [`inside_app`] takes it,
+/// absolute. `in_file` is the `phpstan` object of `mortise.json`, or why it is ignored.
 pub(crate) fn read(
     root: &Path,
     modules: &mut [Module],
@@ -100,17 +100,13 @@ pub(crate) fn read(
                 (shown(root, &path), Ok(path))
             }
             (None, Some(named)) => {
-                // A link in the place of the report is refused, and stays watched, so
-                // that a report that takes its place is read.
-                let place = lexical(&root.join(&named));
-                report_path = place.starts_with(lexical(root)).then_some(place);
-                (text(&named), inside_app(root, &named))
+                let path = inside_app(root, &named);
+                // A path that `inside_app` refuses is not given, so it is never watched.
+                report_path = path.as_ref().ok().cloned();
+                (text(&named), path)
             }
             (None, None) => return None,
         };
-        if let Ok(path) = &path {
-            report_path = Some(path.clone());
-        }
         let files = path.and_then(|path| {
             let json = read_regular(&path).map_err(|error| error.to_string())?;
             read_report(&json)

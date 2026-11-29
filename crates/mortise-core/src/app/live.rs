@@ -30,8 +30,9 @@ pub enum LiveState {
 enum Command {
     /// Read everything again now, also the files that did not change.
     Refresh,
-    /// Files changed: read again, but only the files that changed.
-    Changed,
+    /// Files changed: read again, but only the files that changed. True when the
+    /// watcher must be set up again too, also when it would watch the same folders.
+    Changed(bool),
     /// Watch the files of the app, or stop watching.
     Watch(bool),
     /// Read with other options from now on, and read again. In a box: the options are
@@ -144,8 +145,8 @@ struct Plan {
     missing: Vec<(PathBuf, PathBuf)>,
     /// The statuses file the config names.
     statuses: PathBuf,
-    /// The PHPStan report the last read took.
-    phpstan: Option<PathBuf>,
+    /// The PHPStan report the last read took, and the app folder it is in.
+    phpstan: Option<(PathBuf, PathBuf)>,
 }
 
 struct Worker {
@@ -165,17 +166,17 @@ struct Worker {
 
 impl Worker {
     fn run(mut self) {
-        self.read();
+        self.read(false);
         while let Ok(command) = self.inbox.recv() {
             match command {
                 Command::Refresh => {
                     self.cache.clear();
-                    self.read();
+                    self.read(false);
                 }
-                Command::Changed => self.read(),
+                Command::Changed(rewatch) => self.read(rewatch),
                 Command::Options(options) => {
                     self.options = *options;
-                    self.read();
+                    self.read(false);
                 }
                 Command::Watch(true) => self.start_watching(),
                 Command::Watch(false) => {
@@ -188,7 +189,9 @@ impl Worker {
         }
     }
 
-    fn read(&mut self) {
+    /// Reads the app. `rewatch` sets the watcher up again, as a folder it watched can
+    /// be gone and back at the same path.
+    fn read(&mut self, rewatch: bool) {
         let state = match read_app_cached(&self.root, &self.codes, &self.options, &mut self.cache) {
             Ok(app) => {
                 // A code is kept once given, also for a module that is gone for a while.
@@ -198,9 +201,9 @@ impl Worker {
             Err(error) => LiveState::Failed(Arc::new(error)),
         };
         *self.state.lock().expect("the state is never poisoned") = state;
-        // The modules folder, the statuses file or the coverage report can move when a
-        // config changes, and a wanted folder can appear.
-        if self.watcher.is_some() && self.plan() != self.watched {
+        // The modules folder, the statuses file or a report can move when a config
+        // changes, and a wanted folder can appear.
+        if self.watcher.is_some() && (rewatch || self.plan() != self.watched) {
             self.start_watching();
         }
         (self.on_change)();
@@ -214,10 +217,14 @@ impl Worker {
         }
     }
 
-    /// The PHPStan report the last read took, when there was one.
-    fn phpstan_report(&self) -> Option<PathBuf> {
+    /// The PHPStan report the last read took, when there was one, and the app folder
+    /// as the read has it.
+    fn phpstan_report(&self) -> Option<(PathBuf, PathBuf)> {
         match &*self.state.lock().expect("the state is never poisoned") {
-            LiveState::Ready(app) => app.static_analysis_report.clone(),
+            LiveState::Ready(app) => app
+                .static_analysis_report
+                .clone()
+                .map(|report| (report, app.root.clone())),
             _ => None,
         }
     }
@@ -226,7 +233,7 @@ impl Worker {
     /// Mortise reads there, the whole modules folder, the folders of the statuses file
     /// and of the coverage report, and git's folder for a new commit or another branch.
     fn wanted(&self) -> Vec<Watched> {
-        let (modules_dir, mut reports): (PathBuf, Vec<PathBuf>) =
+        let (modules_dir, reports): (PathBuf, Vec<PathBuf>) =
             match &*self.state.lock().expect("the state is never poisoned") {
                 // The report of the window, and the one `mortise check` reads when it differs.
                 LiveState::Ready(app) => (
@@ -240,7 +247,6 @@ impl Worker {
                 ),
                 _ => (self.root.join("Modules"), Vec::new()),
             };
-        reports.extend(self.phpstan_report());
         let mut wanted = vec![
             (self.root.clone(), RecursiveMode::NonRecursive),
             (self.root.join("config"), RecursiveMode::NonRecursive),
@@ -278,7 +284,21 @@ impl Worker {
             phpstan: self.phpstan_report(),
             ..Plan::default()
         };
-        for (folder, mode) in self.wanted() {
+        let wanted = self.wanted();
+        // The folder of the PHPStan report, or the nearest folder above it in the app
+        // when it is not there yet or a file is in its place.
+        let phpstan = plan
+            .phpstan
+            .as_ref()
+            .and_then(|(report, root)| {
+                report
+                    .parent()?
+                    .ancestors()
+                    .take_while(|path| path.starts_with(root))
+                    .find(|path| path.is_dir())
+            })
+            .map(|folder| (folder.to_owned(), RecursiveMode::NonRecursive));
+        for (folder, mode) in wanted {
             let watched = if folder.is_dir() {
                 (folder, mode)
             } else if folder.exists() {
@@ -296,17 +316,10 @@ impl Worker {
                 plan.missing.push((folder.clone(), above.to_owned()));
                 (above.to_owned(), RecursiveMode::NonRecursive)
             };
-            // A folder wanted twice, such as a modules folder set to `config`, is
-            // watched once, with its subfolders when either wants them.
-            match plan
-                .folders
-                .iter_mut()
-                .find(|(folder, _)| *folder == watched.0)
-            {
-                Some((_, mode)) if watched.1 == RecursiveMode::Recursive => *mode = watched.1,
-                Some(_) => {}
-                None => plan.folders.push(watched),
-            }
+            add(&mut plan.folders, watched);
+        }
+        if let Some(watched) = phpstan {
+            add(&mut plan.folders, watched);
         }
         plan
     }
@@ -321,7 +334,7 @@ impl Worker {
         // `storage`. On macOS the watcher reports paths without symbolic links, so that
         // form counts too.
         let statuses: Vec<PathBuf> = std::iter::once(&plan.statuses)
-            .chain(&plan.phpstan)
+            .chain(plan.phpstan.as_ref().map(|(report, _)| report))
             .flat_map(|path| {
                 let real = path
                     .parent()
@@ -330,45 +343,44 @@ impl Worker {
                     .map(|(folder, name)| folder.join(name));
                 std::iter::once(path.clone()).chain(real)
             })
-            // A name differs in case on a volume that ignores case, and the watcher
-            // reports the name that is on the disk.
-            .map(|path| PathBuf::from(path.to_string_lossy().to_lowercase()))
+            .map(|path| folded(&path))
             .collect();
-        // A missing folder counts when it, or a folder on the way to it, appears. So
-        // does the folder of the report when it goes and comes back before one read.
-        let on_the_way: Vec<(PathBuf, PathBuf)> = plan
-            .phpstan
-            .iter()
-            .map(|report| (report.clone(), root.clone()))
-            .collect();
-        let pairs: Vec<(PathBuf, PathBuf)> =
-            plan.missing.iter().cloned().chain(on_the_way).collect();
-        let missing: Vec<(PathBuf, PathBuf)> = pairs
-            .iter()
-            .cloned()
-            .chain(
-                pairs
-                    .iter()
-                    .filter_map(|(folder, above)| Some((real(folder)?, real(above)?))),
-            )
-            .collect();
+        // A missing folder counts when it, or a folder on the way to it, appears.
+        let missing = with_real(&plan.missing);
         let appears = move |path: &Path| {
-            missing
+            missing.iter().any(|(folder, above)| {
+                folded(folder).starts_with(folded(path)) && folded(path) != folded(above)
+            })
+        };
+        // The folder of the PHPStan report, and each folder above it in the app, can be
+        // made, removed or replaced by a file. Any of these sets the watcher up again:
+        // a folder that is gone and back is not watched any more.
+        let on_the_way = with_real(
+            &plan
+                .phpstan
                 .iter()
-                .any(|(folder, above)| folder.starts_with(path) && path != above)
+                .filter_map(|(report, root)| Some((report.parent()?.to_owned(), root.clone())))
+                .collect::<Vec<_>>(),
+        );
+        let moves = move |path: &Path| {
+            on_the_way.iter().any(|(folder, root)| {
+                folded(folder).starts_with(folded(path))
+                    && folded(path).starts_with(folded(root))
+                    && folded(path) != folded(root)
+            })
         };
         let handler = move |result: DebounceEventResult| {
-            let relevant = result.is_ok_and(|events| {
-                events.iter().any(|event| {
-                    event.paths.iter().any(|path| {
-                        statuses.contains(&PathBuf::from(path.to_string_lossy().to_lowercase()))
-                            || is_relevant(&root, path)
-                            || appears(path)
-                    })
-                })
-            });
+            let Ok(events) = result else {
+                return;
+            };
+            let paths = || events.iter().flat_map(|event| &event.paths);
+            let rewatch = paths().any(|path| moves(path));
+            let relevant = rewatch
+                || paths().any(|path| {
+                    statuses.contains(&folded(path)) || is_relevant(&root, path) || appears(path)
+                });
             if relevant {
-                let _ = outbox.send(Command::Changed);
+                let _ = outbox.send(Command::Changed(rewatch));
             }
         };
         let Ok(mut watcher) = new_debouncer(QUIET, None, handler) else {
@@ -378,14 +390,42 @@ impl Worker {
         // tries again.
         plan.folders
             .retain(|(folder, mode)| watcher.watch(folder, *mode).is_ok());
-        // A report written before its folder was watched gave no event: read once more.
-        if plan.phpstan.is_some() {
-            let _ = self.outbox.send(Command::Changed);
-        }
+        // A report written after the read and before its folder is watched gives no
+        // event. It is read with the next change in the app: a miss, once, that a read
+        // here would avoid at the cost of a read each time the watcher is set up.
         self.watched = plan;
         self.watcher = Some(watcher);
         self.watching.store(true, Ordering::Relaxed);
     }
+}
+
+/// A folder wanted twice, such as a modules folder set to `config`, is watched once,
+/// with its subfolders when either wants them.
+fn add(folders: &mut Vec<Watched>, watched: Watched) {
+    match folders.iter_mut().find(|(folder, _)| *folder == watched.0) {
+        Some((_, mode)) if watched.1 == RecursiveMode::Recursive => *mode = watched.1,
+        Some(_) => {}
+        None => folders.push(watched),
+    }
+}
+
+/// Pairs of paths, and the same pairs as the watcher reports them on macOS.
+fn with_real(pairs: &[(PathBuf, PathBuf)]) -> Vec<(PathBuf, PathBuf)> {
+    pairs
+        .iter()
+        .cloned()
+        .chain(
+            pairs
+                .iter()
+                .filter_map(|(first, second)| Some((real(first)?, real(second)?))),
+        )
+        .collect()
+}
+
+/// A path in lower case. On a volume that ignores case, the watcher reports the name
+/// that is on the disk, which can differ in case from the name in the config.
+fn folded(path: &Path) -> PathBuf {
+    PathBuf::from(path.to_string_lossy().to_lowercase())
 }
 
 /// A path as the watcher reports it: without symbolic links, which macOS resolves.

@@ -298,7 +298,10 @@ fn a_new_coverage_report_is_seen() {
 #[test]
 fn a_new_phpstan_report_is_seen_wherever_it_is_in_the_app() {
     let opened = open(BTreeMap::new());
-    // The report is in a folder that is not there yet.
+    // The report is in a folder that is not there yet: a file is in its place.
+    std::fs::create_dir_all(opened.root.join("storage")).unwrap();
+    let folder = opened.root.join("storage/analysis");
+    std::fs::write(&folder, "").unwrap();
     std::fs::write(
         opened.root.join("mortise.json"),
         r#"{"phpstan":{"report":"storage/analysis/phpstan.json"}}"#,
@@ -320,13 +323,16 @@ fn a_new_phpstan_report_is_seen_wherever_it_is_in_the_app() {
     }));
     opened.start_watching();
 
-    let folder = opened.root.join("storage/analysis");
-    std::fs::create_dir_all(&folder).unwrap();
-    std::fs::write(
-        folder.join("phpstan.json"),
-        r#"{"files":{"Modules/Users/app/A.php":{"errors":2,"messages":[{"message":"x","line":1},{"message":"y","line":2}]}}}"#,
-    )
-    .unwrap();
+    let report = |errors: usize| {
+        let messages = vec![r#"{"message":"x","line":1}"#; errors].join(",");
+        std::fs::write(
+            folder.join("phpstan.json"),
+            format!(
+                r#"{{"files":{{"Modules/Users/app/A.php":{{"errors":{errors},"messages":[{messages}]}}}}}}"#
+            ),
+        )
+        .unwrap();
+    };
     // `fs::write` truncates first, so a read can see a broken report for a moment: keep waiting.
     let errors_of_users = |errors| {
         move |app: &AppSnapshot| {
@@ -336,17 +342,18 @@ fn a_new_phpstan_report_is_seen_wherever_it_is_in_the_app() {
             })
         }
     };
+    std::fs::remove_file(&folder).unwrap();
+    std::fs::create_dir(&folder).unwrap();
+    report(2);
     opened.wait_for("the errors of Users", errors_of_users(2));
 
-    // The folder goes and comes back with a new report.
+    // The folder goes and comes back with a new report, and the report changes again.
     std::fs::remove_dir_all(&folder).unwrap();
-    std::fs::create_dir_all(&folder).unwrap();
-    std::fs::write(
-        folder.join("phpstan.json"),
-        r#"{"files":{"Modules/Users/app/A.php":{"errors":3,"messages":[{"message":"x","line":1},{"message":"y","line":2},{"message":"z","line":3}]}}}"#,
-    )
-    .unwrap();
-    opened.wait_for("the new errors of Users", errors_of_users(3));
+    std::fs::create_dir(&folder).unwrap();
+    report(3);
+    opened.wait_for("the errors in the new folder", errors_of_users(3));
+    report(1);
+    opened.wait_for("a later change in the new folder", errors_of_users(1));
 }
 
 #[test]
