@@ -1,6 +1,6 @@
 ---
 title: mortise.json
-description: The schema of mortise.json, the file in the app folder that holds the boundary rules, the CI switch and the coverage settings, and how Mortise writes it.
+description: The schema of mortise.json, the file in the app folder that holds the boundary rules, the CI switch, the coverage settings and the PHPStan report, and how Mortise writes it.
 sidebar:
   order: 12
 ---
@@ -34,6 +34,9 @@ without a command.
     "coverage": {
         "limit": 70,
         "report": "build/coverage/clover.xml"
+    },
+    "phpstan": {
+        "report": "build/phpstan.json"
     }
 }
 ```
@@ -53,6 +56,8 @@ without a command.
 | `coverage` | object | None | The coverage settings of the app. Each key that is set wins over the setting of the window |
 | `coverage.limit` | number, 0 to 100 | None: the **Coverage limit** of Settings, 50% until it is changed | A module covered less than this per cent is a warning |
 | `coverage.report` | string | None: the **Coverage report** of Settings, else `phpunit.xml` and the usual places | The clover report, relative to the app folder or absolute |
+| `phpstan` | object | None | What `mortise push` reads of PHPStan. The window and `mortise check` do not read it |
+| `phpstan.report` | string | None: no errors are sent | The report that `phpstan analyse --error-format=json` wrote, relative to the app folder or absolute. The flag `--phpstan` of [`mortise push`](/mortise/reference/command-line/#mortise-push) wins over it |
 
 A folder name matches the first part of the class name after the namespace of the module, ignoring
 case. `Contracts\PaymentGateway` is in the folder `Contracts`. A class directly in the namespace of
@@ -91,6 +96,7 @@ For the coverage limit and for the coverage report, the first of these that is s
 | Leaves out a key | The default of that key |
 | Is not a JSON object, or its `rules` or `ci` cannot be read | The defaults, for the rules, `ci` and `coverage`. The Boundary tab says "mortise.json is not valid: `<message>`. The default rules apply until it is corrected." `mortise check` says the same on standard error |
 | Has a `coverage` that cannot be read, or a limit over 100 | The rules and `ci` as read. `coverage` is ignored: the window's settings apply. The Boundary tab says "The coverage block of mortise.json is ignored: `<message>`. Coverage comes from Settings until it is corrected." `mortise check` says so on standard error |
+| Has a `phpstan` that cannot be read | The rules, `ci` and `coverage` as read. `phpstan` is ignored. `mortise push` says so on standard error and sends no errors of PHPStan, unless `--phpstan` gives the report |
 
 `rules`, `rules.public-surface-only`, `rules.allowed-use`, `rules.allowed-use.modules`, `ci` and
 `coverage` must each be a JSON object. A list in their place makes the file invalid. So does a list of
@@ -115,7 +121,7 @@ Boundary tab. `mortise check` never writes it.
 - When the file exists, the change is written at once.
 - A change writes only the key it sets: `rules.no-circular-use`, `enabled` or `folders` of
   `rules.public-surface-only`, `enabled` or `modules` of `rules.allowed-use`, or `ci.fail`.
-  Every other key stays as it was, in its place: `coverage`, the other keys of `ci`, and keys under
+  Every other key stays as it was, in its place: `coverage`, `phpstan`, the other keys of `ci`, and keys under
   `rules` that this version of Mortise does not know. A key the file did not have is added at the end
   of its object.
 - A change is written into the file as it is at that moment. A key that changed in the file since

@@ -11,6 +11,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::modules::phpstan::PhpstanSettings;
+
 /// The name of the rules file in the app folder.
 pub const RULES_FILE: &str = "mortise.json";
 
@@ -112,7 +114,8 @@ pub enum RulesError {
 ///         "allowed-use": { "enabled": true, "modules": { "Audit": [], "History": ["Audit"] } }
 ///     },
 ///     "ci": { "fail": true },
-///     "coverage": { "limit": 70, "report": "build/coverage/clover.xml" }
+///     "coverage": { "limit": 70, "report": "build/coverage/clover.xml" },
+///     "phpstan": { "report": "build/phpstan.json" }
 /// }
 /// ```
 #[derive(Deserialize)]
@@ -461,6 +464,9 @@ pub(crate) struct RulesFile {
     /// Why the `coverage` object is ignored, when it cannot be read. The rules and `ci`
     /// stay as read: a broken `coverage` does not throw them away.
     pub(crate) coverage_ignored: Option<String>,
+    /// The `phpstan` object, or why it is ignored. Only a read that takes the static
+    /// analysis looks at it.
+    pub(crate) phpstan: Result<PhpstanSettings, String>,
     /// The keys of the `rules` object that this version does not know, in file order.
     pub(crate) unknown_rules: Vec<String>,
 }
@@ -473,6 +479,7 @@ pub(crate) fn load_file(root: &Path) -> RulesFile {
         source,
         coverage: CoverageSettings::default(),
         coverage_ignored: None,
+        phpstan: Ok(PhpstanSettings::default()),
         unknown_rules,
     };
     let Ok(json) = std::fs::read(root.join(RULES_FILE)) else {
@@ -513,6 +520,7 @@ pub(crate) fn load_file(root: &Path) -> RulesFile {
         source: RulesSource::File,
         coverage,
         coverage_ignored,
+        phpstan: section(&file, "phpstan"),
         unknown_rules,
     }
 }

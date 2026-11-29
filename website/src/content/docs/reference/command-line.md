@@ -99,8 +99,8 @@ else is printed on standard output.
 ## mortise push
 
 ```
-mortise push [PATH] [--coverage <clover.xml>] [--environment <name>]
-             [--dry-run] [--output <file>]
+mortise push [PATH] [--coverage <clover.xml>] [--phpstan <report.json>]
+             [--environment <name>] [--dry-run] [--output <file>]
              [--commit <sha>] [--branch <name>] [--pull-request <n>]
              [--base-branch <name>] [--base-commit <sha>] [--repository <owner/name>]
 ```
@@ -113,6 +113,7 @@ It sends no source code, nothing from `.env` and no absolute path. Paths are rel
 |---|---|
 | `PATH` | The app folder. Default: the current folder |
 | `--coverage <clover.xml>` | The clover report, relative to the current folder. Wins over `coverage.report` in `mortise.json` |
+| `--phpstan <report.json>` | The report that `phpstan analyse --error-format=json` wrote, relative to the current folder. Wins over `phpstan.report` in `mortise.json`. A report that cannot be read gives a warning and no errors; the push goes on |
 | `--environment <name>` | This run deploys the commit to this environment, such as `production`. The cloud records a deploy. Lower-case letters, digits and `-`, at most 32 |
 | `--dry-run` | Prints the document on standard output and sends nothing. Needs no token |
 | `--output <file>` | Writes the document to this file. With `--dry-run`, instead of standard output |
@@ -140,6 +141,26 @@ in two cases is listed once. The list holds no path and no line. An internal cla
 that no module names is not sent. The member is `null` when the rule is off, when the module is off,
 and when the module has more than 1,000 public classes or one name is longer than 1,024 characters.
 An empty list means that the module offers no class.
+
+`modules[].static_analysis` holds what PHPStan says of a module, as two counts: `{ "errors": 12,
+"baseline": 40 }`. Mortise runs no PHPStan. It reads two files and sends no message, no path and no
+rule identifier.
+
+- `errors` is the number of messages of the JSON report in files under the folder of the module. The
+  report is the one given with `--phpstan`, else the one that `phpstan.report` of `mortise.json`
+  names. Write it in the job before the push: `vendor/bin/phpstan analyse --error-format=json >
+  phpstan-report.json`. PHPStan exits 1 when it finds errors, so let that step continue. `errors` is
+  `null` without a report.
+- `baseline` is the sum of `count` of the `ignoreErrors` entries of the baseline whose `path` is under
+  the folder of the module. The baseline is each file that `phpstan.neon` includes and whose name ends
+  in `baseline.neon`, or the ones of `phpstan.neon.dist` when there is no `phpstan.neon`. When the
+  config includes none, it is `phpstan-baseline.neon` in the app folder. Mortise reads the form that
+  `phpstan analyse --generate-baseline` writes; a baseline in PHP is not read. An entry without a
+  `path` or without a `count` adds nothing. `baseline` is `null` without a baseline.
+
+A file outside every module counts nowhere. The member is `null` when both counts are. A report or a
+baseline that cannot be read gives one warning on standard error and a `null` count, and the push
+goes on.
 
 ### Schema of the push document
 
@@ -265,6 +286,7 @@ Each document is a push document as `mortise push` writes it, with these values:
 | `environment` | `null` |
 | `backfill` | `{ "position": n, "of": m }`: document `n` of the `m` that the run sends, counted from the newest |
 | Coverage | None. The tests of a past commit did not run, so a report in the commit is not read |
+| `static_analysis` of a module | `errors` is `null`: PHPStan did not run on a past commit. `baseline` comes from the baseline of that commit |
 | `churn` of a module | The commits of the 30 days before that commit |
 
 The newest commit goes first, so a run that stops early keeps the most useful part.

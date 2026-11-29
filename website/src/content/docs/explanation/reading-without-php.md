@@ -37,6 +37,7 @@ is about where that line falls.
 | The PHP files of each module | The classes each file declares and the classes it names |
 | `.env` | `APP_URL` and `APP_ENV` only. No other line is read |
 | A clover report, such as `build/coverage/clover.xml` | Test coverage per module |
+| The JSON report and the baseline of PHPStan, for `mortise push` only | How many errors and baseline entries each module has |
 | `git` | The branch and how often each module changed in 30 days |
 
 Git is the one program Mortise runs during a read. It only reads. Without git, or outside a repository,

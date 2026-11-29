@@ -226,7 +226,7 @@ fn parse_check(mut args: Args<impl Iterator<Item = OsString>>) -> Result<Command
     Ok(Command::Check(options))
 }
 
-/// `push [PATH] [--coverage <clover.xml>] [--environment <name>] [--dry-run]
+/// `push [PATH] [--coverage <clover.xml>] [--phpstan <report.json>] [--environment <name>] [--dry-run]
 /// [--output <file>] [--commit <sha>] [--branch <name>] [--pull-request <n>]
 /// [--base-branch <name>] [--base-commit <sha>] [--repository <owner/name>]`.
 fn parse_push(mut args: Args<impl Iterator<Item = OsString>>) -> Result<Command, String> {
@@ -253,6 +253,7 @@ fn parse_push(mut args: Args<impl Iterator<Item = OsString>>) -> Result<Command,
                 options.dry_run = true;
             }
             "--coverage" => options.coverage = Some(PathBuf::from(args.value(&name, inline)?)),
+            "--phpstan" => options.phpstan = Some(PathBuf::from(args.value(&name, inline)?)),
             "--output" => options.output = Some(PathBuf::from(args.value(&name, inline)?)),
             "--environment" => {
                 options.environment = Some(args.text(

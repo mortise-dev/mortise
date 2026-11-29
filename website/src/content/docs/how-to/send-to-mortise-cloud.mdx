@@ -59,6 +59,22 @@ A Dependabot pull request also has no secrets but is not a fork: skip the step f
 `if: github.actor != 'dependabot[bot]'`.
 </Aside>
 
+## Send the PHPStan errors
+
+Mortise runs no PHPStan. Write its JSON report before the push and name it:
+
+```yaml
+- run: vendor/bin/phpstan analyse --error-format=json > phpstan-report.json
+  continue-on-error: true
+- run: mortise push --phpstan phpstan-report.json
+  env:
+    MORTISE_TOKEN: ${{ secrets.MORTISE_TOKEN }}
+```
+
+The document then holds, for each module, how many errors PHPStan reports and how many its baseline
+ignores. It holds counts only. The baseline needs no flag: Mortise finds it through `phpstan.neon`.
+The details are in [Command line tool](/mortise/reference/command-line/#mortise-push).
+
 ## Record a deploy
 
 In the job that deploys, add the environment:
@@ -91,7 +107,7 @@ mortise backfill --dry-run --weeks 13
 the history as filled.
 
 It reads each commit from a temporary folder and leaves the checkout as it is. A past commit has no
-coverage, because its tests did not run. The details are in
+coverage and no PHPStan errors, because its tests and PHPStan did not run. The details are in
 [Command line tool](/mortise/reference/command-line/#mortise-backfill).
 
 ## When the cloud is down

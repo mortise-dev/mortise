@@ -13,9 +13,11 @@ use crate::modules::clover::{self, Coverage};
 use crate::modules::code::propose_codes;
 use crate::modules::composer::{Lock, Version};
 use crate::modules::git::{self, Git};
+use crate::modules::in_folder;
 use crate::modules::kind::Kinds;
 use crate::modules::layout::Layout;
 use crate::modules::module::{Module, ModuleState, ReadCache, find_modules};
+use crate::modules::phpstan::{self, StaticAnalysisFault, StaticAnalysisRead};
 use crate::package::PackageData;
 
 #[cfg(feature = "watch")]
@@ -71,6 +73,10 @@ pub struct AppSnapshot {
     /// Why the `coverage` object of `mortise.json` is ignored, when it cannot be read.
     /// The parser's message. Coverage then comes from the settings.
     pub coverage_ignored: Option<String>,
+    /// The files of PHPStan that gave no count, and why. Empty when the read took no
+    /// static analysis.
+    #[serde(default)]
+    pub static_analysis_faults: Vec<StaticAnalysisFault>,
     /// The keys under `rules` in `mortise.json` that this version does not know, so that
     /// a newer version may report more.
     #[serde(default)]
@@ -349,6 +355,8 @@ pub struct ReadOptions {
     /// Read no coverage report, even one that is there: for a commit whose tests did
     /// not run.
     pub no_coverage: bool,
+    /// What the read takes from PHPStan. Nothing, unless the caller asks.
+    pub static_analysis: StaticAnalysisRead,
 }
 
 impl Default for ReadOptions {
@@ -359,6 +367,7 @@ impl Default for ReadOptions {
             coverage_given: CoverageSettings::default(),
             package: PackageData::default(),
             no_coverage: false,
+            static_analysis: StaticAnalysisRead::default(),
         }
     }
 }
@@ -431,6 +440,7 @@ pub fn read_app_cached(
         source: rules_source,
         coverage: in_file,
         coverage_ignored,
+        phpstan: phpstan_in_file,
         unknown_rules,
     } = rules::load_file(&root);
     // `mortise check` without flags takes coverage from `mortise.json` only, never from
@@ -493,13 +503,9 @@ pub fn read_app_cached(
         .and_then(|check_report| check_report.as_ref().map(|(path, _)| path.clone()));
     let (report_path, report) = report.unzip();
     let coverage_of = |report: Option<&Vec<clover::FileCoverage>>, folder: &str| {
-        // The report has the paths of the machine that ran the tests, so only the
-        // part from the modules folder on can be compared.
-        let inside = format!("/{folder}/");
-        let at_start = format!("{folder}/");
         let mut total: Option<Coverage> = None;
         for file in report? {
-            if file.path.contains(&inside) || file.path.starts_with(&at_start) {
+            if in_folder(&file.path, folder) {
                 total.get_or_insert_default().add(file.coverage);
             }
         }
@@ -556,7 +562,7 @@ pub fn read_app_cached(
         _ => (BTreeMap::new(), vec![None; found.len()]),
     };
 
-    let modules: Vec<Module> = found
+    let mut modules: Vec<Module> = found
         .into_iter()
         .zip(codes)
         .zip(&folders)
@@ -580,11 +586,18 @@ pub fn read_app_cached(
                 commands: module.scan.commands.into_iter().collect(),
                 tests: module.scan.tests,
                 coverage: coverage_of(report.as_ref(), folder),
+                static_analysis: None,
                 churn: churn.get(folder).copied(),
                 uncommitted,
             },
         )
         .collect();
+    let static_analysis_faults = phpstan::read(
+        &root,
+        &mut modules,
+        &options.static_analysis,
+        phpstan_in_file,
+    );
 
     let findings = findings::find(&Subject {
         root: &root,
@@ -665,6 +678,7 @@ pub fn read_app_cached(
         rules,
         rules_source,
         coverage_ignored,
+        static_analysis_faults,
         unknown_rules,
         findings,
         check_findings,

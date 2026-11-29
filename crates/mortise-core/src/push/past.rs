@@ -11,6 +11,7 @@ use crate::app::{AppSnapshot, ReadError, ReadOptions, lexical, read_app_cached, 
 use crate::modules::git::{churn_at, export, git, git_local};
 use crate::modules::layout::read_layout;
 use crate::modules::module::ReadCache;
+use crate::modules::phpstan::StaticAnalysisRead;
 
 /// A commit in the history of the checkout.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -108,7 +109,7 @@ fn last_of_each_week(commits: impl Iterator<Item = PastCommit>, since: i64) -> V
 /// `app_path` its path from the top of the repository, as in
 /// [`Repository`](super::Repository).
 ///
-/// The snapshot has no coverage, and the churn of each module counts the 30 days before
+/// The snapshot has no coverage and no errors of PHPStan, and the churn of each module counts the 30 days before
 /// the commit. Its paths are in a temporary folder that is gone when this returns: make
 /// the push document from it, which keeps no absolute path.
 ///
@@ -194,6 +195,8 @@ pub fn read_past_app(
 
     let options = ReadOptions {
         no_coverage: true,
+        // No PHPStan ran on a past commit. Its baseline is in the commit.
+        static_analysis: StaticAnalysisRead::Baseline,
         ..ReadOptions::default()
     };
     let mut app = read_app_cached(

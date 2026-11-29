@@ -14,6 +14,7 @@ use crate::modules::clover::Coverage;
 use crate::modules::git::Churn;
 use crate::modules::kind::{COMMANDS, Kinds, TESTS};
 use crate::modules::layout::Layout;
+use crate::modules::phpstan::StaticAnalysis;
 use crate::php::{Analysis, Declared, analyze, count_tests};
 use crate::surface::AcceptedSurface;
 
@@ -88,6 +89,10 @@ pub struct Module {
     /// Statements covered by tests, from the coverage report. `None` when there
     /// is no report or it has none of the module's files.
     pub coverage: Option<Coverage>,
+    /// The errors and the baseline entries of PHPStan, as counts. `None` when the read
+    /// took neither, or found neither a report nor a baseline.
+    #[serde(default)]
+    pub static_analysis: Option<StaticAnalysis>,
     /// Commits in git. `None` when the app is not in a repository.
     pub churn: Option<Churn>,
     /// Files of the module that git cannot restore: changed, staged, added,

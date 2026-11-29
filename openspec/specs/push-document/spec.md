@@ -88,6 +88,46 @@ The schema SHALL describe `public_classes` and SHALL NOT require it, and `SCHEMA
 - **WHEN** `rules.allowed_use.modules` has 2,001 lists, a list of 2,001 entries, or a name of 256 characters
 - **THEN** the document is over a limit, and the limit names the count or the name
 
+### Requirement: A module carries its static analysis counts
+Each module of the push document SHALL carry `static_analysis`: `errors`, the messages of the PHPStan JSON report in files under the module's folder, and `baseline`, the sum of `count` of the baseline entries whose `path` is under it. Each SHALL be null when its file was not read, and the member SHALL be null when both are. The document SHALL hold no message, path or rule identifier of PHPStan. The core SHALL NOT run PHPStan.
+
+#### Scenario: The document of shop-api
+- **WHEN** the document of shop-api is built with its report and its baseline
+- **THEN** Billing has 3 errors and 3 baseline entries, Users has 0 errors and 4 baseline entries, and the file of the app itself that both files name counts for no module
+
+#### Scenario: A read that takes no static analysis
+- **WHEN** the window or `mortise check` reads an app with a report and a baseline
+- **THEN** neither file is read and `static_analysis` is null for each module
+
+### Requirement: Where the report and the baseline of PHPStan come from
+The report SHALL be the one given for the read, else the one that `phpstan.report` of `mortise.json` names. The baseline SHALL be each include of `phpstan.neon`, or of `phpstan.neon.dist` when there is no `phpstan.neon`, whose name ends in `baseline.neon`; without one, `phpstan-baseline.neon` in the app folder. An entry path SHALL be relative to the folder of its baseline.
+
+#### Scenario: The report named in mortise.json
+- **WHEN** `mortise.json` sets `"phpstan": { "report": "build/phpstan.json" }` and no report is given
+- **THEN** the errors come from that file
+
+#### Scenario: An entry without a path or a count
+- **WHEN** a baseline entry has no `path`, or no `count`
+- **THEN** it adds nothing to any module
+
+### Requirement: A file of PHPStan that cannot be read gives a fault
+A report, a baseline or a `phpstan` object of `mortise.json` that cannot be read SHALL give a fault in the snapshot and SHALL NOT fail the read. A report that cannot be read SHALL give null `errors` for each module. A baseline that cannot be read, or that has an entry in a form the core does not read, SHALL give null `baseline` for each module, also when another baseline was read.
+
+#### Scenario: A report that is not JSON
+- **WHEN** the report given holds the text output of PHPStan
+- **THEN** the snapshot has a fault that names the file, each module has null `errors`, and `baseline` stays
+
+#### Scenario: An included baseline that is not there
+- **WHEN** `phpstan.neon` includes `gone-baseline.neon`, which does not exist, and no report is read
+- **THEN** the snapshot has a fault that names the file, and `static_analysis` is null for each module
+
+### Requirement: The static analysis needs no new schema version
+The schema SHALL describe `static_analysis` and SHALL NOT require it, and `SCHEMA_VERSION` SHALL stay 1. Each count SHALL be an integer from 0 to 4,294,967,295 or null.
+
+#### Scenario: A document without the member
+- **WHEN** `static_analysis` is removed from every module of the document of shop-api
+- **THEN** the document is valid against `push-document-1.schema.json`
+
 ### Requirement: The schema describes and bounds the rule allowed use
 The schema SHALL describe `rules.allowed_use` as an object, never null, that requires the boolean `enabled` and the object `modules`. It SHALL NOT require the member. `modules` SHALL have at most 2,000 members, each an array of at most 2,000 strings. A member name and a string SHALL have at most 255 characters. `SCHEMA_VERSION` SHALL stay 1 and the `$id` SHALL NOT change.
 

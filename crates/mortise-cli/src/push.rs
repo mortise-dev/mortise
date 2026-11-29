@@ -10,7 +10,8 @@ use std::path::{Path, PathBuf};
 
 use mortise_core::{
     CoverageSettings, PushCi, PushContext, PushGit, ReadCache, ReadError, ReadOptions, Repository,
-    RulesSource, byte_limit, commit_time, push_document, read_app_cached, read_repository,
+    RulesSource, StaticAnalysisRead, byte_limit, commit_time, push_document, read_app_cached,
+    read_repository,
 };
 
 use crate::github::{self, GitHub};
@@ -26,6 +27,8 @@ pub(crate) struct Options {
     pub(crate) path: PathBuf,
     /// The clover report, relative to the current folder. Wins over `mortise.json`.
     pub(crate) coverage: Option<PathBuf>,
+    /// The JSON report of PHPStan, relative to the current folder. Wins over `mortise.json`.
+    pub(crate) phpstan: Option<PathBuf>,
     /// The environment this run deploys to.
     pub(crate) environment: Option<String>,
     /// Build and print the document; send nothing.
@@ -95,14 +98,17 @@ pub(crate) fn run(options: &Options) -> u8 {
     };
 
     // A path in a flag is relative to the current folder, as the shell completes it.
-    let report = options
-        .coverage
-        .as_ref()
-        .map(|path| std::path::absolute(path).unwrap_or_else(|_| path.clone()));
+    let given = |path: &Option<PathBuf>| {
+        path.as_ref()
+            .map(|path| std::path::absolute(path).unwrap_or_else(|_| path.clone()))
+    };
     let read_options = ReadOptions {
         coverage_given: CoverageSettings {
             limit: None,
-            report,
+            report: given(&options.coverage),
+        },
+        static_analysis: StaticAnalysisRead::All {
+            report: given(&options.phpstan),
         },
         ..ReadOptions::default()
     };
@@ -127,6 +133,9 @@ pub(crate) fn run(options: &Options) -> u8 {
     }
     if let Some(message) = &app.coverage_ignored {
         say(&strings::coverage_ignored(message));
+    }
+    for fault in &app.static_analysis_faults {
+        say(&strings::static_analysis_fault(fault, None));
     }
 
     let repository = read_repository(&app.root);

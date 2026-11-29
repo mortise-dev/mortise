@@ -246,6 +246,11 @@ fn a_clone_without_file_contents_sends_the_last_commit_of_each_week_newest_first
     let modules = first["snapshot"]["modules"].as_array().unwrap();
     let billing = modules.iter().find(|module| module["name"] == "Billing");
     assert_eq!(billing.unwrap()["churn"]["commits"], 3);
+    // The baseline of the commit is read. No PHPStan ran on a past commit.
+    assert_eq!(
+        billing.unwrap()["static_analysis"],
+        serde_json::json!({ "errors": null, "baseline": 3 })
+    );
     // A tracked file that the `.gitignore` above the app leaves out is not counted.
     let live_modules = live["snapshot"]["modules"].as_array().unwrap();
     let live_billing = live_modules
