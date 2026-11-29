@@ -87,6 +87,51 @@ folders in `phpunit.xml`, so that PHPUnit lists every file of them:
 
 The details are in [Command line tool](/mortise/reference/command-line/#mortise-push).
 
+## Merge the coverage of parallel test jobs
+
+When the tests run in parallel jobs, each job writes the coverage of its own tests. Keep the report of
+each job as an artifact, and push once, in a job after them all, with `--coverage` once for each report:
+
+```yaml
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        suite: [Unit, Feature]
+    steps:
+      - uses: actions/checkout@v5
+      # Set up PHP and install the Composer packages here.
+      - run: vendor/bin/phpunit --testsuite ${{ matrix.suite }} --coverage-clover build/coverage/${{ matrix.suite }}.xml
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coverage-${{ matrix.suite }}
+          path: build/coverage/${{ matrix.suite }}.xml
+
+  push:
+    needs: tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: coverage-*
+          path: build/coverage
+          merge-multiple: true
+      - uses: mortise-dev/setup-mortise@v1
+      - run: mortise push --coverage build/coverage/Unit.xml --coverage build/coverage/Feature.xml
+        env:
+          MORTISE_TOKEN: ${{ secrets.MORTISE_TOKEN }}
+```
+
+Mortise merges the reports by line. A statement counts once, and it counts as run when the tests of
+any job ran it. So the coverage of each module, and of the lines that a pull request changes, is the
+coverage of all the tests together. Each report must name a file by the same path, as jobs on the
+same runner image do. Send one push for the commit: a second push of the same commit replaces the
+first in the cloud.
+
 ## Send the PHPStan errors
 
 Mortise runs no PHPStan. Write its JSON report before the push and name it:

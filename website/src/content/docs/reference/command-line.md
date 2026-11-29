@@ -99,7 +99,7 @@ else is printed on standard output.
 ## mortise push
 
 ```
-mortise push [PATH] [--coverage <clover.xml>] [--phpstan <report.json>]
+mortise push [PATH] [--coverage <clover.xml>]... [--phpstan <report.json>]
              [--environment <name>] [--dry-run] [--output <file>]
              [--commit <sha>] [--branch <name>] [--pull-request <n>]
              [--base-branch <name>] [--base-commit <sha>] [--repository <owner/name>]
@@ -112,7 +112,7 @@ It sends no source code, nothing from `.env` and no absolute path. Paths are rel
 | Argument | Meaning |
 |---|---|
 | `PATH` | The app folder. Default: the current folder |
-| `--coverage <clover.xml>` | The clover report, relative to the current folder. Wins over `coverage.report` in `mortise.json` |
+| `--coverage <clover.xml>` | The clover report, relative to the current folder. Wins over `coverage.report` in `mortise.json`. Give it more than once to merge the reports of parallel test jobs by line. A report that cannot be read, or cannot be merged, is an error (exit 2) |
 | `--phpstan <report.json>` | The report that `phpstan analyse --error-format=json` wrote, relative to the current folder. Wins over `phpstan.report` in `mortise.json`. A report that cannot be read gives a warning and no errors; the push goes on |
 | `--environment <name>` | This run deploys the commit to this environment, such as `production`. The cloud records a deploy. Lower-case letters, digits and `-`, at most 32 |
 | `--dry-run` | Prints the document on standard output and sends nothing. Needs no token |
@@ -129,6 +129,20 @@ repository, and `shallow` always come from git. On a shallow clone the commits p
 pairs of modules that change together and the coverage of the changed lines are left out, and the
 tool prints one notice: "shallow clone: commits per module and the coverage of the changed lines are
 not sent. Set `fetch-depth: 0` on `actions/checkout`." It still sends the document and exits 0.
+
+With `--coverage` more than once, the reports are of one checkout, such as those of parallel test jobs,
+and Mortise merges them by line. A file in one report keeps its counts. A file in more than one has
+each `<line>` of type `stmt` of its copies once, and a line counts as run when a test of any report
+ran it. `modules[].coverage` and `modules[].patch_coverage` come from the merged report, and
+`coverage_report` names the first report given. A file is the same file in two reports when they
+name it by the same path.
+
+To merge, each report must give the lines of each file exactly. The tool names the report and the
+file and exits 2 when a report is cut short, when a `<line>` of type `stmt` has no valid `num` or
+`count`, when a file lists a line number twice, or when the `stmt` lines of a file do not match its
+`<metrics>`. PHPUnit writes no `stmt` line for a statement on the line where a method starts, such as
+`function total() { return 1; }` on one line, so such a file cannot be merged. One report alone is
+read as before, without these checks.
 
 `git.committed_at` is the committer date of the commit that the document names, in UTC, such as
 `2026-11-24T14:01:52Z`. It is `null` when the repository does not hold that commit. The author date
@@ -265,7 +279,7 @@ fix it.
 | Code | Meaning |
 |---|---|
 | 0 | Sent. Also: not sent because the cloud could not be reached or refused for a plan reason, with a warning; or a pull request from a fork without a token, with a notice |
-| 2 | The command line is wrong, `MORTISE_TOKEN` is not set, the commit is unknown, or `MORTISE_CLOUD_URL` is not `https` |
+| 2 | The command line is wrong, `MORTISE_TOKEN` is not set, the commit is unknown, `MORTISE_CLOUD_URL` is not `https`, or a report of `--coverage` cannot be read or merged |
 | 3 | The folder cannot be read as an app |
 | 4 | The cloud refused the document: token, schema, size or repository. Or the document is over a limit before sending |
 | 5 | The document could not be written to `--output` or standard output |

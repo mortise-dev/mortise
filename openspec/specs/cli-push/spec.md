@@ -83,12 +83,30 @@ On a shallow clone `mortise push` SHALL print one notice on standard error that 
 - **WHEN** `mortise push --dry-run --phpstan artisan` runs on shop-api
 - **THEN** standard error names the report, Billing has null `errors` and 3 baseline entries, and the exit code is 0
 
+### Requirement: The coverage reports of parallel jobs merge by line
+`mortise push` SHALL take `--coverage` more than once and merge the reports by line. A file that one report alone lists SHALL keep its entries. A file that more than one report lists SHALL have each `stmt` line of its copies once, run when any copy ran it, with its counts from those lines. `modules[].coverage` and `modules[].patch_coverage` SHALL come from the merged report, and `coverage_report` SHALL name the first report given.
+
+#### Scenario: Two jobs that each run one of two statements
+- **WHEN** `mortise push --dry-run --pull-request 7 --base-branch main --base-commit <first> --coverage <job 1> --coverage <job 2>` runs in a full clone whose second commit adds two statements to Billing, and each report lists both lines and runs a different one
+- **THEN** Billing has `coverage` and `patch_coverage` `{ "covered": 2, "statements": 2 }`
+
+### Requirement: A report that cannot be merged is a usage error
+A report of `--coverage` that cannot be read or ends before its elements close SHALL make `mortise push` exit 2 before any request. When more than one report merges, so SHALL a report with a `stmt` line without a valid `num` or `count`, a line number that one file lists twice, or a file whose `stmt` lines do not match its metrics. One report alone SHALL be read without these checks.
+
+#### Scenario: A report without lines
+- **WHEN** the second `--coverage` names a report that lists the statements of a file without their lines
+- **THEN** standard error names the report and the file, and the exit code is 2
+
+#### Scenario: A report cut short
+- **WHEN** a report of `--coverage` ends before its elements close
+- **THEN** standard error names the report, and the exit code is 2
+
 ### Requirement: A pull request run sends the patch coverage
 On a pull request run with a coverage report, `mortise push` SHALL set `patch_coverage` of each module from the lines that the commit that is checked out adds or changes against `git.base_commit`. When git cannot give those lines, or the report lists no lines, it SHALL print one notice on standard error and go on with null `patch_coverage`. Without a pull request or a coverage report it SHALL send null and print no notice. `mortise push --dry-run` SHALL show the member.
 
 #### Scenario: A pull request that adds a tested statement
-- **WHEN** `mortise push --dry-run --pull-request 7 --base-branch main --base-commit <first>` runs in a full clone whose second commit adds one statement to Billing that the report lists as run
-- **THEN** Billing has `patch_coverage` `{ "covered": 1, "statements": 1 }`, and standard error is empty
+- **WHEN** `mortise push --dry-run --pull-request 7 --base-branch main --base-commit <first>` runs in a full clone whose second commit adds two statements to Billing, and the report lists both and runs one
+- **THEN** Billing has `patch_coverage` `{ "covered": 1, "statements": 2 }`, and standard error is empty
 
 #### Scenario: A base commit that the clone does not hold
 - **WHEN** `--base-commit` names a commit that the clone does not hold

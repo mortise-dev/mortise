@@ -25,8 +25,9 @@ const DEFAULT_CLOUD_URL: &str = "https://mortisecloud.com";
 pub(crate) struct Options {
     /// The app folder.
     pub(crate) path: PathBuf,
-    /// The clover report, relative to the current folder. Wins over `mortise.json`.
-    pub(crate) coverage: Option<PathBuf>,
+    /// The clover reports, relative to the current folder. Wins over `mortise.json`. More
+    /// than one, such as those of parallel test jobs, are merged by line.
+    pub(crate) coverage: Vec<PathBuf>,
     /// The JSON report of PHPStan, relative to the current folder. Wins over `mortise.json`.
     pub(crate) phpstan: Option<PathBuf>,
     /// The environment this run deploys to.
@@ -98,17 +99,16 @@ pub(crate) fn run(options: &Options) -> u8 {
     };
 
     // A path in a flag is relative to the current folder, as the shell completes it.
-    let given = |path: &Option<PathBuf>| {
-        path.as_ref()
-            .map(|path| std::path::absolute(path).unwrap_or_else(|_| path.clone()))
-    };
+    let given = |path: &PathBuf| std::path::absolute(path).unwrap_or_else(|_| path.clone());
+    let mut coverage = options.coverage.iter().map(given);
     let read_options = ReadOptions {
         coverage_given: CoverageSettings {
             limit: None,
-            report: given(&options.coverage),
+            report: coverage.next(),
         },
+        more_coverage_reports: coverage.collect(),
         static_analysis: StaticAnalysisRead::All {
-            report: given(&options.phpstan),
+            report: options.phpstan.as_ref().map(given),
         },
         statement_lines: true,
         ..ReadOptions::default()
