@@ -545,6 +545,8 @@ fn presentation_mode_shows_only_the_open_app_on_the_rail() {
     harness.key_press(Key::Tab);
     harness.run_steps(3);
     assert!(harness.query_all_by_label("shop-api").next().is_none());
+    // Nothing in the palette offers what the mode turns off.
+    harness.get_by_label("Up and Down to move, Enter to run");
     // Both apps stay in the settings.
     assert_eq!(desk.saved().apps.len(), 2);
 }

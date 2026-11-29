@@ -86,6 +86,7 @@ fn an_empty_query_shows_places_apps_and_what_ran() {
     let source = palette::Source {
         scope: Some((0, &app)),
         apps: &[("shop-api".to_owned(), 0)],
+        presenting: false,
         recent: &[],
         history: &entries,
         catalog: mortise_core::Catalog::v13_3(),
@@ -150,6 +151,7 @@ fn a_query_finds_modules_and_findings_and_enter_opens_the_first() {
     let source = palette::Source {
         scope: Some((0, &app)),
         apps: &[("shop-api".to_owned(), 0)],
+        presenting: false,
         recent: &[],
         history: &[],
         catalog: mortise_core::Catalog::v13_3(),
