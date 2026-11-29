@@ -24,7 +24,7 @@ A class SHALL belong to the module with the longest namespace that the class nam
 - **THEN** `Acme\SHARED\Contracts\B` belongs to the second module
 
 ### Requirement: The import of a namespace makes no reference
-A name that a file names only in `use` statements, that no module declares as a class, compared without case, and that some module declares classes inside, SHALL make no reference. The module that declares classes inside the name MAY be another than the module the name belongs to. A name that a file uses as a class SHALL make a reference, also when modules declare classes inside it.
+A name that a file names only in `use` statements, that no module declares as a class, compared without case, and that some module declares classes inside, SHALL make no reference. The module that declares classes inside the name MAY be another than the module the name belongs to. A name that a file uses as a class, in any case, SHALL make a reference at the first line that names it, also when modules declare classes inside it.
 
 #### Scenario: Use of a namespace in another case
 - **WHEN** Billing declares `Modules\Billing\Contracts\Gateway` and a file of Checkout has `use modules\billing\Contracts;`

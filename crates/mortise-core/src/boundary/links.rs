@@ -234,20 +234,37 @@ pub(crate) fn build(modules: &[ModuleSource<'_>], rules: &Rules) -> (Vec<Link>, 
     let mut all: Vec<Named<'_>> = Vec::new();
     for module in modules {
         for (file, refs) in &module.files {
-            for named in *refs {
-                let Some((index, owner, inside)) = owners.of(&named.class) else {
-                    continue;
-                };
-                // A module using itself is not a link.
-                if owner.name == module.name || inside.is_empty() {
-                    continue;
-                }
+            // The classes of other modules that the file names, each in lower case.
+            let named_here: Vec<_> = refs
+                .iter()
+                .filter_map(|named| {
+                    let (index, owner, inside) = owners.of(&named.class)?;
+                    // A module using itself is not a link.
+                    (owner.name != module.name && !inside.is_empty()).then(|| {
+                        (
+                            index,
+                            owner,
+                            inside,
+                            named.class.to_ascii_lowercase(),
+                            named,
+                        )
+                    })
+                })
+                .collect();
+            // A name the file uses as a class in any spelling is no import of a namespace.
+            let used_as_class: BTreeSet<(usize, &str)> = named_here
+                .iter()
+                .filter(|(.., named)| !named.imported_only)
+                .map(|(index, _, _, folded, _)| (*index, folded.as_str()))
+                .collect();
+            for (index, owner, inside, folded, named) in &named_here {
                 // `use Modules\Billing\Contracts;` names a namespace, not a class: the
                 // file names it only in a `use`, no module declares a class under that
                 // name, and some module declares classes inside it. That module can be
                 // another than the owner: the namespace of one module can hold another.
-                let folded = named.class.to_ascii_lowercase();
-                if named.imported_only && !declared_anywhere.contains(folded.as_str()) {
+                if !used_as_class.contains(&(*index, folded.as_str()))
+                    && !declared_anywhere.contains(folded.as_str())
+                {
                     let as_namespace = format!("{folded}\\");
                     if declared_anywhere
                         .range::<&str, _>(as_namespace.as_str()..)
@@ -259,11 +276,11 @@ pub(crate) fn build(modules: &[ModuleSource<'_>], rules: &Rules) -> (Vec<Link>, 
                 }
                 all.push(Named {
                     from: module.name,
-                    to: index,
+                    to: *index,
                     file,
                     line: named.line,
                     class: &named.class,
-                    folded,
+                    folded: folded.clone(),
                     internal: rules.public_surface_only
                         && module.on
                         && owner.on
@@ -603,6 +620,15 @@ mod tests {
                     named(r"Modules\Billing\Models", 6),
                 ],
             ),
+            (
+                "Modules/Checkout/app/F.php",
+                vec![
+                    // Imported in one case and used as a class in another: one
+                    // reference, at the line and in the spelling of the import.
+                    imported(r"Modules\Billing\Models", 3),
+                    named(r"modules\billing\models", 7),
+                ],
+            ),
         ];
         let mut billing = source("Billing", r"Modules\Billing", &[]);
         billing.declared = BTreeSet::from([
@@ -653,6 +679,12 @@ mod tests {
                     true
                 ),
                 (
+                    "Modules/Checkout/app/F.php",
+                    3,
+                    r"Modules\Billing\Models",
+                    true
+                ),
+                (
                     "Modules/Checkout/app/B.php",
                     7,
                     r"Modules\Billing\Contracts\Gateway",
@@ -678,7 +710,7 @@ mod tests {
                 ),
             ]
         );
-        assert_eq!((link.files(), link.internal_files()), (4, 3));
+        assert_eq!((link.files(), link.internal_files()), (5, 4));
         assert!(link.is_problem(&Rules::default()));
         assert!(cycles.is_empty());
     }
