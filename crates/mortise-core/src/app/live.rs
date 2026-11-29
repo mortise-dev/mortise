@@ -144,6 +144,8 @@ struct Plan {
     missing: Vec<(PathBuf, PathBuf)>,
     /// The statuses file the config names.
     statuses: PathBuf,
+    /// The PHPStan report the last read took.
+    phpstan: Option<PathBuf>,
 }
 
 struct Worker {
@@ -212,24 +214,33 @@ impl Worker {
         }
     }
 
+    /// The PHPStan report the last read took, when there was one.
+    fn phpstan_report(&self) -> Option<PathBuf> {
+        match &*self.state.lock().expect("the state is never poisoned") {
+            LiveState::Ready(app) => app.static_analysis_report.clone(),
+            _ => None,
+        }
+    }
+
     /// What should be watched: the app folder and its config folder for the few files
     /// Mortise reads there, the whole modules folder, the folders of the statuses file
     /// and of the coverage report, and git's folder for a new commit or another branch.
     fn wanted(&self) -> Vec<Watched> {
-        let (modules_dir, reports) = match &*self.state.lock().expect("the state is never poisoned")
-        {
-            // The report of the window, and the one `mortise check` reads when it differs.
-            LiveState::Ready(app) => (
-                app.layout.modules_dir.clone(),
-                app.coverage_report
-                    .as_ref()
-                    .map(|report| report.path.clone())
-                    .into_iter()
-                    .chain(app.check_coverage_report.clone())
-                    .collect(),
-            ),
-            _ => (self.root.join("Modules"), Vec::new()),
-        };
+        let (modules_dir, mut reports): (PathBuf, Vec<PathBuf>) =
+            match &*self.state.lock().expect("the state is never poisoned") {
+                // The report of the window, and the one `mortise check` reads when it differs.
+                LiveState::Ready(app) => (
+                    app.layout.modules_dir.clone(),
+                    app.coverage_report
+                        .as_ref()
+                        .map(|report| report.path.clone())
+                        .into_iter()
+                        .chain(app.check_coverage_report.clone())
+                        .collect(),
+                ),
+                _ => (self.root.join("Modules"), Vec::new()),
+            };
+        reports.extend(self.phpstan_report());
         let mut wanted = vec![
             (self.root.clone(), RecursiveMode::NonRecursive),
             (self.root.join("config"), RecursiveMode::NonRecursive),
@@ -264,6 +275,7 @@ impl Worker {
     fn plan(&self) -> Plan {
         let mut plan = Plan {
             statuses: self.statuses_file(),
+            phpstan: self.phpstan_report(),
             ..Plan::default()
         };
         for (folder, mode) in self.wanted() {
@@ -305,16 +317,19 @@ impl Worker {
 
         let outbox = self.outbox.clone();
         let root = self.root.clone();
-        // The statuses file counts wherever it is, also in `storage`. On macOS the
-        // watcher reports paths without symbolic links, so that form counts too.
-        let real_statuses = plan
-            .statuses
-            .parent()
-            .and_then(real)
-            .zip(plan.statuses.file_name())
-            .map(|(folder, name)| folder.join(name));
-        let statuses: Vec<PathBuf> = std::iter::once(plan.statuses.clone())
-            .chain(real_statuses)
+        // The statuses file and the PHPStan report count wherever they are, also in
+        // `storage`. On macOS the watcher reports paths without symbolic links, so that
+        // form counts too.
+        let statuses: Vec<PathBuf> = std::iter::once(&plan.statuses)
+            .chain(&plan.phpstan)
+            .flat_map(|path| {
+                let real = path
+                    .parent()
+                    .and_then(real)
+                    .zip(path.file_name())
+                    .map(|(folder, name)| folder.join(name));
+                std::iter::once(path.clone()).chain(real)
+            })
             .collect();
         // A missing folder counts when it, or a folder on the way to it, appears.
         let missing: Vec<(PathBuf, PathBuf)> = plan

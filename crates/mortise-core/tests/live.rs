@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use mortise_core::{
     AppSnapshot, LiveApp, LiveState, ModuleMigrations, ModuleState, PackageData, RanMigration,
-    ReadError, ReadOptions,
+    ReadError, ReadOptions, StaticAnalysisRead,
 };
 
 fn fixture(name: &str) -> PathBuf {
@@ -293,6 +293,47 @@ fn a_new_coverage_report_is_seen() {
         })
     });
     assert_eq!(app.coverage().unwrap().percent(), Some(70));
+}
+
+#[test]
+fn a_new_phpstan_report_is_seen_wherever_it_is_in_the_app() {
+    let opened = open(BTreeMap::new());
+    // The report is in a folder that is not there yet.
+    std::fs::write(
+        opened.root.join("mortise.json"),
+        r#"{"phpstan":{"report":"storage/analysis/phpstan.json"}}"#,
+    )
+    .unwrap();
+    opened.live.set_options(ReadOptions {
+        static_analysis: StaticAnalysisRead::All { report: None },
+        ..ReadOptions::default()
+    });
+    let app = opened.wait_for("the report named", |app| {
+        app.static_analysis_report
+            .as_ref()
+            .is_some_and(|report| report.ends_with("storage/analysis/phpstan.json"))
+    });
+    assert!(app.modules.iter().all(|module| {
+        module
+            .static_analysis
+            .is_none_or(|figures| figures.errors.is_none())
+    }));
+    opened.start_watching();
+
+    let folder = opened.root.join("storage/analysis");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(
+        folder.join("phpstan.json"),
+        r#"{"files":{"Modules/Users/app/A.php":{"errors":2,"messages":[{"message":"x","line":1},{"message":"y","line":2}]}}}"#,
+    )
+    .unwrap();
+    // `fs::write` truncates first, so a read can see a broken report for a moment: keep waiting.
+    opened.wait_for("the errors of Users", |app| {
+        app.modules.iter().any(|module| {
+            module.name == "Users"
+                && module.static_analysis.and_then(|figures| figures.errors) == Some(2)
+        })
+    });
 }
 
 #[test]
