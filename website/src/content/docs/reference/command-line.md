@@ -200,13 +200,16 @@ them. It holds no path and no line number.
 - The statements come from the lines of the Clover report: each `<line>` of type `stmt`. A changed
   line that is no statement, such as a comment or a brace, counts nowhere. A deleted line counts
   nowhere, so a pull request that deletes tested code does not lower the figure.
-- A file belongs to a module as for the coverage of the module. A changed file outside every module
-  counts nowhere.
+- The report has the paths of the machine that ran the tests, which can be a container. A file of the
+  report is the file of the app folder that the longest end of its path names. So a copy of a file
+  in `vendor` or in a test fixture is that copy, not the file of the module. A file belongs to the
+  module whose folder holds it. A changed file outside every module counts nowhere.
 - A changed file that the report does not list counts nowhere. Mortise does not guess its
   statements. A new file that no test loads is in the report only when PHPUnit knows the source
   folders: name the module folders under `<source><include>` in `phpunit.xml`, or under
   `<coverage><include>` for PHPUnit 9. Without that, new code without tests does not lower the figure.
-- A moved file counts as added, as for the commits per module.
+- A moved file counts as added, as for the commits per module. So does a link that became a file.
+  A file that `.gitattributes` marks `-diff` still has its lines compared.
 
 `{ "covered": 0, "statements": 0 }` means that the pull request changes no statement of the module
 that the report lists. The member is `null` when it is not computed:

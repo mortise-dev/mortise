@@ -777,6 +777,15 @@ fn patch_coverage_counts_the_statements_on_the_lines_a_pull_request_changes() {
              $old = 0;\n        return array_sum($lines);\n    }\n",
         ),
     );
+    // A file that `.gitattributes` keeps out of text diffs, and an unchanged copy of a
+    // file in a fixture of another module.
+    write(".gitattributes", "Hidden.php -diff\n");
+    let statement = "<?php\n\nreturn 1;\n";
+    let copy = "Modules/Inventory/fixtures/Modules/Catalog/app/Services/Fresh.php";
+    write(copy, statement);
+    let link = "Modules/Billing/app/Link.php";
+    #[cfg(unix)]
+    std::os::unix::fs::symlink("Services/Totals.php", app.join(link)).unwrap();
     commit("base");
 
     // The pull request: a comment changes, a line goes, and a tested and an untested
@@ -796,11 +805,18 @@ fn patch_coverage_counts_the_statements_on_the_lines_a_pull_request_changes() {
     let moved = "Modules/Inventory/app/Models/Product.php";
     write(moved, &std::fs::read_to_string(app.join(product)).unwrap());
     std::fs::remove_file(app.join(product)).unwrap();
-    write(
-        "Modules/Catalog/app/Services/Fresh.php",
-        "<?php\n\nreturn 1;\n",
-    );
-    write("app/Outside.php", "<?php\n\nreturn 1;\n");
+    write("Modules/Catalog/app/Services/Fresh.php", statement);
+    write("app/Outside.php", statement);
+    let hidden = "Modules/Billing/app/Hidden.php";
+    write(hidden, statement);
+    // A link that becomes a file, and a name that git quotes. Neither can be made on
+    // every system.
+    let quoted = "Modules/Billing/app/Quo\"te.php";
+    if cfg!(unix) {
+        std::fs::remove_file(app.join(link)).unwrap();
+        write(link, statement);
+        write(quoted, statement);
+    }
     let head = commit("head");
     // The base branch goes on: it removes a line that the pull request still has.
     git(origin, time, &["checkout", "-q", "main"]);
@@ -823,6 +839,7 @@ fn patch_coverage_counts_the_statements_on_the_lines_a_pull_request_changes() {
                         format!(r#"<line num="{number}" type="stmt" count="{count}"/>"#)
                     })
                     .collect();
+                let file = file.replace('"', "&quot;");
                 format!(
                     r#"<file name="/var/www/html/{file}"><line num="8" type="method" count="1"/>{lines}<metrics statements="4" coveredstatements="3"/></file>"#
                 )
@@ -838,6 +855,10 @@ fn patch_coverage_counts_the_statements_on_the_lines_a_pull_request_changes() {
         (moved, "5:2 6:0"),
         (user, "1:1 2:1"),
         ("app/Outside.php", "3:1"),
+        (copy, "3:1"),
+        (hidden, "3:1"),
+        (link, "3:1"),
+        (quoted, "3:0"),
     ];
     report(&with_lines);
 
@@ -862,29 +883,52 @@ fn patch_coverage_counts_the_statements_on_the_lines_a_pull_request_changes() {
             })
             .collect()
     };
-    let mut read = read_app(&app).unwrap();
+    // As `mortise push` reads: with the statement lines of the report.
+    let read_lines = |app: &Path| {
+        let options = ReadOptions {
+            statement_lines: true,
+            ..ReadOptions::default()
+        };
+        read_app_cached(
+            app,
+            &Default::default(),
+            &options,
+            &mut ReadCache::default(),
+        )
+        .unwrap()
+    };
+    let mut read = read_lines(&app);
     assert_eq!(read_patch_coverage(&mut read, &envelope(&|_| {})), Ok(()));
     // Every other module has no changed statement, which is not "not computed". A moved
-    // file counts as added.
+    // file counts as added. The copy in the fixture of Inventory did not change, so it
+    // gives nothing to the file of Catalog that the report does not list.
+    let billing = if cfg!(unix) { (4, 6) } else { (3, 4) };
     assert_eq!(
         patch(&read),
         [
-            ("Billing".to_owned(), Some((2, 3))),
+            ("Billing".to_owned(), Some(billing)),
             ("Inventory".to_owned(), Some((1, 2))),
         ]
     );
     let document = serde_json::to_value(push_document(read, context())).unwrap();
     assert_valid(&document);
+    let billing_counts = billing;
     let billing = &document["snapshot"]["modules"][0];
     assert_eq!(billing["name"], "Billing");
     assert_eq!(
         billing["patch_coverage"],
-        json!({ "covered": 2, "statements": 3 })
+        json!({ "covered": billing_counts.0, "statements": billing_counts.1 })
+    );
+    // A read that does not keep the lines, as the window's, has none to count.
+    let mut plain = read_app(&app).unwrap();
+    assert_eq!(
+        read_patch_coverage(&mut plain, &envelope(&|_| {})),
+        Err(NoPatchCoverage::NoLines)
     );
 
     // Each reason for no figure leaves every module without one.
     let none = |app: &Path, change: &dyn Fn(&mut PushGit)| {
-        let mut read = read_app(app).unwrap();
+        let mut read = read_lines(app);
         let fault = read_patch_coverage(&mut read, &envelope(change)).unwrap_err();
         assert!(read.modules.iter().all(|m| m.patch_coverage.is_none()));
         fault

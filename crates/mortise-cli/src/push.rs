@@ -110,6 +110,7 @@ pub(crate) fn run(options: &Options) -> u8 {
         static_analysis: StaticAnalysisRead::All {
             report: given(&options.phpstan),
         },
+        statement_lines: true,
         ..ReadOptions::default()
     };
     let mut app = match read_app_cached(

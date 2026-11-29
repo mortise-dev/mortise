@@ -203,7 +203,7 @@ The schema SHALL describe `snapshot.co_changes` as a list of at most 100 entries
 - **THEN** the document is valid against `push-document-1.schema.json`
 
 ### Requirement: A module carries its patch coverage
-The core SHALL give `patch_coverage` of each module as `{ covered, statements }`, for a snapshot read from a checkout on a pull request. Of the lines of type `stmt` that the Clover report lists for the files of the module, `statements` SHALL count those that the checked out commit adds or changes against the base commit, and `covered` those of them whose `count` is over 0. A file SHALL belong to a module by the rule of `coverage`. The member SHALL hold no path and no line number.
+The core SHALL give `patch_coverage` of each module as `{ covered, statements }` for a checkout on a pull request. Of the `stmt` lines that the Clover report lists for the files of the module, `statements` SHALL count those that the checkout adds or changes against the base commit, and `covered` those whose `count` is over 0. A file of the report SHALL be the file of the app folder that the longest end of its path names. The member SHALL hold no path and no line number.
 
 #### Scenario: A tested and an untested method
 - **WHEN** a pull request changes a comment of a file of Billing, deletes a statement, and adds one method with two statements that a test runs and one method with one statement that no test runs
@@ -217,8 +217,12 @@ The core SHALL give `patch_coverage` of each module as `{ covered, statements }`
 A deleted line, a changed line that is no statement, a file outside every module and a file that the report does not list SHALL count nowhere. A module without a changed statement that the report lists SHALL have `{ "covered": 0, "statements": 0 }`. The lines SHALL be compared with the commit where the history of the checkout left that of the base commit, with rename detection off.
 
 #### Scenario: Files that count nowhere
-- **WHEN** the pull request also adds a file outside the modules that the report lists, and a file in Catalog that the report does not list
-- **THEN** no module counts the first file, and Catalog has `{ "covered": 0, "statements": 0 }`
+- **WHEN** the pull request also adds a file outside the modules that the report lists, and a file in Catalog that the report does not list, while the report lists an unchanged copy of that file in a fixture of Inventory
+- **THEN** no module counts the first file, Catalog has `{ "covered": 0, "statements": 0 }`, and the copy counts nowhere
+
+#### Scenario: Files that git shows in another form
+- **WHEN** the pull request adds a file that `.gitattributes` marks `-diff`, replaces a link with a file, and adds a file with a quote in its name
+- **THEN** the statements of each file count
 
 #### Scenario: A file moved to another module
 - **WHEN** the pull request moves a file with two statements from Catalog to Inventory
@@ -229,7 +233,7 @@ A deleted line, a changed line that is no statement, a file outside every module
 - **THEN** that line does not count as added
 
 ### Requirement: The patch coverage is null when it cannot be computed
-`patch_coverage` SHALL be null for each module when the envelope names no pull request, the snapshot has no coverage report, the clone is shallow, the report lists no line of type `stmt`, or git cannot compare the checkout with the base commit. Git SHALL download nothing for it. A module whose folder is outside the app folder SHALL have null. A read that the patch coverage read does not follow, such as the window's, SHALL have null.
+`patch_coverage` SHALL be null for each module when the envelope names no pull request, the snapshot has no coverage report, the clone is shallow, the report lists no `stmt` line, or git cannot compare the checkout with the base commit. Git SHALL download nothing for it. A module outside the app folder SHALL have null. The lines SHALL come from the read of the report that gives `coverage`, only when that read asks for them.
 
 #### Scenario: A clone without file contents
 - **WHEN** the clone was made with `--filter=blob:none` and lacks the files of the base commit

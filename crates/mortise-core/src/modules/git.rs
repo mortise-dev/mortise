@@ -219,8 +219,11 @@ pub(crate) fn added_lines(
             // A moved file counts as added, as for the commits per module. Finding a
             // rename compares file contents.
             "--no-renames",
-            // A deleted file has no line at the head.
-            "--diff-filter=AM",
+            // A deleted file has no line at the head. A link that became a file, or a file
+            // that became a link, is a deleted file and an added one.
+            "--diff-filter=AMT",
+            // Every file gets its lines, also one that `.gitattributes` marks `-diff`.
+            "--text",
             // No setting of the computer starts a program or changes what is printed.
             "--no-ext-diff",
             "--no-textconv",
@@ -236,6 +239,8 @@ pub(crate) fn added_lines(
         ],
     );
     command
+        // This variable could add lines of context around each change.
+        .env_remove("GIT_DIFF_OPTS")
         .env("GIT_NO_LAZY_FETCH", "1")
         .env("GIT_ALLOW_PROTOCOL", "none")
         .stdout(Stdio::piped());
@@ -267,11 +272,11 @@ pub(crate) fn added_lines(
             }
         } else if let Some(path) = line.strip_prefix(b"+++ ") {
             // Git puts a tab after a name with a space in it, and quotes a name with a
-            // quote, a tab or a line break in it. A quoted name is not read: its lines
-            // count nowhere.
+            // quote, a backslash, a tab or a line break in it.
             let path = String::from_utf8_lossy(path);
             let path = path.trim_end_matches(['\n', '\r']);
             let path = path.strip_suffix('\t').unwrap_or(path);
+            let path = unquote(path);
             file = path
                 .strip_prefix("b/")
                 .filter(|path| keep(path))
@@ -290,6 +295,53 @@ pub(crate) fn added_lines(
         .wait()
         .is_ok_and(|status| status.success())
         .then_some(added)
+}
+
+/// `path` as git quotes it in a header of a diff: between `"`, with `\` before a quote, a
+/// backslash and a control character, and the bytes of other characters in octal, such
+/// as `\303\251`. A path without quotes is as it is.
+#[cfg(feature = "push")]
+fn unquote(path: &str) -> std::borrow::Cow<'_, str> {
+    let Some(inner) = path
+        .strip_prefix('"')
+        .and_then(|path| path.strip_suffix('"'))
+    else {
+        return path.into();
+    };
+    let mut bytes = Vec::with_capacity(inner.len());
+    let mut rest = inner.bytes();
+    while let Some(byte) = rest.next() {
+        if byte != b'\\' {
+            bytes.push(byte);
+            continue;
+        }
+        let escaped = match rest.next() {
+            Some(b'a') => 0x07,
+            Some(b'b') => 0x08,
+            Some(b't') => b'\t',
+            Some(b'n') => b'\n',
+            Some(b'v') => 0x0b,
+            Some(b'f') => 0x0c,
+            Some(b'r') => b'\r',
+            Some(digit @ b'0'..=b'7') => {
+                let mut value = u32::from(digit - b'0');
+                for _ in 0..2 {
+                    match rest.clone().next() {
+                        Some(digit @ b'0'..=b'7') => {
+                            rest.next();
+                            value = value * 8 + u32::from(digit - b'0');
+                        }
+                        _ => break,
+                    }
+                }
+                value as u8
+            }
+            Some(other) => other,
+            None => break,
+        };
+        bytes.push(escaped);
+    }
+    String::from_utf8_lossy(&bytes).into_owned().into()
 }
 
 /// The header of a hunk, `@@ -12,3 +14,2 @@`: how many lines it removes, the first line
