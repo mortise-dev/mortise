@@ -188,6 +188,19 @@ fn a_13_4_app_reads_its_generators_with_the_line_on_screen() {
     let (mut desk, root) = desk();
     desk.size = eframe::egui::vec2(960.0, 800.0);
     common::package_version(&root, "v13.5.0");
+    // The fake ends once the gate file exists, so the second read is still running
+    // when the test looks for "Reading", however fast the machine is.
+    let gate = desk.path().join("gate");
+    let mut settings = desk.saved();
+    settings.apps[0].php.runner = Some(RunnerKind::Custom {
+        line: format!(
+            "\"{}\" gate \"{}\"",
+            env!("CARGO_BIN_EXE_app-fake-artisan"),
+            gate.display()
+        ),
+    });
+    settings.save(&desk.settings_path()).unwrap();
+    std::fs::write(&gate, "").unwrap();
     let mut harness = desk.start();
     generate_in(&mut harness, "Billing");
     // The list shipped for 13.4, marked beside the count, and the button with the line it runs.
@@ -209,11 +222,14 @@ fn a_13_4_app_reads_its_generators_with_the_line_on_screen() {
     harness.get_by_label(count);
     assert!(harness.query_by_label(mark).is_none());
     // While the app's list is read again, it is still the one on screen: no mark.
+    std::fs::remove_file(&gate).unwrap();
     click(&mut harness, Role::Button, "Read again");
     harness.get_by_label("Reading");
     assert!(harness.query_by_label(mark).is_none());
+    std::fs::write(&gate, "").unwrap();
     // A read stays out of the history.
     assert!(ran(&mut harness, &desk, &root).is_empty());
+    assert!(harness.query_by_label("Reading").is_none());
 }
 
 /// The height of the line under "Command" and the rect of "Create files" in a window of
