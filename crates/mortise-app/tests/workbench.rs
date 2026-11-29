@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{Desk, shop_api};
+use common::{Desk, shop_api, wait_until};
 use eframe::egui::{Key, Role};
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use mortise_app::app::chrome::Chrome;
@@ -257,6 +257,30 @@ fn the_table_of_modules_sorts_and_a_row_selects_its_module() {
     harness.run();
     assert_eq!(order(&harness)[0], "Checkout");
 
+    // The baseline is read. No report is named, so there is no column of errors.
+    assert!(
+        harness
+            .query_by_role_and_label(Role::ColumnHeader, "Errors")
+            .is_none()
+    );
+    harness
+        .get_by_role_and_label(Role::ColumnHeader, "Baseline")
+        .click();
+    harness.run();
+    assert_eq!(order(&harness)[..2], ["Users", "Billing"]);
+    // A column that gives way in a narrow workspace sorts no more.
+    let size = harness.ctx.content_rect().size();
+    harness.set_size(eframe::egui::vec2(700.0, size.y));
+    harness.run();
+    assert!(
+        harness
+            .query_by_role_and_label(Role::ColumnHeader, "Baseline")
+            .is_none()
+    );
+    harness.get_by_label("sorted by name");
+    harness.set_size(size);
+    harness.run();
+
     harness.get_by_role_and_label(Role::Row, "Checkout").click();
     harness.run();
     assert_eq!(
@@ -269,6 +293,62 @@ fn the_table_of_modules_sorts_and_a_row_selects_its_module() {
     harness.get_by_label("Git churn");
     harness.get_by_label("not a repository");
     harness.get_by_label("54%");
+    harness.get_by_label("Baseline entries");
+    assert!(harness.query_by_label("PHPStan errors").is_none());
+}
+
+#[test]
+fn the_report_that_mortise_json_names_gives_the_errors_and_a_broken_baseline_a_note() {
+    let desk = Desk::new();
+    let root = desk.app("shop-api");
+    std::fs::write(
+        root.join("mortise.json"),
+        r#"{ "phpstan": { "report": "build/phpstan.json" } }"#,
+    )
+    .unwrap();
+    std::fs::write(root.join("phpstan-baseline.neon"), "parameters: [").unwrap();
+    desk.knows(&[(&root, "SA")]);
+    let mut harness = desk.start();
+
+    harness.get_by_label_contains("The PHPStan baseline phpstan-baseline.neon cannot be read");
+    assert!(
+        harness
+            .query_by_role_and_label(Role::ColumnHeader, "Baseline")
+            .is_none()
+    );
+    harness
+        .get_by_role_and_label(Role::ColumnHeader, "Errors")
+        .click();
+    harness.run();
+    let rows: Vec<String> = harness
+        .get_all_by_role(Role::Row)
+        .filter_map(|row| row.accesskit_node().label())
+        .collect();
+    assert_eq!(rows[..2], ["Billing", "Catalog"]);
+
+    harness.get_by_role_and_label(Role::Row, "Billing").click();
+    harness.run();
+    harness.get_by_label("PHPStan errors");
+    harness.get_by_label_contains("The PHPStan baseline phpstan-baseline.neon cannot be read");
+
+    // Without the report, the column is gone and the table sorts by name again.
+    harness
+        .get_by_role_and_label(Role::ListBoxOption, "All modules")
+        .click();
+    harness.run();
+    harness.get_by_label("sorted by errors, highest first");
+    wait_until(&mut harness, "the watcher is in place", |app| {
+        app.is_watching()
+    });
+    std::fs::write(root.join("mortise.json"), "{}").unwrap();
+    wait_until(&mut harness, "the report is gone", |app| {
+        app.app().is_some_and(|app| {
+            app.modules
+                .iter()
+                .all(|module| module.static_analysis.is_none())
+        })
+    });
+    harness.get_by_label("sorted by name");
 }
 
 #[test]

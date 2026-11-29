@@ -30,7 +30,7 @@ use mortise_core::{
 };
 use mortise_core::{
     Catalog, Environment, LiveMetrics, LiveRuntime, MODULE_MAKE, MetricsClock, Pace, PackageData,
-    ReadOptions, Rules, Runs, RuntimeState, Secret, Secrets, Target, Version,
+    ReadOptions, Rules, Runs, RuntimeState, Secret, Secrets, StaticAnalysisRead, Target, Version,
 };
 
 use crate::actions::view::{self as actions_view, Act, ActionsInputs, ActionsState};
@@ -1619,12 +1619,14 @@ fn index_edge(
 }
 
 /// What the user set for an app, as the reader takes it. The coverage of `mortise.json`
-/// wins over the coverage settings of the window.
+/// wins over the coverage settings of the window. PHPStan comes from the baseline and
+/// from the report that `mortise.json` names: the window has no flag for it.
 fn read_options(entry: &AppEntry, package: &PackageData) -> ReadOptions {
     ReadOptions {
         coverage_limit: entry.coverage_limit,
         coverage_report: entry.coverage_report.as_ref().map(PathBuf::from),
         package: package.clone(),
+        static_analysis: StaticAnalysisRead::All { report: None },
         ..ReadOptions::default()
     }
 }

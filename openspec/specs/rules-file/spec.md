@@ -1,7 +1,7 @@
 # rules-file Specification
 
 ## Purpose
-Defines the keys of `mortise.json` beyond the rules: whether a broken rule fails CI, the coverage settings a team shares, and the PHPStan report that `mortise push` reads.
+Defines the keys of `mortise.json` beyond the rules: whether a broken rule fails CI, the coverage settings a team shares, and the PHPStan report that the window and `mortise push` read.
 
 ## Requirements
 

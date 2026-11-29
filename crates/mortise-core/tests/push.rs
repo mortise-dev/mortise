@@ -435,6 +435,39 @@ fn a_file_of_phpstan_that_cannot_be_read_gives_a_fault_and_no_count() {
     document["snapshot"]["modules"][0]["static_analysis"] =
         json!({ "errors": null, "baseline": null });
     assert!(validate(&document).is_err());
+
+    // A config or a baseline in its usual place that is a link is not followed.
+    #[cfg(unix)]
+    {
+        let outside = tempfile::tempdir().unwrap();
+        let link = |file: &str| {
+            let target = outside.path().join(file);
+            std::fs::copy(fixture.join(file), &target).unwrap();
+            std::fs::remove_file(app.join(file)).unwrap();
+            std::os::unix::fs::symlink(&target, app.join(file)).unwrap();
+        };
+        let through = || "it goes through a link".to_owned();
+        write("mortise.json", "{}");
+        link("phpstan.neon");
+        assert_eq!(
+            read_as_push(app, None).static_analysis_faults,
+            [StaticAnalysisFault::Config {
+                file: "phpstan.neon".into(),
+                message: through(),
+            }]
+        );
+        std::fs::remove_file(app.join("phpstan.neon")).unwrap();
+        link("phpstan-baseline.neon");
+        let read = read_as_push(app, None);
+        assert_eq!(
+            read.static_analysis_faults,
+            [StaticAnalysisFault::Baseline {
+                file: "phpstan-baseline.neon".into(),
+                message: through(),
+            }]
+        );
+        assert_eq!(static_analysis(&read, "Billing"), None);
+    }
 }
 
 fn copy_dir(from: &Path, to: &Path) {
