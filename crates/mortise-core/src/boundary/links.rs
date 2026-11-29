@@ -214,10 +214,13 @@ pub(crate) fn build(modules: &[ModuleSource<'_>], rules: &Rules) -> (Vec<Link>, 
             names
         })
         .collect();
-    // The declared names of all modules in lower case, to tell a namespace from a class.
-    let declared_anywhere: BTreeSet<&str> = declared
+    // The names that modules declare outside their tests, in lower case, to tell a
+    // namespace from a class. The links leave tests out, so their declarations count
+    // neither.
+    let declared_anywhere: BTreeSet<String> = modules
         .iter()
-        .flat_map(|names| names.keys().map(String::as_str))
+        .flat_map(|module| &module.declared_outside_tests)
+        .map(|class| class.to_ascii_lowercase())
         .collect();
 
     /// One class that a file names, with the module the class belongs to.
@@ -263,11 +266,11 @@ pub(crate) fn build(modules: &[ModuleSource<'_>], rules: &Rules) -> (Vec<Link>, 
                 // name, and some module declares classes inside it. That module can be
                 // another than the owner: the namespace of one module can hold another.
                 if !used_as_class.contains(&(*index, folded.as_str()))
-                    && !declared_anywhere.contains(folded.as_str())
+                    && !declared_anywhere.contains(folded)
                 {
                     let as_namespace = format!("{folded}\\");
                     if declared_anywhere
-                        .range::<&str, _>(as_namespace.as_str()..)
+                        .range::<String, _>(&as_namespace..)
                         .next()
                         .is_some_and(|class| class.starts_with(&as_namespace))
                     {
@@ -635,13 +638,15 @@ mod tests {
             r"Modules\Billing\Contracts\Gateway",
             r"Modules\Billing\Models\Invoice",
         ]);
+        billing.declared_outside_tests = billing.declared.clone();
         let mut tax = source("Tax", r"Modules\Billing\Tax", &[]);
         tax.declared = BTreeSet::from([r"Modules\Billing\Tax\Rate"]);
-        let modules = [
-            source("Checkout", r"Modules\Checkout", &checkout),
-            billing,
-            tax,
-        ];
+        tax.declared_outside_tests = tax.declared.clone();
+        let mut checkout_module = source("Checkout", r"Modules\Checkout", &checkout);
+        // A test declares a class under the name of a namespace. Tests make no links,
+        // so `use Modules\Billing\Contracts;` stays the import of a namespace.
+        checkout_module.declared = BTreeSet::from([r"Modules\Billing\Contracts"]);
+        let modules = [checkout_module, billing, tax];
         let (links, cycles) = build(&modules, &Rules::default());
 
         assert_eq!(links.len(), 1);
