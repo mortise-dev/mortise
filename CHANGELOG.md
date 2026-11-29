@@ -2,6 +2,31 @@
 
 All notable changes to this project are listed here.
 <!-- git-cliff: end of header -->
+## [1.5.0] - 2026-11-29
+
+### Features
+
+- *(push)* Add the public classes of each module to the push document (#172)
+- *(push)* Describe and bound the rule allowed use in the push document schema (#174)
+- *(push)* Send the phpstan errors and baseline entries of each module (#176)
+- *(push)* Send the pairs of modules that change in the same commits (#179)
+- *(app)* Show the phpstan errors and baseline entries of each module (#187)
+- *(push)* Send the coverage of the lines a pull request changes, per module (#185)
+- *(app)* Read the phpstan report again when it changes (#196)
+- *(rules)* Find a module that reads the tables of another module (#191)
+- *(push)* Merge the coverage reports of parallel test jobs by line (#199)
+- *(push)* Send the test duration of each module from a junit report (#203)
+
+### Bug fixes
+
+- *(core)* Match the namespace of a module in any case (#175)
+- *(core)* Tell the use of a namespace from the use of a class across modules (#182)
+- *(core)* Read a report only from a regular file inside the app folder (#186)
+- *(core)* Count the commits of a module folder outside the app folder (#193)
+- *(core)* Count a phpstan config that is a link the same way in push and backfill (#201)
+- *(core)* Read the files of an app without following a link (#205)
+- *(core)* Count a file of a report only under the app folder that --report-root names (#204)
+
 ## [1.4.0] - 2026-11-29
 
 ### Features
