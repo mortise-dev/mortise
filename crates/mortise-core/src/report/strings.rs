@@ -100,6 +100,17 @@ pub(super) fn no_manifest_name(module: &str) -> String {
     format!("The module.json of {module} has no name. The package needs one.")
 }
 
+/// `Modules/Blog and Modules/BlogCopy carry the module name Blog. The package loads only one
+/// of them. Give each a name of its own in its module.json.`
+pub(super) fn shared_module_name(module: &str, folders: &[String]) -> String {
+    let folders: Vec<&str> = folders.iter().map(String::as_str).collect();
+    format!(
+        "{} carry the module name {module}. The package loads only one of them. \
+         Give each a name of its own in its module.json.",
+        list_of(&folders)
+    )
+}
+
 /// `Blog declares the namespace Modules\Blogs. Its folder is Modules/Blog.`
 pub(super) fn namespace_mismatch(module: &str, namespace: &str, folder: &str) -> String {
     format!("{module} declares the namespace {namespace}. Its folder is {folder}.")

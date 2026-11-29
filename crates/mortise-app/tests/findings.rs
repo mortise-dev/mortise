@@ -151,7 +151,7 @@ fn f_opens_the_findings_list_and_esc_returns() {
 
     // The checks that found nothing, with what each looked at.
     harness.get_by_role_and_label(Role::Heading, "Checks without a finding");
-    harness.get_by_label("3 of 6 checks");
+    harness.get_by_label("4 of 7 checks");
     harness.get_by_label("Every module.json is valid JSON");
     harness.get_by_label("Declared namespace matches the folder");
     harness.get_by_label("No entry in modules_statuses.json without a module");
@@ -166,7 +166,7 @@ Modules/Checkout/app/Http/Controllers/OrderController.php:5: problem: Checkout r
 Modules/Checkout/app/Listeners/CreateInvoiceOnPaid.php:5: problem: Checkout reads Modules\\Billing\\Models\\Invoice directly. Billing offers Contracts and Events.
 Modules/Checkout/app/Services/InvoiceSync.php:5: problem: Checkout reads Modules\\Billing\\Models\\Invoice directly. Billing offers Contracts and Events.
 Modules/Notifications: warning: Notifications is 39% covered. The limit is 50%.
-2 problems, 1 warning. 7 modules checked against 2 rules and 4 checks.
+2 problems, 1 warning. 7 modules checked against 2 rules and 5 checks.
 "
     );
 
@@ -289,7 +289,7 @@ fn an_app_without_findings_says_what_was_checked() {
     );
     harness.key_press(Key::F);
     harness.run();
-    harness.get_by_label("No findings. 7 modules checked against 0 rules and 3 checks.");
+    harness.get_by_label("No findings. 7 modules checked against 0 rules and 4 checks.");
     assert!(rows(&harness).is_empty());
 }
 
@@ -399,7 +399,7 @@ fn package_data_adds_translation_warnings_and_work_to_do() {
         ]
     );
     harness.get_by_label("To do, not counted as findings");
-    harness.get_by_label("3 of 7 checks");
+    harness.get_by_label("4 of 8 checks");
 
     // Each opens the Actions tab of Checkout on its action.
     for (row, action) in [

@@ -60,6 +60,7 @@ The box **Checks without a finding** lists the checks that ran and found nothing
 - **Rule: … only**: the files that read internals come first in the table of the link.
   Make them use a class in a public folder of the other module, such as `Contracts` or `Events`.
 - **Valid module.json**: correct the JSON, or add the `name` the package needs.
+- **Module names**: give each folder a name of its own in its `module.json`, or remove the copy you do not need.
 - **Namespace**: make the namespace of the module end in the name of its folder.
 - **Statuses file**: remove the module that has no folder from `modules_statuses.json`.
 - **Coverage limit**: add tests to the module, then write the coverage report again.
@@ -88,4 +89,4 @@ Translation warnings come from the report of `module:lang`, not from the files.
 After you fix a translation, press **Check translations** on the Actions tab of the module again.
 This runs a command, so you need to have [chosen the PHP for the app](/mortise/how-to/choose-php/).
 
-When nothing is left, the list says, for example, "No findings. 7 modules checked against 2 rules and 4 checks."
+When nothing is left, the list says, for example, "No findings. 7 modules checked against 2 rules and 5 checks."

@@ -4,7 +4,7 @@
 //! limit the app set). Findings are never called health: that word belongs to what
 //! the running app reports.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -33,6 +33,8 @@ pub enum Check {
     /// Each module with a list in `allowed-use` uses only the modules of its list.
     AllowedUse,
     ValidManifest,
+    /// No two module folders carry one module name. The package keeps only one of them.
+    UniqueModuleName,
     NamespaceMatchesFolder,
     NoStaleStatus,
     CoverageLimit,
@@ -76,6 +78,9 @@ pub enum Detail {
     },
     /// `module.json` has no `name`.
     NoManifestName { file: String },
+    /// Two or more folders carry the module name, as the package compares names: without
+    /// regard to case. `folders` are sorted.
+    SharedModuleName { folders: Vec<String> },
     /// The namespace the module declares does not end in the name of its folder.
     NamespaceMismatch { namespace: String, folder: String },
     /// The statuses file lists a module that has no folder.
@@ -358,6 +363,33 @@ pub(crate) fn find(subject: &Subject<'_>) -> Findings {
         })
         .collect();
     ran(Check::ValidManifest, modules.len(), found);
+
+    // The package keys its modules by the lower case name, so it keeps one folder of a name.
+    let mut by_name: BTreeMap<String, Vec<&Module>> = BTreeMap::new();
+    for module in modules
+        .iter()
+        .filter(|module| module.manifest == Manifest::Valid)
+    {
+        by_name
+            .entry(module.name.to_lowercase())
+            .or_default()
+            .push(module);
+    }
+    let found = by_name
+        .into_values()
+        .filter(|named| named.len() > 1)
+        .map(|named| {
+            let mut folders: Vec<String> = named.iter().map(|module| shown(&module.dir)).collect();
+            folders.sort();
+            Finding {
+                severity: Severity::Problem,
+                check: Check::UniqueModuleName,
+                module: Some(named[0].name.clone()),
+                detail: Detail::SharedModuleName { folders },
+            }
+        })
+        .collect();
+    ran(Check::UniqueModuleName, modules.len(), found);
 
     let found = modules
         .iter()

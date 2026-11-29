@@ -706,6 +706,11 @@
           "findings": 0
         },
         {
+          "check": "UniqueModuleName",
+          "checked": 7,
+          "findings": 0
+        },
+        {
           "check": "NamespaceMatchesFolder",
           "checked": 7,
           "findings": 0

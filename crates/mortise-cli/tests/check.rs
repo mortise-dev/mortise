@@ -42,7 +42,7 @@ Modules/Checkout/app/Http/Controllers/OrderController.php:5: problem: Checkout r
 Modules/Checkout/app/Listeners/CreateInvoiceOnPaid.php:5: problem: Checkout reads Modules\\Billing\\Models\\Invoice directly. Billing offers Contracts and Events.
 Modules/Checkout/app/Services/InvoiceSync.php:5: problem: Checkout reads Modules\\Billing\\Models\\Invoice directly. Billing offers Contracts and Events.
 Modules/Notifications: warning: Notifications is 39% covered. The limit is 50%.
-2 problems, 1 warning. 7 modules checked against 2 rules and 4 checks.
+2 problems, 1 warning. 7 modules checked against 2 rules and 5 checks.
 "
     );
 }
@@ -96,7 +96,7 @@ fn a_use_outside_the_list_marks_each_file_in_every_format() {
 Modules/Audit/app/Listeners/RecordCharge.php:5: problem: Audit uses Billing. mortise.json lets Audit use no module.
 Modules/Audit/app/Services/ChargeTrail.php:6: problem: Audit uses Billing. mortise.json lets Audit use no module.
 mortise.json: warning: mortise.json names Reports in allowed-use, and the app has no module of that name. Correct the name in mortise.json.
-1 problem, 1 warning. 5 modules checked against 3 rules and 3 checks.
+1 problem, 1 warning. 5 modules checked against 3 rules and 4 checks.
 "
     );
 
