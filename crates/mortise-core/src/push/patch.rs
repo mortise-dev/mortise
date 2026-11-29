@@ -55,7 +55,8 @@ pub fn read_patch_coverage(
     }
     // The lines of the same read as the coverage of the modules. They go no further.
     let files = std::mem::take(&mut report.files);
-    if files.iter().all(|file| file.lines.is_empty()) {
+    let from_app = report.from_app;
+    if !report.has_lines {
         return Err(NoPatchCoverage::NoLines);
     }
 
@@ -74,7 +75,7 @@ pub fn read_patch_coverage(
         folders
             .iter()
             .flatten()
-            .any(|folder| in_folder(path, folder))
+            .any(|folder| in_folder(path, folder, from_app))
     };
     let head =
         git(&app.root, &["rev-parse", "-q", "--verify", "HEAD"]).ok_or(NoPatchCoverage::NoDiff)?;
@@ -87,14 +88,22 @@ pub fn read_patch_coverage(
         .collect();
     for file in &files {
         // The report has the path on the machine that ran the tests, which can be a
-        // container. The changed file is the one whose path from the app folder ends it.
-        // The longest such path wins. No path of the report reaches the disk.
-        let from_app = std::iter::once(file.path.as_str()).chain(
-            file.path
-                .match_indices('/')
-                .map(|(at, _)| &file.path[at + 1..]),
-        );
-        let Some(ranges) = from_app.into_iter().find_map(|path| added.get(path)) else {
+        // container. With the app folder of that machine, the read named each file by its
+        // path from the app folder. Without it, the changed file is the one whose path from
+        // the app folder ends the path of the report, and the longest such path wins. No
+        // path of the report reaches the disk.
+        let ranges = if from_app {
+            added.get(&file.path)
+        } else {
+            std::iter::once(file.path.as_str())
+                .chain(
+                    file.path
+                        .match_indices('/')
+                        .map(|(at, _)| &file.path[at + 1..]),
+                )
+                .find_map(|path| added.get(path))
+        };
+        let Some(ranges) = ranges else {
             continue;
         };
         let mut patch = Coverage::default();
@@ -108,7 +117,7 @@ pub fn read_patch_coverage(
         }
         for (total, folder) in totals.iter_mut().zip(&folders) {
             if let (Some(total), Some(folder)) = (total, folder)
-                && in_folder(&file.path, folder)
+                && in_folder(&file.path, folder, from_app)
             {
                 total.add(patch);
             }

@@ -83,6 +83,21 @@ On a shallow clone `mortise push` SHALL print one notice on standard error that 
 - **WHEN** `mortise push --dry-run --phpstan artisan` runs on shop-api
 - **THEN** standard error names the report, Billing has null `errors` and 3 baseline entries, and the exit code is 0
 
+### Requirement: The app folder of the reports is given with a flag
+`mortise push` SHALL take `--report-root <folder>`, the app folder on the machine that wrote the reports as an absolute Unix folder. With it, each file of a report SHALL be named by its path from that folder, with `.` and `..` resolved by name and never past `/`, before reports merge. A file SHALL count only for the module inside the app folder whose folder starts that path, and a path without `/` at its start nowhere. Without the flag, the rule SHALL stay as before.
+
+#### Scenario: The folder of the machine that ran the tests
+- **WHEN** `mortise push --dry-run --pull-request 7 --base-branch main --base-commit <first> --report-root /ci` runs in a full clone whose report names `/ci/Modules/Billing/app/Added.php`
+- **THEN** Billing has `patch_coverage` `{ "covered": 1, "statements": 2 }`
+
+#### Scenario: Two spellings of one file
+- **WHEN** the same push runs with `--report-root /ci` and two reports, one naming `/ci/Modules/Billing/app/Added.php` and one `/ci/./Modules/Billing/app/Added.php`, each running a different one of its two statements
+- **THEN** Billing has `coverage` and `patch_coverage` `{ "covered": 2, "statements": 2 }`
+
+#### Scenario: Another folder
+- **WHEN** the same push runs with `--report-root=/elsewhere`
+- **THEN** Billing has null `coverage` and `patch_coverage` `{ "covered": 0, "statements": 0 }`
+
 ### Requirement: The coverage reports of parallel jobs merge by line
 `mortise push` SHALL take `--coverage` more than once and merge the reports by line. A file that one report alone lists SHALL keep its entries. A file that more than one report lists SHALL have each `stmt` line of its copies once, run when any copy ran it, with its counts from those lines. `modules[].coverage` and `modules[].patch_coverage` SHALL come from the merged report, and `coverage_report` SHALL name the first report given.
 

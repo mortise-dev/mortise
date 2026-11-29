@@ -12,9 +12,9 @@ use mortise_core::Detail;
 
 use mortise_core::{
     AppSnapshot, CoChange, Counted, NoPatchCoverage, PushBackfill, PushCi, PushContext, PushGit,
-    PushLimit, ReadCache, ReadOptions, StaticAnalysis, StaticAnalysisFault, StaticAnalysisRead,
-    TestDurationFault, TestDurationRead, commit_time, push_document, read_app, read_app_cached,
-    read_patch_coverage,
+    PushLimit, ReadCache, ReadOptions, ReportRoot, StaticAnalysis, StaticAnalysisFault,
+    StaticAnalysisRead, TestDurationFault, TestDurationRead, commit_time, push_document, read_app,
+    read_app_cached, read_patch_coverage,
 };
 use serde_json::{Value, json};
 
@@ -184,6 +184,47 @@ fn the_document_of_shop_api_keeps_its_shape() {
     let plain = read_app(&fixture).unwrap();
     assert_eq!(static_analysis(&plain, "Billing"), None);
     assert!(test_durations(&plain).iter().all(|(_, ms)| ms.is_none()));
+    // With the app folder of the machine that made the reports, a file counts from there
+    // only, for the coverage, the errors and the test durations.
+    let from_root = |root: &str| {
+        let options = ReadOptions {
+            static_analysis: StaticAnalysisRead::All {
+                report: Some(PathBuf::from("build/phpstan.json")),
+            },
+            test_durations: TestDurationRead::Report {
+                report: Some(PathBuf::from("build/junit.xml")),
+            },
+            report_root: ReportRoot::parse(root),
+            ..ReadOptions::default()
+        };
+        let app = read_app_cached(
+            &fixture,
+            &Default::default(),
+            &options,
+            &mut ReadCache::default(),
+        );
+        let app = app.unwrap();
+        let billing = app.modules.iter().find(|module| module.name == "Billing");
+        let billing = billing.unwrap();
+        (
+            billing.coverage,
+            static_analysis(&app, "Billing"),
+            billing.test_duration_ms,
+        )
+    };
+    let billing = app.modules.iter().find(|module| module.name == "Billing");
+    assert_eq!(
+        from_root("//var/www/html/"),
+        (
+            billing.unwrap().coverage,
+            Some((Some(3), Some(3))),
+            Some(243)
+        )
+    );
+    assert_eq!(
+        from_root("/var/www"),
+        (None, Some((Some(0), Some(3))), Some(0))
+    );
     let mut document = push_document(app.clone(), context());
     // When the checkout wrote the report: the time the cloud's example was made.
     document.snapshot.coverage_report.as_mut().unwrap().written = Some(1_795_369_951);

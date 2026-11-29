@@ -8,8 +8,8 @@ use std::io::Write;
 use std::path::PathBuf;
 
 use mortise_core::{
-    CheckExit, CoverageSettings, ReadCache, ReadError, ReadOptions, ReportLine, RulesSource,
-    Severity, printable, read_app_cached, report_lines, report_summary, report_text,
+    CheckExit, CoverageSettings, ReadCache, ReadError, ReadOptions, ReportLine, ReportRoot,
+    RulesSource, Severity, printable, read_app_cached, report_lines, report_summary, report_text,
 };
 
 use crate::{say, strings};
@@ -21,6 +21,8 @@ pub(crate) struct Options {
     pub(crate) coverage: Option<PathBuf>,
     /// Wins over `mortise.json`.
     pub(crate) coverage_limit: Option<u8>,
+    /// The app folder of the machine that made the report.
+    pub(crate) report_root: Option<ReportRoot>,
     pub(crate) format: Format,
     /// Warnings fail the check too.
     pub(crate) fail_on_warnings: bool,
@@ -48,6 +50,7 @@ pub(crate) fn run(options: &Options) -> u8 {
             limit: options.coverage_limit,
             report,
         },
+        report_root: options.report_root.clone(),
         ..ReadOptions::default()
     };
     let app = match read_app_cached(

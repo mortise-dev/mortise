@@ -17,7 +17,7 @@ how to get it.
 
 ```
 mortise check [PATH] [--coverage <clover.xml>] [--coverage-limit <0-100>]
-              [--format text|json|github] [--fail-on warnings]
+              [--report-root <folder>] [--format text|json|github] [--fail-on warnings]
 ```
 
 | Argument | Meaning |
@@ -25,6 +25,7 @@ mortise check [PATH] [--coverage <clover.xml>] [--coverage-limit <0-100>]
 | `PATH` | The app folder: the one that holds `artisan`. Default: the current folder |
 | `--coverage <clover.xml>` | The clover report, relative to the current folder. Wins over `coverage.report` in `mortise.json`. A report that cannot be read, or is no clover report, is an error (exit 2): no other report is used instead |
 | `--coverage-limit <0-100>` | A module covered less than this per cent is a warning. Wins over `coverage.limit` in `mortise.json` |
+| `--report-root <folder>` | The app folder on the machine that wrote the coverage report, such as `/var/www/html` in a container. See [Which module a file of a report counts for](#which-module-a-file-of-a-report-counts-for) |
 | `--format text\|json\|github` | How the findings are printed. Default: `text` |
 | `--fail-on warnings` | Warnings fail the check too |
 | `-h`, `--help` | Prints the help |
@@ -100,7 +101,8 @@ else is printed on standard output.
 
 ```
 mortise push [PATH] [--coverage <clover.xml>]... [--phpstan <report.json>]
-             [--junit <report.xml>] [--environment <name>] [--dry-run] [--output <file>]
+             [--junit <report.xml>] [--report-root <folder>] [--environment <name>]
+             [--dry-run] [--output <file>]
              [--commit <sha>] [--branch <name>] [--pull-request <n>]
              [--base-branch <name>] [--base-commit <sha>] [--repository <owner/name>]
 ```
@@ -115,6 +117,7 @@ It sends no source code, nothing from `.env` and no absolute path. Paths are rel
 | `--coverage <clover.xml>` | The clover report, relative to the current folder. Wins over `coverage.report` in `mortise.json`. Give it more than once to merge the reports of parallel test jobs by line. A report that cannot be read, or cannot be merged, is an error (exit 2) |
 | `--phpstan <report.json>` | The report that `phpstan analyse --error-format=json` wrote, relative to the current folder. Wins over `phpstan.report` in `mortise.json`. A report that cannot be read gives a warning and no errors; the push goes on |
 | `--junit <report.xml>` | The JUnit report that `phpunit --log-junit` or `pest --log-junit` wrote, relative to the current folder. Wins over `tests.junit` in `mortise.json`. A report that cannot be read gives a warning and no test durations; the push goes on |
+| `--report-root <folder>` | The app folder on the machine that wrote the reports, such as `/var/www/html` in a container. See [Which module a file of a report counts for](#which-module-a-file-of-a-report-counts-for) |
 | `--environment <name>` | This run deploys the commit to this environment, such as `production`. The cloud records a deploy. Lower-case letters, digits and `-`, at most 32 |
 | `--dry-run` | Prints the document on standard output and sends nothing. Needs no token |
 | `--output <file>` | Writes the document to this file. With `--dry-run`, instead of standard output |
@@ -186,10 +189,9 @@ A path that a file of the app holds, `phpstan.report` of `mortise.json` or an in
 must be relative and stay inside the app folder. Mortise does not open another path: it gives a
 warning and a `null` count. Only `--phpstan` may name a file anywhere.
 
-A file of the report counts for a module when the folder of the module is in its path, as for the
-coverage report. The report has the paths of the machine that ran PHPStan, which can be a container,
-so only the part from the modules folder on is compared. A file outside every module counts nowhere.
-The member is `null` when both counts are.
+A file of the report counts for a module by the rule of
+[Which module a file of a report counts for](#which-module-a-file-of-a-report-counts-for). A file
+outside every module counts nowhere. The member is `null` when both counts are.
 Mortise opens a regular file only, of at most 64 MiB. A report or a
 baseline that cannot be read gives one warning on standard error and a `null` count, and the push
 goes on.
@@ -246,8 +248,9 @@ milliseconds. Mortise runs no tests. The report is the one given with `--junit`,
 `tests.junit` of `mortise.json` names. Write it in the job before the push:
 `vendor/bin/phpunit --log-junit junit.xml`, or `vendor/bin/pest --log-junit junit.xml`.
 
-- A test case belongs to a module as a file of the coverage report does, also when the tests ran in a
-  container. A test case outside every module counts nowhere.
+- A test case belongs to a module by the rule of
+  [Which module a file of a report counts for](#which-module-a-file-of-a-report-counts-for), also
+  when the tests ran in a container. A test case outside every module counts nowhere.
 - Only a test case inside a `<testsuite>` counts, and only when its `file` ends in `.php`. Pest adds
   `::` and the name of the test after the file. That part is cut. Pest names a PHPUnit test class
   that it runs by the class, not by the file, so such a test counts nowhere. A test case without a
@@ -421,6 +424,36 @@ The last line counts what was sent: "Sent 12 past commits, back to 31 Aug 2026."
 | 0 | Sent, or nothing to send. Also: stopped because the cloud could not be reached, limited the rate or refused for a plan reason, with a warning; a shallow clone; or a pull request from a fork without a token |
 | 2 | The command line is wrong, `MORTISE_TOKEN` is not set, the folder is in no git repository with a commit, no branch is known, or `MORTISE_CLOUD_URL` is not `https` |
 | 4 | The cloud refused the token or a document |
+
+## Which module a file of a report counts for
+
+The coverage report, the report of PHPStan and the JUnit report name each file by its path on the
+machine that wrote them. That machine can be a container, so its app folder can differ from the app
+folder on this computer. One rule matches a file to a module, for `modules[].coverage`,
+`modules[].patch_coverage`, `modules[].static_analysis.errors`, `modules[].test_duration_ms` and the
+coverage warnings of `mortise check`.
+
+- Without `--report-root`, a file counts for a module when the folder of the module, such as
+  `Modules/Billing`, is in its path: at its start or after a `/`.
+  `/var/www/html/Modules/Billing/app/Models/Invoice.php` counts for Billing. So does a folder of the
+  same name deeper in the path, such as `vendor/acme/Modules/Billing/X.php`, and a file under two
+  module folders counts for both.
+- With `--report-root <folder>`, each file is named by its path from that folder, and counts only
+  for the module whose folder starts that path. `.` and `..` are resolved by name first, and a `..`
+  never leaves `/`. Several `/` at the start count as one. A file outside the folder counts
+  nowhere, and so does a path that does not start with `/`, such as a relative path or `C:/...`.
+  With `--report-root /var/www/html`, `/var/www/html/Modules/Billing/app/Models/Invoice.php` counts
+  for Billing, and `/var/www/html/vendor/acme/Modules/Billing/X.php` and
+  `/repo/other-app/Modules/Billing/X.php` count for no module. Reports given with `--coverage` more
+  than once merge by that path, so `/var/www/html/./Modules/Billing/X.php` and
+  `/var/www/html/Modules/Billing/X.php` are one file.
+
+The folder is the app folder of the other machine as an absolute Unix folder, one that starts with
+`/`, as in a Linux container. Any other value is a usage error (exit 2) before anything is read.
+Mortise does not look for the folder on this computer. A module whose folder is outside the app
+folder gets no file of a report. Pest names its test files relative to the app, so with the flag
+its test cases count nowhere. The baseline of PHPStan names its paths from its own folder and needs
+no flag.
 
 ## Related pages
 

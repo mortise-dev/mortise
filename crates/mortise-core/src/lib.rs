@@ -68,6 +68,7 @@ pub use metrics::figures::{
 };
 #[cfg(feature = "actuator")]
 pub use metrics::sample::{LiveMetrics, MetricsClock, MetricsState, NotKept};
+pub use modules::ReportRoot;
 pub use modules::clover::Coverage;
 pub use modules::code::{ALL_CODE, propose_codes, propose_monogram};
 pub use modules::composer::Version;

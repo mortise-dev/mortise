@@ -332,6 +332,36 @@ fn a_shallow_clone_is_sent_without_commits_per_module_and_says_so() {
         (&billing["coverage"], &billing["patch_coverage"]),
         (&both, &both)
     );
+    // With the app folder of the machine that ran the tests, a file counts from there only.
+    let (billing, _) = dry_run(&["--base-commit", &first, "--report-root", "/ci"]);
+    assert_eq!(
+        billing["patch_coverage"],
+        serde_json::json!({ "covered": 1, "statements": 2 })
+    );
+    // Two reports that spell the same file in two ways merge by its path from there.
+    let dotted = reports.path().join("dotted.xml");
+    std::fs::write(&dotted, report(0, 1).replace("/ci/", "/ci/./")).unwrap();
+    let (billing, _) = dry_run(
+        &[
+            &merged[..5],
+            &[dotted.to_str().unwrap(), "--report-root", "/ci"],
+        ]
+        .concat(),
+    );
+    assert_eq!(
+        (&billing["coverage"], &billing["patch_coverage"]),
+        (&both, &both)
+    );
+    // A report whose lines are all outside the folder still has lines: 0 of 0.
+    let (billing, notice) = dry_run(&["--base-commit", &first, "--report-root=/elsewhere"]);
+    assert_eq!(notice, "");
+    assert_eq!(
+        (&billing["coverage"], &billing["patch_coverage"]),
+        (
+            &Value::Null,
+            &serde_json::json!({ "covered": 0, "statements": 0 })
+        )
+    );
     // A report without lines cannot be merged: a usage error, before any request.
     let output = push(
         &[
