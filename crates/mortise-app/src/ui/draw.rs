@@ -81,15 +81,10 @@ pub fn paragraph(ui: &Ui, pos: Pos2, text: &str, ty: Type, color: Color32, width
 
 /// Gives a painted, non-interactive thing a role and a name.
 pub fn announce(ui: &Ui, rect: Rect, role: Role, name: &str) -> Response {
-    announce_sense(ui, rect, role, name, Sense::hover())
-}
-
-/// `announce` for text that a click acts on.
-pub fn announce_sense(ui: &Ui, rect: Rect, role: Role, name: &str, sense: Sense) -> Response {
     let id = ui
         .scope_id()
         .with(("announce", name, rect.min.x as i32, rect.min.y as i32));
-    let response = ui.interact(rect, id, sense);
+    let response = ui.interact(rect, id, Sense::hover());
     response.widget_info(|| WidgetInfo::labeled(role, true, name));
     response
 }
@@ -1369,6 +1364,20 @@ impl ListNav {
 /// A tooltip names; it does not instruct.
 pub fn tooltip(response: Response, pal: &Palette, text: &str) -> Response {
     response.on_hover_ui(tooltip_text(pal, text))
+}
+
+/// A button over painted text, at least 24 by 24 px. Its id comes from `key`, not from the
+/// text, so that a popup it opens stays open when the text changes.
+pub fn text_button(
+    ui: &Ui,
+    rect: Rect,
+    key: impl std::hash::Hash + std::fmt::Debug,
+    name: &str,
+) -> Response {
+    let id = ui.scope_id().with(("text-button", key));
+    let response = ui.interact(hit_target(rect), id, Sense::click());
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
+    response
 }
 
 /// The whole `text` in a popup that a click on `response` opens, with a scroll bar when
