@@ -249,9 +249,12 @@ fn period_before(time: i64) -> i64 {
 /// The end of a `git log` call that gives each commit as a marker with its time, then
 /// the files it touched, relative to the app folder. Each part ends with a NUL, so a
 /// path is as it is: git would otherwise put a path with a quote or a tab in quotes.
-const LOG_OF_FILES: [&str; 7] = [
+/// [`each_commit`] reads the output.
+const LOG_OF_FILES: [&str; 8] = [
     "--format=%x01%ct",
     "-z",
+    // The first commit of a repository lists its files, whatever `log.showRoot` says.
+    "--root",
     // A setting can print the state of the signature, and start a program for it.
     "--no-show-signature",
     "--name-only",
@@ -275,6 +278,50 @@ fn count_together<'a>(pairs: &mut BTreeMap<[&'a str; 2], u32>, mut names: Vec<&'
             *pairs.entry([first, second]).or_default() += 1;
         }
     }
+}
+
+/// Reads `log`, the output of a `git log` that ends with [`LOG_OF_FILES`] and `folders`.
+/// Calls `count` for each commit with its time and the folders it touched, as places in
+/// `folders`, sorted and each once. One commit is held at a time.
+///
+/// The output is a row of parts that each end with a NUL, which no path holds. A commit
+/// starts with a header, `\x01` and its time. Its first path follows one line break, and
+/// the next paths follow nothing. Git lists only paths below a folder of `folders`, so a
+/// path has a `/` and is never a number: no path reads as a header, also when its name
+/// starts with `\x01` or with a line break.
+fn each_commit(log: &str, folders: &[String], mut count: impl FnMut(i64, &[usize])) {
+    let mut commit: Option<(i64, Vec<usize>)> = None;
+    let mut done = |commit: Option<(i64, Vec<usize>)>| {
+        if let Some((time, mut touched)) = commit {
+            touched.sort_unstable();
+            touched.dedup();
+            count(time, &touched);
+        }
+    };
+    let mut first = false;
+    for part in log.split('\0') {
+        let time = part
+            .strip_prefix('\u{1}')
+            .and_then(|time| time.parse().ok());
+        if let Some(time) = time {
+            done(commit.replace((time, Vec::new())));
+            first = true;
+            continue;
+        }
+        // Exactly one line break is the separator. A second one belongs to the path.
+        let file = match std::mem::take(&mut first) {
+            true => part.strip_prefix('\n').unwrap_or(part),
+            false => part,
+        };
+        let folder = folders.iter().position(|folder| {
+            file.strip_prefix(folder.as_str())
+                .is_some_and(|rest| rest.starts_with('/'))
+        });
+        if let (Some(folder), Some((_, touched))) = (folder, commit.as_mut()) {
+            touched.push(folder);
+        }
+    }
+    done(commit);
 }
 
 /// The churn of `folders`, and the pairs of the modules `names` that changed together,
@@ -346,31 +393,8 @@ fn history_from(
         read &= log.is_some();
         log.unwrap_or_default()
     };
-    // Each commit: its time, and the folders it touched.
-    let mut touched_by: Vec<(i64, Vec<usize>)> = Vec::new();
-    for part in log.split('\0') {
-        // A path is below a folder, so it has a `/` and is no number.
-        let time = part
-            .strip_prefix('\u{1}')
-            .and_then(|time| time.parse().ok());
-        if let Some(time) = time {
-            touched_by.push((time, Vec::new()));
-            continue;
-        }
-        // The first path of a commit follows a line break.
-        let file = part.strip_prefix('\n').unwrap_or(part);
-        let folder = folders.iter().position(|folder| {
-            file.strip_prefix(folder.as_str())
-                .is_some_and(|rest| rest.starts_with('/'))
-        });
-        if let (Some(folder), Some((_, touched))) = (folder, touched_by.last_mut()) {
-            touched.push(folder);
-        }
-    }
-    for (time, mut touched) in touched_by {
-        touched.sort_unstable();
-        touched.dedup();
-        for folder in &touched {
+    each_commit(&log, folders, |time, touched| {
+        for folder in touched {
             let entry = churn.entry(folders[*folder].clone()).or_default();
             entry.commits += 1;
             // The commits come in no order of time.
@@ -378,7 +402,7 @@ fn history_from(
         }
         let touched = touched.iter().filter_map(|folder| names.get(*folder));
         count_together(&mut together, touched.copied().collect());
-    }
+    });
 
     // A folder that was quiet in the window: when was it touched at all? As in the
     // window, a commit counts also on a branch whose change a merge did not keep, and

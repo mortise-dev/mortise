@@ -162,7 +162,7 @@ The snapshot SHALL carry the member `co_changes`: for each pair of modules, the 
 - **THEN** `co_changes` holds `{ "modules": ["Billing", "Catalog"], "commits": 3, "linked": false }`
 
 ### Requirement: Pairs that are not known are null
-`co_changes` SHALL be null when the clone is shallow, the folder is in no git repository, or git cannot give the commits or their files. A path that git would quote SHALL count as any other path.
+`co_changes` SHALL be null when the clone is shallow, the folder is in no git repository, or git cannot give the commits or their files. A path that git would quote, or that starts with a line break, SHALL count as any other path. The first commit of a repository SHALL count whatever `log.showRoot` says.
 
 #### Scenario: A shallow clone
 - **WHEN** the document is built with `git.shallow` true
@@ -175,6 +175,10 @@ The snapshot SHALL carry the member `co_changes`: for each pair of modules, the 
 #### Scenario: A file name that git quotes
 - **WHEN** the commits change a file with a quote in its name
 - **THEN** they count for the pair as any other commit
+
+#### Scenario: A first commit with its files hidden
+- **WHEN** `log.showRoot` is false and the first commit of the repository, in the 30 days, changes two modules
+- **THEN** the commit counts for the pair and for the churn of both modules
 
 ### Requirement: Only the pairs that say something are sent
 A commit that changes more than 10 modules SHALL count for no pair. Two folders that carry one module name SHALL count as one module. A pair with fewer than 3 commits SHALL be left out. The pairs SHALL be sorted by commits, most first, then by the names, and only the first 100 SHALL be sent. The member SHALL be an empty list when no pair is left.

@@ -548,27 +548,38 @@ fn the_pairs_of_modules_that_change_in_the_same_commits_are_sent() {
     let folder = tempfile::tempdir().unwrap();
     let app = folder.path().join("shop-api");
     copy_dir(&fixture, &app);
+    // Git prints a path with a quote or a line break in its own way. Here the modules
+    // folder starts with a line break and each changed file has a quote in its name.
+    // Windows allows no such name.
+    let (modules, name) = if cfg!(windows) {
+        ("Modules", "changed.txt")
+    } else {
+        ("\nModules", "changed \"again\".txt")
+    };
+    std::fs::rename(app.join("Modules"), app.join(modules)).unwrap();
+    let config = app.join("config/modules.php");
+    let php = std::fs::read_to_string(&config).unwrap();
+    let named = format!("base_path('{modules}')");
+    std::fs::write(&config, php.replace("base_path('Modules')", &named)).unwrap();
+
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_secs() as i64;
     let day = 86_400;
-    git(&app, now - 40 * day, &["init", "-q"]);
-    git(&app, now - 40 * day, &["add", "-A"]);
-    git(&app, now - 40 * day, &["commit", "-q", "-m", "first"]);
-    // Each commit changes one file in each of two modules. Git prints a path with a
-    // quote in its own way. Windows allows no such file name.
-    let name = if cfg!(windows) {
-        "changed.txt"
-    } else {
-        "changed \"again\".txt"
-    };
+    // The first commit changes every module. It counts for each pair, also when a
+    // setting of git hides the files of a first commit.
+    git(&app, now - 25 * day, &["init", "-q"]);
+    git(&app, now - 25 * day, &["config", "log.showRoot", "false"]);
+    git(&app, now - 25 * day, &["add", "-A"]);
+    git(&app, now - 25 * day, &["commit", "-q", "-m", "first"]);
+    // Each commit changes one file in each of two modules.
     let mut time = now - 20 * day;
     let mut together = |first: &str, second: &str, commits: u32| {
         for _ in 0..commits {
             time += 60;
             for module in [first, second] {
-                let file = app.join("Modules").join(module).join(name);
+                let file = app.join(modules).join(module).join(name);
                 std::fs::write(file, time.to_string()).unwrap();
             }
             git(&app, time, &["add", "-A"]);
@@ -577,10 +588,10 @@ fn the_pairs_of_modules_that_change_in_the_same_commits_are_sent() {
     };
     // No link joins Billing and Catalog. Notifications uses Billing, and Checkout and
     // Shipping use each other.
-    together("Catalog", "Billing", 3);
-    together("Notifications", "Billing", 3);
-    together("Checkout", "Shipping", 4);
-    together("Catalog", "Users", 2);
+    together("Catalog", "Billing", 2);
+    together("Notifications", "Billing", 2);
+    together("Checkout", "Shipping", 3);
+    together("Catalog", "Users", 1);
 
     let full = || PushContext {
         git: PushGit {
