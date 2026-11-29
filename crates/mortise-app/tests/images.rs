@@ -1226,17 +1226,11 @@ fn runner_drawer() {
         let masks = vec![label_bounds(&harness, ": Done in ")];
         shots.take_part_masked(&mut harness, "s11.1e-collapsed", line, &masks);
 
-        // c. Failed: the fifth run of the history again, under the run of b.
-        harness.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::H);
-        harness.run_steps(3);
-        for _ in 0..4 {
-            harness.key_press(Key::ArrowDown);
-            harness.run_steps(2);
-        }
-        harness.key_press(Key::Enter);
-        wait_for(&mut harness, "Shipping: Exit code 1");
+        // c. Failed.
+        let (_desk, mut harness) = failed_run(theme, 1280.0);
         let time = exit_time(&harness);
         let masks = varying(&harness, &[&time]);
+        let part = drawer_part(&harness, window_h);
         shots.take_part_masked(&mut harness, "s11.1c-failed", part, &masks);
 
         // a. Running: a migration that holds after its output. The elapsed time is cut out.
@@ -1264,27 +1258,43 @@ fn runner_drawer() {
         wait_for(&mut harness, "Stopped after");
 
         // g. Failed, at the narrowest drawer: the narrowest window, the index a strip.
-        let desk = drawer_desk(
-            theme,
-            mortise_app::ui::theme::size::WINDOW_MIN_W,
-            "",
-            &[(
-                &["module:migrate", "Shipping"],
-                failed(),
-                (14, 5),
-                Vec::new(),
-            )],
-        );
-        let mut harness = desk.start();
-        harness.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::R);
-        harness.run_steps(3);
-        harness.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::R);
-        wait_for(&mut harness, "Shipping: Exit code 1");
+        let (_desk, mut harness) = failed_run(theme, mortise_app::ui::theme::size::WINDOW_MIN_W);
         let time = exit_time(&harness);
         let masks = varying(&harness, &[&time]);
         let part = drawer_part(&harness, window_h);
         shots.take_part_masked(&mut harness, "s11.1g-failed-narrow", part, &masks);
     }
+}
+
+/// The desk, and Mortise at `width` after `module:migrate Shipping` failed again, with the drawer
+/// open on its output. The output holds U+279C, which the bundled mono font cannot
+/// draw, and the test harness panics on such a glyph. So the fake prints only once
+/// the drawer is hidden, and the drawer opens on the whole output.
+fn failed_run(theme: Theme, width: f32) -> (Desk, Harness<'static, MortiseApp>) {
+    let failed = Ended::Failed {
+        code: Some(1),
+        ms: 412,
+    };
+    // The fake runs in the app folder: the gate is beside it.
+    let desk = drawer_desk(
+        theme,
+        width,
+        " gate ../gate",
+        &[(&["module:migrate", "Shipping"], failed, (14, 5), Vec::new())],
+    );
+    let mut harness = desk.start();
+    // The first press opens the drawer on the line it runs; the second runs it.
+    harness.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::R);
+    harness.run_steps(3);
+    harness.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::R);
+    harness.run_steps(3);
+    harness.key_press_modifiers(Modifiers::CTRL, Key::Backtick);
+    harness.run_steps(3);
+    std::fs::write(desk.path().join("gate"), "").unwrap();
+    wait_for(&mut harness, "Shipping: Exit code 1");
+    harness.key_press_modifiers(Modifiers::CTRL, Key::Backtick);
+    wait_for(&mut harness, "stopped with exit code 1");
+    (desk, harness)
 }
 
 /// The time beside an exit code: `412 ms`, as this run took. A label keeps its text as its value.

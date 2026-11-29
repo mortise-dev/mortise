@@ -322,7 +322,8 @@ struct Recording {
 /// First it takes the words `hold`, `ignore-term` and `gate <file>`, in any order.
 /// `hold` waits 60 seconds after the output. `ignore-term` ignores SIGTERM on Unix
 /// and does nothing on Windows. `gate <file>` waits, at most 60 seconds, until the
-/// file exists before it ends, so a test can do something while the command runs.
+/// file exists before it prints anything, so a test can do something while the
+/// command runs and before its output reaches the window.
 ///
 /// Then the first remaining word picks the case.
 /// `--version` prints the version with the number in green and ends with 0.
@@ -366,13 +367,13 @@ pub fn fake_artisan_main() -> ExitCode {
         }
         words.remove(0);
     }
-    let code = fake_case(&words);
     if let Some(gate) = gate {
         let deadline = std::time::Instant::now() + Duration::from_secs(60);
         while !std::path::Path::new(&gate).exists() && std::time::Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(10));
         }
     }
+    let code = fake_case(&words);
     if hold {
         std::thread::sleep(Duration::from_secs(60));
     }

@@ -454,7 +454,12 @@ fn the_runner_drawer_empty_done_running_and_not_started() {
     audit(&harness, "runner drawer, did not start");
 
     // The history with a failed run, the run failed again, and the drawer collapsed.
-    let desk = runner_desk(&fake(""), &[]);
+    // The fake prints only once the gate file exists, so the drawer is hidden before
+    // the output comes. The output holds U+279C, which the bundled mono font cannot
+    // draw: the test harness panics on such a glyph in view.
+    let held = tempfile::tempdir().unwrap();
+    let gate = held.path().join("gate");
+    let desk = runner_desk(&fake(&format!(" gate \"{}\"", gate.display())), &[]);
     let args = ["module:migrate", "Shipping"].map(str::to_owned).to_vec();
     let entry = mortise_core::history::Entry {
         id: 1,
@@ -475,6 +480,11 @@ fn the_runner_drawer_empty_done_running_and_not_started() {
     harness.run_steps(3);
     audit(&harness, "runner drawer, history");
     run_again(&mut harness);
+    harness.key_press_modifiers(Modifiers::CTRL, Key::Backtick);
+    harness.run_steps(3);
+    std::fs::write(&gate, "").unwrap();
+    wait_for(&mut harness, "Shipping: Exit code 1");
+    harness.key_press_modifiers(Modifiers::CTRL, Key::Backtick);
     wait_for(&mut harness, "stopped with exit code 1");
     audit(&harness, "runner drawer, failed");
     harness.key_press_modifiers(Modifiers::CTRL, Key::Backtick);
