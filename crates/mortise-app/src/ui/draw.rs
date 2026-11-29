@@ -1363,11 +1363,21 @@ impl ListNav {
 /// Gives a control a tooltip: key fill, key-fg text, at most 240 px wide, no shadow.
 /// A tooltip names; it does not instruct.
 pub fn tooltip(response: Response, pal: &Palette, text: &str) -> Response {
-    response.on_hover_ui(|ui| {
+    response.on_hover_ui(tooltip_text(pal, text))
+}
+
+/// A tooltip that shows while it is called, such as for the control with keyboard focus.
+/// It lets clicks through to what lies under it, as a hover tooltip does.
+pub fn tooltip_open(response: &Response, pal: &Palette, text: &str) {
+    eframe::egui::Tooltip::for_widget(response).show(tooltip_text(pal, text));
+}
+
+fn tooltip_text<'a>(pal: &'a Palette, text: &'a str) -> impl FnOnce(&mut Ui) + 'a {
+    move |ui| {
         ui.set_max_width(size::TOOLTIP_MAX_W);
         let format = ty::SECONDARY.format(pal.key_fg);
         ui.label(LayoutJob::single_section(text.to_owned(), format));
-    })
+    }
 }
 
 /// A tooltip that also shows the shortcut of the control: a shortcut is shown where

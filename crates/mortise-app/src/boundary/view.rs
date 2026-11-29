@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use eframe::egui::{
-    Align2, Color32, Key, Modifiers, Pos2, Rect, Role, ScrollArea, Sense, Shape, Stroke, Ui,
+    Align2, Color32, Id, Key, Modifiers, Pos2, Rect, Role, ScrollArea, Sense, Shape, Stroke, Ui,
     UiBuilder, Vec2, WidgetInfo, pos2, vec2,
 };
 use mortise_core::{
@@ -344,21 +344,58 @@ impl View<'_> {
         let left_slots = column(used_by.len(), left_x);
         let right_slots = column(uses.len(), right_x);
 
-        // Connectors first, so that the nodes are painted over their ends.
+        // One box is lit with its link: the box with keyboard focus, else the box under
+        // the pointer. It is known before the connectors are painted, so that they can
+        // show it. A module can be on both sides, so the side is part of the id.
+        let neighbour_id = |name: &str, left: bool| ui.scope_id().with(("neighbour", name, left));
+        let find = |hit: &dyn Fn(Rect, Id) -> bool| {
+            let side = |slots: &[Rect], links: &[&Link], name: fn(&Link) -> &str, left: bool| {
+                slots.iter().enumerate().position(|(i, slot)| {
+                    // The node that stands for the rest is not a module.
+                    let more = links.len() > slots.len() && i + 1 == slots.len();
+                    !more && hit(*slot, neighbour_id(name(links[i]), left))
+                })
+            };
+            side(&left_slots, &used_by, |link| &link.from, true)
+                .map(|i| (true, i))
+                .or_else(|| side(&right_slots, &uses, |link| &link.to, false).map(|i| (false, i)))
+        };
+        let focus = find(&|_, id| self.keyboard && ui.memory(|memory| memory.has_focus(id)));
+        let lit = focus.or_else(|| find(&|slot, _| ui.rect_contains_pointer(slot)));
+        let light = |at: (bool, usize)| match lit {
+            None => Light::Plain,
+            Some(lit) if lit == at => Light::Lit,
+            Some(_) => Light::Dim,
+        };
+
+        // Connectors first, so that the nodes are painted over their ends. Connectors of
+        // one side share their bend, so the lit one is painted over the others, and the
+        // problem marks over every line.
         let port = |i: usize, count: usize| {
             centre.top() + (i as f32 + 1.0) * node_h / (count as f32 + 1.0)
         };
+        let mut lines = Vec::new();
         for (i, slot) in left_slots.iter().enumerate() {
             let problem = left_slots.len() == used_by.len() || i + 1 < left_slots.len();
             let problem = problem && used_by[i].is_problem(rules);
             let to = pos2(centre.left(), port(i, left_slots.len()).round());
-            connector(ui, pal, pos2(slot.right(), slot.center().y), to, problem);
+            let from = pos2(slot.right(), slot.center().y);
+            lines.push((from, to, problem, light((true, i))));
         }
         for (i, slot) in right_slots.iter().enumerate() {
             let problem = right_slots.len() == uses.len() || i + 1 < right_slots.len();
             let problem = problem && uses[i].is_problem(rules);
             let from = pos2(centre.right(), port(i, right_slots.len()).round());
-            connector(ui, pal, from, pos2(slot.left(), slot.center().y), problem);
+            let to = pos2(slot.left(), slot.center().y);
+            lines.push((from, to, problem, light((false, i))));
+        }
+        lines.sort_by_key(|&(.., light)| light == Light::Lit);
+        let marks: Vec<Pos2> = lines
+            .into_iter()
+            .filter_map(|(from, to, problem, light)| connector(ui, pal, from, to, problem, light))
+            .collect();
+        for at in marks {
+            problem_mark(ui, pal, at);
         }
 
         // The module itself, in the middle.
@@ -378,73 +415,77 @@ impl View<'_> {
             false,
         );
 
-        let mut neighbour = |ui: &Ui, slots: &[Rect], links: &[&Link], name: fn(&Link) -> &str| {
-            for (i, slot) in slots.iter().enumerate() {
-                // When a side has more than fits, the last node stands for the rest.
-                if links.len() > slots.len() && i + 1 == slots.len() {
-                    draw::outlined(ui, *slot, 0, pal.surface, pal.line_2);
-                    let more = strings::more(links.len() - (slots.len() - 1));
-                    draw::label(
-                        ui,
-                        slot.center(),
-                        Align2::CENTER_CENTER,
-                        &more,
-                        ty::BODY,
-                        pal.ink_2,
-                    );
-                    continue;
-                }
-                let link = links[i];
-                let Some(neighbour) = self.app.module(name(link)) else {
-                    continue;
-                };
-                let selected = neighbour.name == other;
-                let response = {
-                    // A module can be on both sides, so the side is part of the id.
-                    let side = slot.left() < centre.left();
-                    ui.interact(
-                        *slot,
-                        ui.scope_id().with(("neighbour", &neighbour.name, side)),
-                        Sense::click(),
-                    )
-                };
-                response.widget_info(|| {
-                    WidgetInfo::selected(Role::ListBoxOption, true, selected, &neighbour.name)
-                });
-                if response.clicked() {
-                    state.other = Some(neighbour.name.clone());
-                    state.file = 0;
-                }
-                if selected {
-                    ui.painter().rect(
-                        *slot,
-                        0,
-                        pal.well,
-                        Stroke::new(1.5, pal.ink),
-                        eframe::egui::StrokeKind::Inside,
-                    );
-                    draw::peg(ui, pal, *slot);
-                } else {
-                    let fill = if response.hovered() {
-                        pal.well
-                    } else {
-                        pal.surface
+        let mut neighbour =
+            |ui: &Ui, slots: &[Rect], links: &[&Link], name: fn(&Link) -> &str, left: bool| {
+                for (i, slot) in slots.iter().enumerate() {
+                    // When a side has more than fits, the last node stands for the rest.
+                    if links.len() > slots.len() && i + 1 == slots.len() {
+                        draw::outlined(ui, *slot, 0, pal.surface, pal.line_2);
+                        let more = strings::more(links.len() - (slots.len() - 1));
+                        draw::label(
+                            ui,
+                            slot.center(),
+                            Align2::CENTER_CENTER,
+                            &more,
+                            ty::BODY,
+                            pal.ink_2,
+                        );
+                        continue;
+                    }
+                    let link = links[i];
+                    let Some(neighbour) = self.app.module(name(link)) else {
+                        continue;
                     };
-                    draw::outlined(ui, *slot, 0, fill, pal.line_2);
+                    let selected = neighbour.name == other;
+                    let response =
+                        ui.interact(*slot, neighbour_id(name(link), left), Sense::click());
+                    response.widget_info(|| {
+                        WidgetInfo::selected(Role::ListBoxOption, true, selected, &neighbour.name)
+                    });
+                    if response.clicked() {
+                        state.other = Some(neighbour.name.clone());
+                        state.file = 0;
+                    }
+                    if selected {
+                        ui.painter().rect(
+                            *slot,
+                            0,
+                            pal.well,
+                            Stroke::new(1.5, pal.ink),
+                            eframe::egui::StrokeKind::Inside,
+                        );
+                        draw::peg(ui, pal, *slot);
+                    } else {
+                        let fill = if lit == Some((left, i)) {
+                            pal.well
+                        } else {
+                            pal.surface
+                        };
+                        draw::outlined(ui, *slot, 0, fill, pal.line_2);
+                    }
+                    let problem = link.is_problem(rules);
+                    let color = if problem { pal.bad } else { pal.ink_2 };
+                    let state_text = crate::strings::refs_state(link, rules);
+                    self.node_text(ui, *slot, neighbour, &state_text, color, selected);
+                    ui.ctx().accesskit_node_builder(response.id, |node| {
+                        node.set_description(state_text.as_str());
+                    });
+                    // The box shortens the text; the tooltip gives the link in the words
+                    // of the head of its files, which name every rule it breaks. It shows
+                    // for the lit box only, and is made only then.
+                    let focused = focus == Some((left, i));
+                    if focused || (focus.is_none() && response.hovered()) {
+                        let tip = self.neighbour_tip(link);
+                        if focused {
+                            draw::tooltip_open(&response, pal, &tip);
+                        } else {
+                            draw::tooltip(response, pal, &tip);
+                        }
+                    }
                 }
-                let problem = link.is_problem(rules);
-                let color = if problem { pal.bad } else { pal.ink_2 };
-                let state_text = crate::strings::refs_state(link, rules);
-                self.node_text(ui, *slot, neighbour, &state_text, color, selected);
-                ui.ctx().accesskit_node_builder(response.id, |node| {
-                    node.set_description(state_text.as_str());
-                });
-                // The box shortens the text; the tooltip gives all of it.
-                draw::tooltip(response, pal, &format!("{}: {state_text}", neighbour.name));
-            }
-        };
-        neighbour(ui, &left_slots, &used_by, |link| &link.from);
-        neighbour(ui, &right_slots, &uses, |link| &link.to);
+            };
+        neighbour(ui, &left_slots, &used_by, |link| &link.from, true);
+        neighbour(ui, &right_slots, &uses, |link| &link.to, false);
 
         // Under the graph: the files that make the link with the chosen neighbour.
         let out = self.app.link(&module.name, &other);
@@ -505,6 +546,52 @@ impl View<'_> {
                 draw::paint_galley(ui, pos2(text_x, mid), Align2::LEFT_CENTER, one);
             }
             (None, None) => {}
+        }
+    }
+
+    /// The tooltip of a neighbour in the graph: the link, its files and every rule it
+    /// breaks. A circle comes first, as in the head of its files, then the other rules.
+    fn neighbour_tip(&self, link: &Link) -> String {
+        let (note, bad) = self.link_note(&[link]);
+        let note = match (link.circular && self.app.rules.no_circular_use, bad) {
+            (true, true) => format!("{}. {note}", strings::circular_files(link.files())),
+            (true, false) => strings::circular_files(link.files()),
+            (false, _) => note,
+        };
+        strings::neighbour_tip(&crate::strings::a_uses_b(&link.from, &link.to), &note)
+    }
+
+    /// The note of the head of the files of a link, or of both directions, outside a
+    /// circle: the count of files and every rule they break, the list first. True when
+    /// a rule breaks.
+    fn link_note(&self, sections: &[&Link]) -> (String, bool) {
+        let rules = &self.app.rules;
+        let internal: usize = sections.iter().map(|link| link.internal_files()).sum();
+        let files: usize = sections.iter().map(|link| link.files()).sum();
+        let outside: usize = sections
+            .iter()
+            .filter(|link| link.outside_allowed)
+            .map(|link| link.files())
+            .sum();
+        if outside > 0 && rules.public_surface_only && internal > 0 {
+            // Each count names its files when they may lie in the other direction.
+            let within: usize = sections
+                .iter()
+                .filter(|link| link.outside_allowed)
+                .map(|link| link.internal_files())
+                .sum();
+            let note = if within == internal {
+                strings::outside_list_and_internals(outside, internal)
+            } else {
+                strings::outside_list_and_files_read_internals(outside, internal)
+            };
+            (note, true)
+        } else if outside > 0 {
+            (strings::outside_list_files(outside), true)
+        } else if rules.public_surface_only && internal > 0 {
+            (strings::files_read_internals(internal, files), true)
+        } else {
+            (crate::strings::files(files as u64), false)
         }
     }
 
@@ -613,33 +700,8 @@ impl View<'_> {
                 } else {
                     crate::strings::a_uses_b(&first_link.from, &first_link.to)
                 };
-                let internal: usize = sections.iter().map(|link| link.internal_files()).sum();
-                let files: usize = sections.iter().map(|link| link.files()).sum();
-                let outside: usize = sections
-                    .iter()
-                    .filter(|link| link.outside_allowed)
-                    .map(|link| link.files())
-                    .sum();
-                if outside > 0 && rules.public_surface_only && internal > 0 {
-                    // Each count names its files when they may lie in the other direction.
-                    let within: usize = sections
-                        .iter()
-                        .filter(|link| link.outside_allowed)
-                        .map(|link| link.internal_files())
-                        .sum();
-                    let note = if within == internal {
-                        strings::outside_list_and_internals(outside, internal)
-                    } else {
-                        strings::outside_list_and_files_read_internals(outside, internal)
-                    };
-                    (title, note, true)
-                } else if outside > 0 {
-                    (title, strings::outside_list_files(outside), true)
-                } else if rules.public_surface_only && internal > 0 {
-                    (title, strings::files_read_internals(internal, files), true)
-                } else {
-                    (title, crate::strings::files(files as u64), false)
-                }
+                let (note, bad) = self.link_note(&sections);
+                (title, note, bad)
             }
         };
         let height =
@@ -1066,14 +1128,18 @@ impl View<'_> {
                     // from different rows turn at slightly different places.
                     let lane = ((from.center().y - area_top) / (node_h + row_gap)).round() * 6.0;
                     let bend = to.left() - 16.0 - lane.clamp(0.0, 30.0);
-                    connector_at(
+                    let mark = connector_at(
                         ui,
                         pal,
                         pos2(from.right(), from.center().y),
                         pos2(to.left(), to.center().y),
                         bend,
                         problem,
+                        Light::Plain,
                     );
+                    if let Some(at) = mark {
+                        problem_mark(ui, pal, at);
+                    }
                 }
             }
 
@@ -1705,13 +1771,30 @@ impl View<'_> {
 /// A connector of straight pieces from `from` to `to`: out, across at the middle,
 /// in, with an arrow at `to`. A link that breaks a rule is 2 px in the problem
 /// colour and carries the problem mark.
-fn connector(ui: &Ui, pal: &Palette, from: Pos2, to: Pos2, problem: bool) {
-    connector_at(ui, pal, from, to, ((from.x + to.x) / 2.0).round(), problem);
+/// Returns where the problem mark goes; the caller paints it.
+fn connector(
+    ui: &Ui,
+    pal: &Palette,
+    from: Pos2,
+    to: Pos2,
+    problem: bool,
+    light: Light,
+) -> Option<Pos2> {
+    let bend = ((from.x + to.x) / 2.0).round();
+    connector_at(ui, pal, from, to, bend, problem, light)
 }
 
-/// A connector that turns at the x of `bend`.
-fn connector_at(ui: &Ui, pal: &Palette, from: Pos2, to: Pos2, bend: f32, problem: bool) {
-    let (color, width) = line_of(pal, problem);
+/// A connector that turns at the x of `bend`. Returns where the problem mark goes.
+fn connector_at(
+    ui: &Ui,
+    pal: &Palette,
+    from: Pos2,
+    to: Pos2,
+    bend: f32,
+    problem: bool,
+    light: Light,
+) -> Option<Pos2> {
+    let (color, width) = line_of(pal, problem, light);
     let points = vec![
         from,
         pos2(bend, from.y),
@@ -1721,19 +1804,18 @@ fn connector_at(ui: &Ui, pal: &Palette, from: Pos2, to: Pos2, bend: f32, problem
     ui.painter()
         .add(Shape::line(points, Stroke::new(width, color)));
     arrow(ui, to, vec2(1.0, 0.0), color);
-    if problem {
-        let at = if (from.y - to.y).abs() > 14.0 {
+    problem.then(|| {
+        if (from.y - to.y).abs() > 14.0 {
             pos2(bend, (from.y + to.y) / 2.0)
         } else {
             pos2(bend, to.y)
-        };
-        problem_mark(ui, pal, at);
-    }
+        }
+    })
 }
 
 /// A straight vertical connector, for two modules in one column.
 fn straight(ui: &Ui, pal: &Palette, from: Pos2, to: Pos2, problem: bool) {
-    let (color, width) = line_of(pal, problem);
+    let (color, width) = line_of(pal, problem, Light::Plain);
     let direction = if to.y > from.y { 1.0 } else { -1.0 };
     ui.painter().line_segment(
         [from, pos2(to.x, to.y - 6.0 * direction)],
@@ -1745,11 +1827,26 @@ fn straight(ui: &Ui, pal: &Palette, from: Pos2, to: Pos2, problem: bool) {
     }
 }
 
-fn line_of(pal: &Palette, problem: bool) -> (Color32, f32) {
-    if problem {
-        (pal.bad, stroke::PROBLEM_LINK)
-    } else {
-        (pal.ink_2, stroke::HAIRLINE)
+/// How a connector stands to the box under the pointer or with keyboard focus.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Light {
+    /// No box is lit.
+    Plain,
+    /// The link of the lit box.
+    Lit,
+    /// Another link while a box is lit.
+    Dim,
+}
+
+/// A link that breaks a rule keeps its colour and width when it is dimmed, so that
+/// a hover never hides a broken rule (docs/deviations.md, S90).
+fn line_of(pal: &Palette, problem: bool, light: Light) -> (Color32, f32) {
+    match (problem, light) {
+        (true, _) => (pal.bad, stroke::PROBLEM_LINK),
+        (false, Light::Plain) => (pal.ink_2, stroke::HAIRLINE),
+        // As wide as the outline of the selected box.
+        (false, Light::Lit) => (pal.ink, 1.5),
+        (false, Light::Dim) => (pal.ink_3, stroke::HAIRLINE),
     }
 }
 

@@ -88,6 +88,13 @@ pub fn outside_list_and_files_read_internals(files_count: usize, internal: usize
     )
 }
 
+/// Not in the spec: the tooltip of a neighbour in the graph of one module, the head of
+/// the files of its link in one line. `Checkout uses Billing. Outside its list, 6 files. 3 read internals.`
+pub fn neighbour_tip(title: &str, note: &str) -> String {
+    let end = if note.ends_with('.') { "" } else { "." };
+    format!("{title}. {note}{end}")
+}
+
 /// Not in the spec: a file outside the list of its module, in the description and tooltip of its row.
 pub const ROW_OUTSIDE_LIST: &str = "Outside its list.";
 
