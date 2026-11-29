@@ -42,7 +42,8 @@ is about where that line falls.
 
 Mortise follows no symbolic link inside the app folder. It does not read a file above that is a link,
 and it finds no modules in a modules folder or a module folder that is a link. A folder whose
-`.gitignore` or `.ignore` is a link is left out of the count of its module. Mortise reads only regular
+`.gitignore` or `.ignore` is a link is left out of the count of its module. A `.env` that is a link is not
+read, so Mortise asks before a command as it does in production. Mortise reads only regular
 files, of at most 64 MiB each. A modules folder that `config/modules.php` places outside the app
 folder is read as it is, except, on Windows, a device or a folder on another server than the app
 folder, such as `\\server\share`.
