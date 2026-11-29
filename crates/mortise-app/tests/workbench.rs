@@ -268,6 +268,18 @@ fn the_table_of_modules_sorts_and_a_row_selects_its_module() {
         .click();
     harness.run();
     assert_eq!(order(&harness)[..2], ["Users", "Billing"]);
+    // A column that gives way in a narrow workspace sorts no more.
+    let size = harness.ctx.content_rect().size();
+    harness.set_size(eframe::egui::vec2(700.0, size.y));
+    harness.run();
+    assert!(
+        harness
+            .query_by_role_and_label(Role::ColumnHeader, "Baseline")
+            .is_none()
+    );
+    harness.get_by_label("sorted by name");
+    harness.set_size(size);
+    harness.run();
 
     harness.get_by_role_and_label(Role::Row, "Checkout").click();
     harness.run();
@@ -325,6 +337,9 @@ fn the_report_that_mortise_json_names_gives_the_errors_and_a_broken_baseline_a_n
         .click();
     harness.run();
     harness.get_by_label("sorted by errors, highest first");
+    wait_until(&mut harness, "the watcher is in place", |app| {
+        app.is_watching()
+    });
     std::fs::write(root.join("mortise.json"), "{}").unwrap();
     wait_until(&mut harness, "the report is gone", |app| {
         app.app().is_some_and(|app| {

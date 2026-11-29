@@ -64,15 +64,6 @@ impl Column {
         }
     }
 
-    /// False for a column of PHPStan whose file was not read.
-    fn shown(self, modules: &[Module]) -> bool {
-        match self {
-            Column::Errors => modules.iter().any(|module| errors(module).is_some()),
-            Column::Baseline => modules.iter().any(|module| baseline(module).is_some()),
-            _ => true,
-        }
-    }
-
     /// The width of a number column. The module column takes the rest.
     fn width(self) -> f32 {
         match self {
@@ -483,8 +474,9 @@ fn all_modules(
         } + 12.0;
     }
 
-    // By module: a table that sorts. A column that is gone sorts no more.
-    if !sort.column.shown(&app.modules) {
+    // By module: a table that sorts. A column that is not drawn sorts no more.
+    let columns = drawn(app, inner - 24.0);
+    if !columns.contains(&sort.column) {
         *sort = Sort::default();
     }
     let modules = sort.apply(app);
@@ -501,6 +493,7 @@ fn all_modules(
             ui,
             pal,
             Rect::from_min_max(pos2(table.left(), top), table.max),
+            &columns,
             &modules,
             sort,
             app,
@@ -1137,24 +1130,17 @@ fn bar_box(
     rect.bottom()
 }
 
-/// The table of modules (C8): a header whose cells sort, then a row per module.
-/// In a narrow workspace the columns that say least give way to the module name.
-fn by_module(
-    ui: &Ui,
-    pal: &Palette,
-    rect: Rect,
-    modules: &[&Module],
-    sort: &mut Sort,
-    app: &AppSnapshot,
-) -> Option<String> {
-    let mut clicked = None;
-    let left = rect.left() + 14.0;
-    let right = rect.right() - 10.0;
-
-    // The columns that fit, leaving at least 170 px for the module. A column of PHPStan
-    // shows only when its file was read.
+/// The columns of the table of modules that fit in `room`, the width between its inner
+/// edges, leaving at least 170 px for the module. A column of PHPStan shows only when
+/// its file was read.
+fn drawn(app: &AppSnapshot, room: f32) -> Vec<Column> {
+    let read = |count: fn(&Module) -> Option<u32>| app.modules.iter().any(|m| count(m).is_some());
     let mut columns: Vec<Column> = Column::ALL.to_vec();
-    columns.retain(|column| column.shown(&app.modules));
+    columns.retain(|column| match column {
+        Column::Errors => read(errors),
+        Column::Baseline => read(baseline),
+        _ => true,
+    });
     let needs = |columns: &[Column]| {
         columns
             .iter()
@@ -1170,11 +1156,29 @@ fn by_module(
         Column::Errors,
         Column::Tests,
     ] {
-        if right - left - needs(&columns[1..]) >= 170.0 {
+        if room - needs(&columns[1..]) >= 170.0 {
             break;
         }
         columns.retain(|column| *column != give_way);
     }
+    columns
+}
+
+/// The table of modules (C8): a header whose cells sort, then a row per module.
+/// In a narrow workspace the columns that say least give way to the module name.
+fn by_module(
+    ui: &Ui,
+    pal: &Palette,
+    rect: Rect,
+    columns: &[Column],
+    modules: &[&Module],
+    sort: &mut Sort,
+    app: &AppSnapshot,
+) -> Option<String> {
+    let mut clicked = None;
+    let left = rect.left() + 14.0;
+    let right = rect.right() - 10.0;
+
     // From the right edge: numbers have fixed widths, the module takes the rest.
     let mut edges: Vec<(Column, f32, f32)> = Vec::new();
     let mut x = right;
