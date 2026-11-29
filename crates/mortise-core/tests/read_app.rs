@@ -428,6 +428,21 @@ fn the_coverage_of_mortise_json_wins_over_the_window_and_a_given_value_over_both
             read(&default).coverage_ignored.as_deref(),
             Some("the coverage report cannot be used: it goes through a link")
         );
+        // `link/..` is the parent of the target, where the report is.
+        std::fs::create_dir(outside.path().join("deep")).unwrap();
+        std::os::unix::fs::symlink(outside.path().join("deep"), app.path().join("link")).unwrap();
+        std::fs::write(
+            app.path().join("mortise.json"),
+            r#"{"coverage": {"report": "link/../clover.xml"}}"#,
+        )
+        .unwrap();
+        std::fs::remove_file(app.path().join("clover.xml")).unwrap();
+        let snapshot = read(&default);
+        assert_eq!(found(&snapshot), None);
+        assert_eq!(
+            snapshot.coverage_ignored.as_deref(),
+            Some("the coverage report cannot be used: it goes through a link")
+        );
     }
 }
 

@@ -56,7 +56,8 @@ pub(crate) fn read_regular(path: &Path) -> std::io::Result<Vec<u8>> {
 /// network: on Windows a path on a server, on a drive or from the root, in any spelling,
 /// and the name of a device are refused there. A link is refused without being
 /// followed: its target can be anywhere. Use it for every path that the repository
-/// chooses, and [`read_regular`] to read what it gives.
+/// chooses, and [`read_regular`] to read what it gives: open the path it returns, not
+/// `named`, which can still hold a `..`.
 pub(crate) fn inside_app(root: &Path, named: &Path) -> Result<PathBuf, String> {
     use std::path::Component;
     let wrong = || Err("it is not a relative path inside the app folder".to_owned());
@@ -75,16 +76,20 @@ pub(crate) fn inside_app(root: &Path, named: &Path) -> Result<PathBuf, String> {
         return wrong();
     }
     // Each part is asked for itself, from the app folder down, so no link is followed.
+    // The path is walked as it is written: a system that follows `link/..` to the parent
+    // of the target meets the link here first. Every part of `path` is among them.
     let mut part = lexical(root);
-    for name in path.strip_prefix(&part).unwrap_or(&path).components() {
-        part.push(name);
-        match std::fs::symlink_metadata(&part) {
-            Ok(found) if found.file_type().is_symlink() => {
-                return Err("it goes through a link".to_owned());
+    for name in named.components() {
+        match name {
+            Component::ParentDir => {
+                part.pop();
+                continue;
             }
-            Ok(_) => {}
-            // Nothing is there, so nothing is below it.
-            Err(_) => break,
+            Component::Normal(name) => part.push(name),
+            _ => continue,
+        }
+        if std::fs::symlink_metadata(&part).is_ok_and(|found| found.file_type().is_symlink()) {
+            return Err("it goes through a link".to_owned());
         }
     }
     Ok(path)
@@ -790,6 +795,33 @@ fn requires_laravel(root: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn a_path_of_windows_that_leaves_the_app_is_refused_on_its_text() {
+        // The folder does not exist: nothing but the text can refuse these.
+        let root = Path::new(r"C:\ci\app");
+        for named in [
+            r"\\host\share\clover.xml",
+            "//host/share/clover.xml",
+            r"\\?\C:\clover.xml",
+            r"\\?\UNC\host\share\clover.xml",
+            r"\\.\pipe\clover",
+            r"C:\clover.xml",
+            "C:clover.xml",
+            r"\clover.xml",
+            "/clover.xml",
+            r"build\..\..\clover.xml",
+            "build/NUL",
+            "build/con:clover.xml",
+        ] {
+            assert!(inside_app(root, Path::new(named)).is_err(), "{named}");
+        }
+        assert_eq!(
+            inside_app(root, Path::new("build/../clover.xml")),
+            Ok(root.join("clover.xml"))
+        );
+    }
 
     #[test]
     fn a_device_of_windows_is_known_by_the_start_of_its_name() {
