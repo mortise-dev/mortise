@@ -24,7 +24,7 @@ Defines the keys of `mortise.json` beyond the rules: whether a broken rule fails
 - **THEN** the custom rules apply, the coverage comes from the settings, and a save keeps the rules and the coverage block
 
 ### Requirement: The phpstan object of mortise.json
-`mortise.json` SHALL accept an optional `phpstan` object with an optional `report`: the JSON report of PHPStan, as a path relative to the app folder or absolute. Only a read that takes the static analysis SHALL look at it. A `phpstan` that cannot be read SHALL be ignored on its own: the rules, `ci` and `coverage` stay as read. Saving the rules from the window SHALL keep the object as it is.
+`mortise.json` SHALL accept an optional `phpstan` object with an optional `report`: the JSON report of PHPStan, as a relative path inside the app folder. Only a read that takes the static analysis SHALL look at it. A `phpstan` that cannot be read SHALL be ignored on its own: the rules, `ci` and `coverage` stay as read. Saving the rules from the window SHALL keep the object as it is.
 
 #### Scenario: A phpstan that is a list
 - **WHEN** `mortise.json` sets `"phpstan": ["build/phpstan.json"]` and `mortise push` reads the app

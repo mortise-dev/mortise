@@ -201,6 +201,10 @@
             {
               "type": "object",
               "required": ["errors", "baseline"],
+              "anyOf": [
+                { "properties": { "errors": { "type": "integer" } } },
+                { "properties": { "baseline": { "type": "integer" } } }
+              ],
               "properties": {
                 "errors": { "type": ["integer", "null"], "minimum": 0, "maximum": 4294967295 },
                 "baseline": { "type": ["integer", "null"], "minimum": 0, "maximum": 4294967295 }

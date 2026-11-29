@@ -92,7 +92,7 @@ The `static_analysis` of a module in a document of a past commit SHALL have null
 
 #### Scenario: A baseline outside the app folder
 - **WHEN** the config of a past commit includes a baseline outside the app folder
-- **THEN** the file is not opened, standard error names it, and `baseline` is null
+- **THEN** the file is not opened, as in a push, standard error names it, and `baseline` is null
 
 #### Scenario: A commit with a baseline
 - **WHEN** a past commit of shop-api holds `phpstan-baseline.neon`

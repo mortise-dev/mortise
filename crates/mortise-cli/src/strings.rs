@@ -162,11 +162,13 @@ pub fn coverage_ignored(message: &str) -> String {
 /// `mortise: the PHPStan report build/phpstan.json cannot be read: it has no files object. ...`
 pub fn static_analysis_fault(fault: &StaticAnalysisFault, commit: Option<&str>) -> String {
     // A past commit cannot be written again.
-    let (of_commit, write_again) = match commit {
-        Some(commit) => (format!(" of commit {commit}"), ""),
+    let (of_commit, write_again, write_list) = match commit {
+        Some(commit) => (format!(" of commit {commit}"), "", ""),
         None => (
             String::new(),
-            " Write it again with phpstan analyse --generate-baseline.",
+            " Write it again with phpstan analyse --generate-baseline, and keep it in the \
+             app folder.",
+            " Write its includes as a list with one file on each line.",
         ),
     };
     // A file name and a message come from the app. Neither can start a workflow command.
@@ -175,6 +177,12 @@ pub fn static_analysis_fault(fault: &StaticAnalysisFault, commit: Option<&str>) 
         StaticAnalysisFault::Settings { message } => format!(
             "mortise: the phpstan block of mortise.json is ignored: {}. \
              Correct it, or give the report with --phpstan.",
+            from_app(message)
+        ),
+        StaticAnalysisFault::Config { file, message } => format!(
+            "mortise: the PHPStan config {}{of_commit} cannot be read: {}. The baseline \
+             entries are left out.{write_list}",
+            from_app(file),
             from_app(message)
         ),
         StaticAnalysisFault::Report { file, message } => format!(

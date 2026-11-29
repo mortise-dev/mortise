@@ -154,10 +154,21 @@ rule identifier.
 - `baseline` is the sum of `count` of the `ignoreErrors` entries of the baseline whose `path` is under
   the folder of the module. The baseline is each file that `phpstan.neon` includes and whose name ends
   in `baseline.neon`, or the ones of `phpstan.neon.dist` when there is no `phpstan.neon`. When the
-  config includes none, it is `phpstan-baseline.neon` in the app folder. Mortise reads the form that
-  `phpstan analyse --generate-baseline` writes; a baseline in PHP is not read. An entry without a
-  `path` or without a `count` adds nothing. A file that is not empty and has no `ignoreErrors` list
-  is not read as a baseline. `baseline` is `null` without a baseline.
+  config includes none, it is `phpstan-baseline.neon` in the app folder. `baseline` is `null` without
+  a baseline.
+
+Mortise has no NEON parser. It reads the two files in one form each, and reads nothing in part:
+
+- A baseline in the form that `phpstan analyse --generate-baseline` writes: `parameters`,
+  `ignoreErrors`, and entries with `message` or `rawMessage`, `identifier`, `count` and `path`. An
+  empty file is an empty baseline. Any other line gives a warning with its number and a `null`
+  `baseline`: an entry written by hand without a `count`, a key after the list, a baseline in PHP.
+- The `includes` of the config as a list with one file on each line, each after `-`. A list between
+  `[` and `]` gives a warning and a `null` `baseline`. The rest of the config is not read.
+
+A path that a file of the app holds, `phpstan.report` of `mortise.json` or an include of the config,
+must be relative and stay inside the app folder. Mortise does not open another path: it gives a
+warning and a `null` count. Only `--phpstan` may name a file anywhere.
 
 A file counts for a module when it is in the folder of the module, counted from the app folder. A
 folder of the same name deeper in another path, such as under `vendor`, does not count. The report
@@ -291,7 +302,7 @@ Each document is a push document as `mortise push` writes it, with these values:
 | `environment` | `null` |
 | `backfill` | `{ "position": n, "of": m }`: document `n` of the `m` that the run sends, counted from the newest |
 | Coverage | None. The tests of a past commit did not run, so a report in the commit is not read |
-| `static_analysis` of a module | `errors` is `null`: PHPStan did not run on a past commit. `baseline` comes from the baseline of that commit. A baseline outside the app folder is not in the commit: it gives a warning and `null` |
+| `static_analysis` of a module | `errors` is `null`: PHPStan did not run on a past commit. `baseline` comes from the baseline of that commit |
 | `churn` of a module | The commits of the 30 days before that commit |
 
 The newest commit goes first, so a run that stops early keeps the most useful part.

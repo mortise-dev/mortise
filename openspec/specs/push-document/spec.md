@@ -114,23 +114,37 @@ The report SHALL be the one given for the read, else the one that `phpstan.repor
 - **WHEN** `mortise.json` sets `"phpstan": { "report": "build/phpstan.json" }` and no report is given
 - **THEN** the errors come from that file
 
-#### Scenario: An entry without a path or a count
-- **WHEN** a baseline entry has no `path`, or no `count`
-- **THEN** it adds nothing to any module
+### Requirement: A path from a file of the app stays inside the app folder
+A path that `phpstan.report` of `mortise.json` or an include of the config holds SHALL be relative and SHALL stay inside the app folder, also through a link. The core SHALL NOT open another path and SHALL give a fault for it. The check SHALL be made on the text of the path before any access to a disk or a network. A report given for the read MAY be anywhere.
+
+#### Scenario: A path that leads out
+- **WHEN** `mortise.json` names the report `../phpstan.json`, or the config includes `../team-baseline.neon`, an absolute path, or a path on a server
+- **THEN** the file is not opened, the snapshot has a fault that names the path as written, and that count is null for each module
+
+### Requirement: A baseline and a config are read in one form only
+The core SHALL read a baseline only in the form that `phpstan analyse --generate-baseline` writes, and an empty file as an empty baseline. It SHALL read only the `includes` of a config, as a list with one file on each line. Any other line of a baseline or of that list SHALL give a fault that names the line, and null `baseline` for each module. The core SHALL NOT read either file in part.
+
+#### Scenario: A baseline with another line
+- **WHEN** a baseline has an entry without a `count`, an entry between `{` and `}`, a value whose quotes do not end, or a key after the list
+- **THEN** the snapshot has a fault with the number of that line, and `baseline` is null for each module
+
+#### Scenario: An includes list in another form
+- **WHEN** the config sets `includes: [a.neon, b-baseline.neon]` or `includes: broken`
+- **THEN** the snapshot has a fault that names the config, `baseline` is null, and `phpstan-baseline.neon` does not stand in
 
 ### Requirement: A file of PHPStan that cannot be read gives a fault
-A report, a baseline or a `phpstan` object of `mortise.json` that cannot be read SHALL give a fault in the snapshot and SHALL NOT fail the read. A report that cannot be read SHALL give null `errors` for each module. A baseline that cannot be read, or that has an entry in a form the core does not read, SHALL give null `baseline` for each module, also when another baseline was read.
+A report, a baseline, a config or a `phpstan` object of `mortise.json` that cannot be read SHALL give a fault in the snapshot and SHALL NOT fail the read. A report that cannot be read SHALL give null `errors` for each module. A baseline or a config that cannot be read SHALL give null `baseline` for each module, also when another baseline was read. Only a regular file of at most 64 MiB SHALL be opened.
 
 #### Scenario: A report that is not JSON
 - **WHEN** the report given holds the text output of PHPStan
 - **THEN** the snapshot has a fault that names the file, each module has null `errors`, and `baseline` stays
 
-#### Scenario: A file that is no baseline, a config that cannot be read
-- **WHEN** a baseline is not empty and has no `ignoreErrors` list, or `phpstan.neon` is there and is not UTF-8
-- **THEN** the snapshot has a fault that names the file, `baseline` is null for each module, and no other config stands in
+#### Scenario: A config that cannot be read
+- **WHEN** `phpstan.neon` is there and is not UTF-8
+- **THEN** the snapshot has a fault that names the config, `baseline` is null for each module, and no other config stands in
 
-#### Scenario: A report that is no regular file
-- **WHEN** the report is a folder, a pipe or a device, or is larger than 64 MiB
+#### Scenario: A file that is no regular file
+- **WHEN** the report is a folder, a pipe or a device, or is larger than 64 MiB, or `phpstan-baseline.neon` is a folder
 - **THEN** it is not read, and the snapshot has a fault that names it
 
 #### Scenario: An included baseline that is not there
@@ -138,7 +152,7 @@ A report, a baseline or a `phpstan` object of `mortise.json` that cannot be read
 - **THEN** the snapshot has a fault that names the file, and `static_analysis` is null for each module
 
 ### Requirement: The static analysis needs no new schema version
-The schema SHALL describe `static_analysis` and SHALL NOT require it, and `SCHEMA_VERSION` SHALL stay 1. Each count SHALL be an integer from 0 to 4,294,967,295 or null.
+The schema SHALL describe `static_analysis` and SHALL NOT require it, and `SCHEMA_VERSION` SHALL stay 1. Each count SHALL be an integer from 0 to 4,294,967,295 or null. The schema SHALL refuse an object whose two counts are null.
 
 #### Scenario: A document without the member
 - **WHEN** `static_analysis` is removed from every module of the document of shop-api

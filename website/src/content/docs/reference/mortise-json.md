@@ -57,7 +57,7 @@ without a command.
 | `coverage.limit` | number, 0 to 100 | None: the **Coverage limit** of Settings, 50% until it is changed | A module covered less than this per cent is a warning |
 | `coverage.report` | string | None: the **Coverage report** of Settings, else `phpunit.xml` and the usual places | The clover report, relative to the app folder or absolute |
 | `phpstan` | object | None | What `mortise push` reads of PHPStan. The window and `mortise check` do not read it |
-| `phpstan.report` | string | None: no errors are sent | The report that `phpstan analyse --error-format=json` wrote, relative to the app folder or absolute. The flag `--phpstan` of [`mortise push`](/mortise/reference/command-line/#mortise-push) wins over it |
+| `phpstan.report` | string | None: no errors are sent | The report that `phpstan analyse --error-format=json` wrote, as a relative path inside the app folder. Another path is not opened. The flag `--phpstan` of [`mortise push`](/mortise/reference/command-line/#mortise-push) wins over it |
 
 A folder name matches the first part of the class name after the namespace of the module, ignoring
 case. `Contracts\PaymentGateway` is in the folder `Contracts`. A class directly in the namespace of

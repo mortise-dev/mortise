@@ -383,27 +383,28 @@ fn a_file_of_phpstan_that_cannot_be_read_gives_a_fault_and_no_count() {
     };
     assert_eq!(message, "it is not a file");
 
-    // A read of a past commit takes no baseline from outside the files of the commit.
-    let outside = tempfile::NamedTempFile::with_suffix("-baseline.neon").unwrap();
+    // A path that a file of the app holds is opened only inside the app folder.
     write(
-        "phpstan.neon",
-        &format!("includes:\n    - '{}'\n", outside.path().display()),
+        "mortise.json",
+        r#"{"phpstan": {"report": "../phpstan.json"}}"#,
     );
-    let past = ReadOptions {
-        static_analysis: StaticAnalysisRead::Baseline,
-        ..ReadOptions::default()
-    };
-    let read = read_app_cached(app, &Default::default(), &past, &mut ReadCache::default());
-    let read = read.unwrap();
-    let [StaticAnalysisFault::Baseline { message, .. }] = &read.static_analysis_faults[..] else {
-        panic!("{:?}", read.static_analysis_faults);
-    };
-    assert_eq!(message, "it is outside the app folder of the commit");
-    assert_eq!(static_analysis(&read, "Billing"), None);
-    // A push reads it: a baseline may live above the app, as in a repository of several apps.
+    write("phpstan.neon", "includes:\n    - ../team-baseline.neon\n");
     let read = read_as_push(app, None);
-    assert_eq!(read.static_analysis_faults, []);
-    assert_eq!(static_analysis(&read, "Billing"), Some((Some(3), Some(0))));
+    let inside = "it is not a relative path inside the app folder";
+    assert_eq!(
+        read.static_analysis_faults,
+        [
+            StaticAnalysisFault::Report {
+                file: "../phpstan.json".into(),
+                message: inside.into(),
+            },
+            StaticAnalysisFault::Baseline {
+                file: "../team-baseline.neon".into(),
+                message: inside.into(),
+            },
+        ]
+    );
+    assert_eq!(static_analysis(&read, "Billing"), None);
 
     // A `phpstan` that is no object names no report. A baseline that the config
     // includes and that is not there leaves no count at all: the member is null.
@@ -426,6 +427,11 @@ fn a_file_of_phpstan_that_cannot_be_read_gives_a_fault_and_no_count() {
         Value::Null
     );
     assert_valid(&document);
+    // The schema refuses an object without a count: the member is null then.
+    let mut document = document;
+    document["snapshot"]["modules"][0]["static_analysis"] =
+        json!({ "errors": null, "baseline": null });
+    assert!(validate(&document).is_err());
 }
 
 fn copy_dir(from: &Path, to: &Path) {
