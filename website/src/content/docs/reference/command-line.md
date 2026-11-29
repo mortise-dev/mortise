@@ -258,8 +258,19 @@ milliseconds. Mortise runs no tests. The report is the one given with `--junit`,
 - The member is `0` for a module without a test case in the report, and `null` for every module
   without a report. A report that cannot be read gives one warning on standard error and `null`,
   and the push goes on. So does a report that ends before its elements close, as when the tests
-  stopped while it was written: a sum without some of its tests would read as the whole. A path in `mortise.json` must be relative and stay inside the app folder, as
-  for `phpstan.report`.
+  stopped while it was written: a sum without some of its tests would read as the whole. A path in
+  `mortise.json` must be relative and stay inside the app folder, as for `phpstan.report`.
+
+The reader trusts a report that PHPUnit or Pest wrote. It is no XML validator. These known limits
+can give a wrong duration without a warning:
+
+- A test case with an attribute repeated, or an unquoted attribute after `file` and `time`, is read
+  by the first `file` and `time` it holds.
+- Text outside the root element, such as output of the test run written into the same file, is
+  ignored.
+- A PHPUnit path with `.php::` in a folder name, such as
+  `/tmp/cache.php::linux/Modules/Billing/tests/InvoiceTest.php`, is cut there as a Pest test name
+  would be, so that test counts nowhere.
 
 ### Schema of the push document
 
