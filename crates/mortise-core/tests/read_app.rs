@@ -330,6 +330,40 @@ fn the_coverage_of_mortise_json_wins_over_the_window_and_a_given_value_over_both
     )
     .unwrap_err();
     assert!(matches!(error, ReadError::CoverageReport { .. }), "{error}");
+
+    // Without coverage in `mortise.json`, the window's settings count for the window
+    // only. `mortise check` does not find cov.xml, so it checks no coverage.
+    std::fs::write(app.path().join("mortise.json"), "{}").unwrap();
+    let window = ReadOptions {
+        coverage_limit: 99,
+        coverage_report: Some("cov.xml".into()),
+        ..ReadOptions::default()
+    };
+    let snapshot = read(&window);
+    assert!(snapshot.findings.warnings() > 0);
+    assert_eq!(
+        snapshot.check_findings,
+        read(&ReadOptions::default()).findings
+    );
+    assert_eq!(snapshot.check_findings.warnings(), 0);
+    assert_eq!(snapshot.check_coverage_report, None);
+
+    // When the window names the report `mortise check` finds, it is read once.
+    std::fs::create_dir_all(app.path().join("build/coverage")).unwrap();
+    std::fs::rename(
+        app.path().join("cov.xml"),
+        app.path().join("build/coverage/clover.xml"),
+    )
+    .unwrap();
+    let snapshot = read(&ReadOptions {
+        coverage_report: Some("build/coverage/clover.xml".into()),
+        ..window
+    });
+    assert_eq!(snapshot.check_coverage_report, None);
+    assert_eq!(
+        snapshot.check_findings,
+        read(&ReadOptions::default()).findings
+    );
 }
 
 #[test]
@@ -696,8 +730,8 @@ fn recorded(name: &str) -> Vec<String> {
 #[test]
 fn finds_what_breaks_a_rule_or_a_check() {
     use mortise_core::{
-        Check, Detail, FindingState, PackageData, ReadCache, ReadOptions, Severity, Target, Todo,
-        document, read_app_cached,
+        Check, CheckExit, Detail, FindingState, Findings, PackageData, ReadCache, ReadOptions,
+        Severity, Target, Todo, document, read_app_cached,
     };
 
     // The user read the migration state of every module and checked the translations
@@ -715,6 +749,28 @@ fn finds_what_breaks_a_rule_or_a_check() {
     let app = read_app_cached(&root, &BTreeMap::new(), &options, &mut cache).unwrap();
     let findings = &app.findings;
     assert_eq!((findings.problems(), findings.warnings()), (2, 2));
+
+    // `mortise check` in this folder reads no package data, so it finds no
+    // translation warning: its findings are those of a read without it.
+    let check = &app.check_findings;
+    let plain = read_app_cached(&root, &BTreeMap::new(), &ReadOptions::default(), &mut cache);
+    assert_eq!(check, &plain.unwrap().findings);
+    assert_eq!((check.problems(), check.warnings()), (2, 1));
+    // A problem fails the check, unless `ci.fail` is off. A warning fails it only with
+    // `--fail-on warnings`.
+    assert_eq!(check.check_exit(true, false), CheckExit::Failed);
+    assert_eq!(check.check_exit(false, true), CheckExit::FailCiOff);
+    assert_eq!(
+        (CheckExit::Failed.code(), CheckExit::FailCiOff.code()),
+        (1, 0)
+    );
+    let warnings = Findings {
+        list: check.list[2..].to_vec(),
+        ..Findings::default()
+    };
+    assert_eq!(warnings.check_exit(true, false), CheckExit::Passed);
+    assert_eq!(warnings.check_exit(true, true), CheckExit::Failed);
+    assert_eq!(CheckExit::Passed.code(), 0);
 
     // A circle is counted once, on Checkout: the side with fewer files to change.
     let circle = &findings.list[0];

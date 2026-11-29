@@ -21,11 +21,9 @@ use std::process::ExitCode;
 use check::Format;
 use mortise_core::printable;
 
-/// No finding fails the check. For `push`: sent, or not sent for a reason that must not
-/// fail the build.
+/// `check` gives 0 or 1 from `mortise_core::CheckExit`. For `push`: sent, or not sent
+/// for a reason that must not fail the build.
 const PASSED: u8 = 0;
-/// A finding fails the check.
-const FAILED: u8 = 1;
 /// An unknown command or flag, a missing or wrong value, no token.
 const USAGE: u8 = 2;
 /// The folder cannot be read as an app.

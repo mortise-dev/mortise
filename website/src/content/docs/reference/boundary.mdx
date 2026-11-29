@@ -127,6 +127,8 @@ Titled "Rules for shop-api", with the note "kept in mortise.json in the app fold
 | **Other modules use only a module's public surface** | Turns the second rule on or off. Under it: "Accepted for 1 of 7 modules. For a module without one, these folders count:" and a field with the folders |
 | **A module uses only the modules of its list** | Turns the third rule on or off. It writes `rules.allowed-use.enabled` and keeps the lists. Under it: "3 of 5 modules have a list in mortise.json. A module without one is not checked." Without the key it is off and says "No module has a list yet. Write the lists in mortise.json, under allowed-use." The lists are edited in the file |
 | **Fail CI when a rule breaks** | On by default. Writes `ci.fail` in `mortise.json`. On, `mortise check` exits 1 when a rule breaks; off, it reports and exits 0 |
+| Line under the rules | What `mortise check` without flags gives in this folder: "mortise check exits 1 in this folder: 2 problems, 1 warning." With **Fail CI when a rule breaks** off and a problem, it ends "Fail CI is off." It counts without the findings from package data, and takes coverage from `mortise.json` only, as `mortise check` does |
+| **Copy command** | Copies `mortise check`, the command a CI step runs from the app folder |
 
 The first change of any of the four asks before Mortise creates `mortise.json`: "Create mortise.json in shop-api?" with **Create mortise.json**.
 If the file cannot be written: "The rules were not saved: …."

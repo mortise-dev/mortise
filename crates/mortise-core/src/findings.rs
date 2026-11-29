@@ -127,6 +127,27 @@ pub enum FindingState {
     Good,
 }
 
+/// What `mortise check` does with the findings of an app.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CheckExit {
+    /// No finding fails the check.
+    Passed,
+    /// A finding fails the check.
+    Failed,
+    /// A finding would fail the check, but `ci.fail` in `mortise.json` is off.
+    FailCiOff,
+}
+
+impl CheckExit {
+    /// The exit code of `mortise check`: 1 when it fails, else 0.
+    pub fn code(self) -> u8 {
+        match self {
+            CheckExit::Failed => 1,
+            CheckExit::Passed | CheckExit::FailCiOff => 0,
+        }
+    }
+}
+
 /// The findings of an app and the checks they came from.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Findings {
@@ -151,6 +172,17 @@ impl Findings {
             .iter()
             .filter(|finding| finding.severity == Severity::Warning)
             .count()
+    }
+
+    /// What `mortise check` does with these findings. A problem fails it, and so does a
+    /// warning when `fail_on_warnings`. `fail_ci` is `ci.fail` of `mortise.json`.
+    pub fn check_exit(&self, fail_ci: bool, fail_on_warnings: bool) -> CheckExit {
+        let fails = self.problems() > 0 || (fail_on_warnings && self.warnings() > 0);
+        match (fails, fail_ci) {
+            (false, _) => CheckExit::Passed,
+            (true, true) => CheckExit::Failed,
+            (true, false) => CheckExit::FailCiOff,
+        }
     }
 
     /// The findings counted on one module.

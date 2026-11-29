@@ -22,6 +22,31 @@ pub const FILTER_LINKS: &str = "Filter links";
 /// The name of the folders field of the second rule, for a screen reader. Not in the spec.
 pub const PUBLIC_FOLDERS: &str = "Folders that count as public";
 
+/// The command that the button under the rules copies. Not in the spec.
+pub const CHECK_COMMAND: &str = "mortise check";
+
+/// The exit code of `mortise check` without flags, under the rules. Not in the spec.
+/// `mortise check exits 1 in this folder: 4 problems, 1 warning.`
+pub fn check_exits(exit: mortise_core::CheckExit, problems: usize, warnings: usize) -> String {
+    let found = if problems + warnings == 0 {
+        "no findings".to_owned()
+    } else {
+        format!(
+            "{}, {}",
+            crate::strings::problems(problems),
+            crate::strings::warnings(warnings)
+        )
+    };
+    let line = format!(
+        "{CHECK_COMMAND} exits {} in this folder: {found}.",
+        exit.code()
+    );
+    match exit {
+        mortise_core::CheckExit::FailCiOff => format!("{line} Fail CI is off."),
+        _ => line,
+    }
+}
+
 /// `Used by, 2`
 pub fn used_by_count(n: usize) -> String {
     format!("Used by, {n}")

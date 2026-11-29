@@ -215,15 +215,19 @@ impl Worker {
     /// Mortise reads there, the whole modules folder, the folders of the statuses file
     /// and of the coverage report, and git's folder for a new commit or another branch.
     fn wanted(&self) -> Vec<Watched> {
-        let (modules_dir, report) = match &*self.state.lock().expect("the state is never poisoned")
+        let (modules_dir, reports) = match &*self.state.lock().expect("the state is never poisoned")
         {
+            // The report of the window, and the one `mortise check` reads when it differs.
             LiveState::Ready(app) => (
                 app.layout.modules_dir.clone(),
                 app.coverage_report
                     .as_ref()
-                    .map(|report| report.path.clone()),
+                    .map(|report| report.path.clone())
+                    .into_iter()
+                    .chain(app.check_coverage_report.clone())
+                    .collect(),
             ),
-            _ => (self.root.join("Modules"), None),
+            _ => (self.root.join("Modules"), Vec::new()),
         };
         let mut wanted = vec![
             (self.root.clone(), RecursiveMode::NonRecursive),
@@ -248,7 +252,7 @@ impl Worker {
                 wanted.push((folder.to_owned(), RecursiveMode::NonRecursive));
             }
         }
-        if let Some(folder) = report.as_deref().and_then(Path::parent) {
+        for folder in reports.iter().filter_map(|report| report.parent()) {
             wanted.push((folder.to_owned(), RecursiveMode::NonRecursive));
         }
         wanted

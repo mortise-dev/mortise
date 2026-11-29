@@ -8,8 +8,8 @@ use std::io::Write;
 use std::path::PathBuf;
 
 use mortise_core::{
-    CoverageSettings, ReadCache, ReadError, ReadOptions, ReportLine, RulesSource, Severity,
-    printable, read_app_cached, report_lines, report_summary, report_text,
+    CheckExit, CoverageSettings, ReadCache, ReadError, ReadOptions, ReportLine, RulesSource,
+    Severity, printable, read_app_cached, report_lines, report_summary, report_text,
 };
 
 use crate::{say, strings};
@@ -78,7 +78,6 @@ pub(crate) fn run(options: &Options) -> u8 {
     }
 
     let findings = &app.findings;
-    let fails = findings.problems() > 0 || (options.fail_on_warnings && findings.warnings() > 0);
     let report = match options.format {
         Format::Json => {
             let mut json = serde_json::to_string_pretty(findings).expect("findings are plain data");
@@ -111,14 +110,11 @@ pub(crate) fn run(options: &Options) -> u8 {
         _ => {}
     }
 
-    match (fails, app.rules.fail_ci) {
-        (false, _) => crate::PASSED,
-        (true, true) => crate::FAILED,
-        (true, false) => {
-            say(strings::CI_FAIL_OFF);
-            crate::PASSED
-        }
+    let exit = findings.check_exit(app.rules.fail_ci, options.fail_on_warnings);
+    if exit == CheckExit::FailCiOff {
+        say(strings::CI_FAIL_OFF);
     }
+    exit.code()
 }
 
 /// `::error file=...,line=7,title=Public surface only::Checkout reads ...`

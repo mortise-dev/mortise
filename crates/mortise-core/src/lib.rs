@@ -47,8 +47,8 @@ pub use boundary::rules::{
 };
 pub use editor::{Editor, EditorError, editor_arguments, open_in_editor};
 pub use findings::{
-    Check, CheckResult, DEFAULT_COVERAGE_LIMIT, Detail, Finding, FindingState, Findings, Severity,
-    Todo,
+    Check, CheckExit, CheckResult, DEFAULT_COVERAGE_LIMIT, Detail, Finding, FindingState, Findings,
+    Severity, Todo,
 };
 #[cfg(feature = "run")]
 pub use generate::cache as catalog_cache;

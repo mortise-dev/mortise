@@ -77,6 +77,15 @@ pub struct AppSnapshot {
     pub unknown_rules: Vec<String>,
     /// What the rules and the checks on files found.
     pub findings: Findings,
+    /// What `mortise check` without flags finds in this folder. It leaves out what the
+    /// package said, and takes coverage from `mortise.json` and the flags of the read,
+    /// not from the settings of the window.
+    #[serde(default)]
+    pub check_findings: Findings,
+    /// The coverage report `mortise check` reads, when it is another file than
+    /// `coverage_report`. Absolute.
+    #[serde(default)]
+    pub check_coverage_report: Option<PathBuf>,
     /// A module covered less than this many per cent is a warning.
     pub coverage_limit: u8,
     /// What the package said in the reads the user started, from [`ReadOptions::package`].
@@ -424,12 +433,31 @@ pub fn read_app_cached(
         coverage_ignored,
         unknown_rules,
     } = rules::load_file(&root);
+    // `mortise check` without flags takes coverage from `mortise.json` only, never from
+    // the settings of the window.
+    let check_limit = options
+        .coverage_given
+        .limit
+        .or(in_file.limit)
+        .unwrap_or(DEFAULT_COVERAGE_LIMIT);
     let coverage_limit = options
         .coverage_given
         .limit
         .or(in_file.limit)
         .unwrap_or(options.coverage_limit);
 
+    // The report the user named, if it is there; else the one Mortise finds.
+    let resolve = |named: Option<&PathBuf>| {
+        named
+            .map(|path| root.join(path))
+            .filter(|path| path.is_file())
+            .or_else(|| clover::find_report(&root))
+    };
+    let parse = |path: PathBuf| {
+        let xml = std::fs::read(&path).ok()?;
+        Some((path, clover::read_report(&xml).0))
+    };
+    let named = in_file.report.as_ref().or(options.coverage_report.as_ref());
     // A report given for this read must be read; a fault is an error, not a fallback.
     let report = match &options.coverage_given.report {
         _ if options.no_coverage => None,
@@ -445,27 +473,32 @@ pub fn read_app_cached(
                 (_, Some(message)) => return Err(fault(message)),
             }
         }
-        // The report the user named, if it is there; else the one Mortise finds.
-        None => in_file
-            .report
-            .as_ref()
-            .or(options.coverage_report.as_ref())
-            .map(|path| root.join(path))
-            .filter(|path| path.is_file())
-            .or_else(|| clover::find_report(&root))
-            .and_then(|path| {
-                let xml = std::fs::read(&path).ok()?;
-                Some((path, clover::read_report(&xml).0))
-            }),
+        None => resolve(named).and_then(parse),
     };
+    // The report of `mortise check` can differ only when the window named one and
+    // `mortise.json` names none. It is read only when it is another file.
+    let check_report = match &options.coverage_report {
+        Some(_)
+            if !options.no_coverage
+                && options.coverage_given.report.is_none()
+                && in_file.report.is_none() =>
+        {
+            let path = resolve(None);
+            (path != resolve(named)).then(|| path.and_then(parse))
+        }
+        _ => None,
+    };
+    let check_coverage_report = check_report
+        .as_ref()
+        .and_then(|check_report| check_report.as_ref().map(|(path, _)| path.clone()));
     let (report_path, report) = report.unzip();
-    let coverage_of = |folder: &str| -> Option<Coverage> {
+    let coverage_of = |report: Option<&Vec<clover::FileCoverage>>, folder: &str| {
         // The report has the paths of the machine that ran the tests, so only the
         // part from the modules folder on can be compared.
         let inside = format!("/{folder}/");
         let at_start = format!("{folder}/");
         let mut total: Option<Coverage> = None;
-        for file in report.as_ref()? {
+        for file in report? {
             if file.path.contains(&inside) || file.path.starts_with(&at_start) {
                 total.get_or_insert_default().add(file.coverage);
             }
@@ -541,7 +574,7 @@ pub fn read_app_cached(
             kinds: module.scan.kinds,
             commands: module.scan.commands.into_iter().collect(),
             tests: module.scan.tests,
-            coverage: coverage_of(folder),
+            coverage: coverage_of(report.as_ref(), folder),
             churn: churn.get(folder).copied(),
             uncommitted,
         })
@@ -559,6 +592,44 @@ pub fn read_app_cached(
         coverage_limit,
         package: &options.package,
     });
+    // The findings of `mortise check` without flags in this folder: without what the
+    // package said, and with the coverage of `mortise.json`.
+    let check_modules: Option<Vec<Module>> = check_report.as_ref().map(|check_report| {
+        let files = check_report.as_ref().map(|(_, files)| files);
+        modules
+            .iter()
+            .zip(&folders)
+            .map(|(module, folder)| Module {
+                coverage: coverage_of(files, folder),
+                ..module.clone()
+            })
+            .collect()
+    });
+    let check_findings = if check_report.is_none()
+        && check_limit == coverage_limit
+        && options.package.translations.is_none()
+    {
+        Findings {
+            todo: Vec::new(),
+            ..findings.clone()
+        }
+    } else {
+        findings::find(&Subject {
+            root: &root,
+            modules: check_modules.as_deref().unwrap_or(&modules),
+            links: &links,
+            cycles: &cycles,
+            rules: &rules,
+            status_entries: &status_entries,
+            statuses_file: &shown(&root, &layout.statuses_file),
+            has_coverage_report: match &check_report {
+                Some(check_report) => check_report.is_some(),
+                None => report_path.is_some(),
+            },
+            coverage_limit: check_limit,
+            package: &PackageData::default(),
+        })
+    };
 
     let package_data = options.package.with_tables(&modules);
     let (app_url, app_env) = read_env(&root);
@@ -590,6 +661,8 @@ pub fn read_app_cached(
         coverage_ignored,
         unknown_rules,
         findings,
+        check_findings,
+        check_coverage_report,
         coverage_limit,
         package_data,
         root,

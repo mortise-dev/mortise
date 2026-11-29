@@ -162,6 +162,8 @@ pub fn push_document(app: AppSnapshot, context: PushContext) -> PushDocument {
         coverage_ignored,
         unknown_rules: _,
         findings,
+        check_findings: _,
+        check_coverage_report: _,
         coverage_limit,
         package_data: _,
     } = app;

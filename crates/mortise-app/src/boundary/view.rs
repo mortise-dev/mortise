@@ -1412,6 +1412,16 @@ impl View<'_> {
             strings::lists_for(with_list, self.app.modules.len())
         };
         let lists_hint = draw::galley_wrapped(ui, &lists, ty::SECONDARY, pal.ink_2, hint_w);
+        // Under the last switch: what `mortise check` without flags gives in this folder.
+        let check = &self.app.check_findings;
+        let exit = check.check_exit(rules.fail_ci, false);
+        let exits = strings::check_exits(exit, check.problems(), check.warnings());
+        let exits_hint = draw::galley_wrapped(ui, &exits, ty::SECONDARY, pal.ink_2, hint_w);
+        let copy = Button {
+            label: crate::strings::COPY_COMMAND,
+            small: true,
+            ..Default::default()
+        };
         let title = strings::rules_for(self.name);
         let height = 41.0
             + draw::box_head_extra(ui, width, &title, strings::RULES_KEPT)
@@ -1427,6 +1437,9 @@ impl View<'_> {
             + lists_hint.size().y
             + 8.0
             + 24.0
+            + exits_hint.size().y
+            + 6.0
+            + copy.height()
             + 12.0;
         let rect = Rect::from_min_size(min, vec2(width, height));
         let mut y = draw::box_head(ui, pal, rect, &title, strings::RULES_KEPT);
@@ -1544,6 +1557,19 @@ impl View<'_> {
                     fail_ci: !rules.fail_ci,
                     ..rules.clone()
                 },
+            });
+        }
+        y = row.rect.bottom();
+        let exits_rect = draw::paint_galley(ui, pos2(x + indent, y), Align2::LEFT_TOP, exits_hint);
+        draw::announce(ui, exits_rect, Role::Label, &exits);
+        y = exits_rect.bottom() + 6.0;
+        if copy
+            .show(ui, pal, pos2(x + indent, y), self.keyboard)
+            .clicked()
+        {
+            *action = Some(WorkAction::Copy {
+                text: strings::CHECK_COMMAND.to_owned(),
+                said: crate::strings::COPIED_COMMAND,
             });
         }
         rect.bottom()

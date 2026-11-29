@@ -327,6 +327,20 @@ fn other_options_are_read_with_at_once() {
     });
     assert_eq!(app.coverage().unwrap().percent(), Some(10));
     assert_eq!(app.findings.warnings(), 1);
+    // `mortise check` still reads the report it finds, at the default limit, and a
+    // new one there is seen too.
+    let found = opened.root.join("build/coverage/clover.xml");
+    assert_eq!(app.check_coverage_report.as_deref(), Some(found.as_path()));
+    assert_eq!(app.check_findings.warnings(), 1);
+    opened.start_watching();
+    std::fs::write(
+        &found,
+        r#"<coverage><project><file name="/x/Modules/Users/app/A.php"><metrics statements="10" coveredstatements="10"/></file></project></coverage>"#,
+    )
+    .unwrap();
+    opened.wait_for("the new report of mortise check", |app| {
+        app.check_findings.warnings() == 0
+    });
 
     // A migration state is kept in the snapshot, with the tables its ran migrations create.
     let billing = ModuleMigrations {
