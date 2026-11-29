@@ -1,4 +1,5 @@
-//! What git knows about an app: the branch, and how often each module changed.
+//! What git knows about an app: the branch, how often each module changed, and which
+//! modules changed in the same commits.
 //!
 //! Mortise runs the `git` program and only reads. Without git, or outside a
 //! repository, this data is absent and nothing else is affected.
@@ -37,6 +38,28 @@ pub struct Churn {
     /// When the folder was last touched by a commit, in seconds since 1970.
     /// `None` when no commit ever touched it.
     pub last_commit: Option<i64>,
+}
+
+/// A commit that touches more modules than this counts for no pair of modules: it is a
+/// change across the app, such as a rename or a run of a code style tool.
+const MAX_MODULES_TOGETHER: usize = 10;
+
+/// Two modules that changed in the same commits.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CoChange {
+    /// The names of the two modules, the first before the second in byte order.
+    pub modules: [String; 2],
+    /// Commits of the last [`CHURN_DAYS`] days that touched a file of both modules.
+    pub commits: u32,
+}
+
+/// What the commits of [`CHURN_DAYS`] days say about the modules of an app.
+#[derive(Debug, Default)]
+pub(crate) struct History {
+    /// The churn of each folder.
+    pub churn: BTreeMap<String, Churn>,
+    /// Every pair of modules with a commit that touched both, sorted by the names.
+    pub co_changes: Vec<CoChange>,
 }
 
 /// Git in `root` with `args`, set up so that it only reads.
@@ -184,27 +207,36 @@ pub(crate) fn read(root: &Path) -> Git {
     }
 }
 
-/// Counts the commits of the last [`CHURN_DAYS`] days for each folder, and finds
-/// when each was last touched. `folders` are paths relative to `root`, with `/`.
-pub(crate) fn churn(root: &Path, folders: &[String]) -> BTreeMap<String, Churn> {
+/// Counts the commits of the last [`CHURN_DAYS`] days for each folder, finds when each
+/// was last touched, and counts the commits that touched two modules. `folders` are
+/// paths relative to `root`, with `/`. `names` holds the module name of each folder.
+pub(crate) fn history(root: &Path, folders: &[String], names: &[&str]) -> History {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |now| now.as_secs() as i64);
-    churn_from(root, "HEAD", period_before(now), None, folders)
+    history_from(root, "HEAD", period_before(now), None, folders, names)
 }
 
-/// As [`churn`], as it was at `commit`, a full SHA committed at `time`: the commits of
+/// As [`history`], as it was at `commit`, a full SHA committed at `time`: the commits of
 /// the [`CHURN_DAYS`] days before it, in its own history.
 #[cfg(feature = "push")]
-pub(crate) fn churn_at(
+pub(crate) fn history_at(
     root: &Path,
     commit: &str,
     time: i64,
     folders: &[String],
-) -> BTreeMap<String, Churn> {
+    names: &[&str],
+) -> History {
     // An older commit can carry a later date, such as after a clock was set right. It is
     // not in the 30 days before this one.
-    churn_from(root, commit, period_before(time), Some(time), folders)
+    history_from(
+        root,
+        commit,
+        period_before(time),
+        Some(time),
+        folders,
+        names,
+    )
 }
 
 /// The start of the [`CHURN_DAYS`] days before `time`. Both are seconds since 1970.
@@ -226,21 +258,39 @@ const LOG_OF_FILES: [&str; 6] = [
     "--",
 ];
 
-/// The churn of `folders` in the history of `from`, counting the commits dated at
+/// Adds one commit that touched the modules `names` to the count of each pair of them.
+/// Two folders can carry one module name: that is one module here.
+fn count_together<'a>(pairs: &mut BTreeMap<[&'a str; 2], u32>, mut names: Vec<&'a str>) {
+    names.sort_unstable();
+    names.dedup();
+    if names.len() > MAX_MODULES_TOGETHER {
+        return;
+    }
+    for (index, first) in names.iter().enumerate() {
+        for second in &names[index + 1..] {
+            *pairs.entry([first, second]).or_default() += 1;
+        }
+    }
+}
+
+/// The churn of `folders`, and the pairs of the modules `names` that changed together,
+/// in the history of `from`, counting the commits dated at
 /// `since` or later, in seconds since 1970. The date of every commit of the history is
 /// read: a commit dated before `since` does not hide older commits that are dated after
 /// it, such as after a clock was set right. With `until`, the history is that of a past
 /// commit, and no commit after that date counts.
-fn churn_from(
+fn history_from(
     root: &Path,
     from: &str,
     since: i64,
     until: Option<i64>,
     folders: &[String],
-) -> BTreeMap<String, Churn> {
+    names: &[&str],
+) -> History {
     let mut churn: BTreeMap<String, Churn> = BTreeMap::new();
+    let mut together: BTreeMap<[&str; 2], u32> = BTreeMap::new();
     if folders.is_empty() {
-        return churn;
+        return History::default();
     }
 
     // A past commit is counted in its own history, not in one that stands in for it.
@@ -294,23 +344,25 @@ fn churn_from(
         else {
             continue;
         };
-        let mut touched: Vec<&String> = lines
+        let mut touched: Vec<usize> = lines
             .filter(|file| !file.is_empty())
             .filter_map(|file| {
-                folders.iter().find(|folder| {
+                folders.iter().position(|folder| {
                     file.strip_prefix(folder.as_str())
                         .is_some_and(|rest| rest.starts_with('/'))
                 })
             })
             .collect();
-        touched.sort();
+        touched.sort_unstable();
         touched.dedup();
-        for folder in touched {
-            let entry = churn.entry(folder.clone()).or_default();
+        for folder in &touched {
+            let entry = churn.entry(folders[*folder].clone()).or_default();
             entry.commits += 1;
             // The commits come in no order of time.
             entry.last_commit = entry.last_commit.max(Some(time));
         }
+        let touched = touched.iter().filter_map(|folder| names.get(*folder));
+        count_together(&mut together, touched.copied().collect());
     }
 
     // A folder that was quiet in the window: when was it touched at all? As in the
@@ -334,7 +386,14 @@ fn churn_from(
             },
         );
     }
-    churn
+    let co_changes = together
+        .into_iter()
+        .map(|(modules, commits)| CoChange {
+            modules: modules.map(str::to_owned),
+            commits,
+        })
+        .collect();
+    History { churn, co_changes }
 }
 
 /// For each folder in `dirs`, the files git cannot restore: changed, staged,
@@ -417,4 +476,23 @@ pub(crate) fn uncommitted(root: &Path, dirs: &[PathBuf]) -> Vec<Option<u32>> {
         }
     }
     counts
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_commit_counts_for_each_pair_of_its_modules_unless_it_touches_more_than_ten() {
+        let names: Vec<String> = (0..11).map(|n| format!("Module{n:02}")).collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let mut pairs = BTreeMap::new();
+        // Two folders of one module name are one module.
+        count_together(&mut pairs, vec!["Checkout", "Billing", "Checkout"]);
+        count_together(&mut pairs, vec!["Billing"]);
+        count_together(&mut pairs, names.clone());
+        assert_eq!(pairs, BTreeMap::from([(["Billing", "Checkout"], 1)]));
+        count_together(&mut pairs, names[..10].to_vec());
+        assert_eq!(pairs.len(), 1 + 45);
+    }
 }

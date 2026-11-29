@@ -143,6 +143,17 @@ fn counts_the_commits_of_30_days_for_each_module() {
     // Quiet for 30 days: the last commit is still known, also on the merged branch.
     assert_eq!(churn("Billing").commits, 0);
     assert_eq!(days_since(churn("Billing").last_commit), 35);
+    // The commits of the 30 days that touched two modules, by the names of the pair.
+    let pairs = |app: &mortise_core::AppSnapshot| -> Vec<(String, u32)> {
+        let pairs = app.co_changes.as_ref().unwrap().iter();
+        pairs
+            .map(|pair| (pair.modules.join(" "), pair.commits))
+            .collect()
+    };
+    assert_eq!(
+        pairs(&app),
+        [("Catalog Users".into(), 1), ("Checkout Shipping".into(), 1)]
+    );
 
     // A clone without the trees of older commits downloads them for the count: a module
     // with commits does not read as quiet.
@@ -193,6 +204,7 @@ fn counts_the_commits_of_30_days_for_each_module() {
     );
     let billing = module("Billing").unwrap().churn.unwrap();
     assert_eq!((billing.commits, days_since(billing.last_commit)), (0, 90));
+    assert_eq!(pairs(&past), []);
     // The tests of a past commit did not run: the report in the fixture is not read.
     assert!(past.coverage_report.is_none());
     assert!(past.modules.iter().all(|module| module.coverage.is_none()));

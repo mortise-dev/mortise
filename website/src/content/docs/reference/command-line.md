@@ -125,9 +125,10 @@ It sends no source code, nothing from `.env` and no absolute path. Paths are rel
 | `--repository <owner/name>` | Default: `GITHUB_REPOSITORY` |
 
 A flag wins over the environment. `app_path`, the app folder relative to the top of the git
-repository, and `shallow` always come from git. On a shallow clone the commits per module are left out,
-and the tool prints one notice: "shallow clone: commits per module are not sent. Set `fetch-depth: 0`
-on `actions/checkout`." It still sends the document and exits 0.
+repository, and `shallow` always come from git. On a shallow clone the commits per module and the
+pairs of modules that change together are left out, and the tool prints one notice: "shallow clone:
+commits per module are not sent. Set `fetch-depth: 0` on `actions/checkout`." It still sends the
+document and exits 0.
 
 `git.committed_at` is the committer date of the commit that the document names, in UTC, such as
 `2026-11-24T14:01:52Z`. It is `null` when the repository does not hold that commit. The author date
@@ -177,6 +178,15 @@ The member is `null` when both counts are.
 Mortise opens a regular file only, of at most 64 MiB. A report or a
 baseline that cannot be read gives one warning on standard error and a `null` count, and the push
 goes on.
+
+`snapshot.co_changes` lists the pairs of modules that change in the same commits, also when no link
+joins them. It counts the commits of the last 30 days that change a file in the folders of both
+modules, in the same read of the git history as `churn`. Each entry is
+`{ "modules": ["Billing", "Catalog"], "commits": 7, "linked": false }`. `linked` is `true` when one
+of the two modules uses the other. A pair with fewer than 3 commits is left out. A commit that changes
+more than 10 modules counts for no pair: it is a change across the app, such as a rename. The pairs
+with the most commits come first, and at most 100 are sent. The member is `null` on a shallow clone,
+and an empty list when no pair is left.
 
 ### Schema of the push document
 
@@ -304,6 +314,7 @@ Each document is a push document as `mortise push` writes it, with these values:
 | Coverage | None. The tests of a past commit did not run, so a report in the commit is not read |
 | `static_analysis` of a module | `errors` is `null`: PHPStan did not run on a past commit. `baseline` comes from the baseline of that commit |
 | `churn` of a module | The commits of the 30 days before that commit |
+| `snapshot.co_changes` | The pairs of the 30 days before that commit |
 
 The newest commit goes first, so a run that stops early keeps the most useful part.
 

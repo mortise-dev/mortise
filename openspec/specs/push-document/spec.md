@@ -13,7 +13,7 @@ Defines the push document: the one read of an app that `mortise push` sends to M
 - **THEN** `mortise-core` is built without the feature `push`
 
 ### Requirement: The projection keeps no machine detail
-The push document SHALL hold the snapshot of the app without `root`, `app_url`, `app_env`, `git` and `package_data`. Every path in it SHALL be relative to the app folder with `/` between parts, on every platform: the layout's folders, module folders, the coverage report, the file of each reference and the file or folder of each finding. `uncommitted` SHALL be null for every module. `churn` SHALL be null for every module when the clone is shallow.
+The push document SHALL hold the snapshot of the app without `root`, `app_url`, `app_env`, `git` and `package_data`. Every path in it SHALL be relative to the app folder with `/` between parts, on every platform: the layout's folders, module folders, the coverage report, the file of each reference and the file or folder of each finding. `uncommitted` SHALL be null for every module. `churn` SHALL be null for every module when the clone is shallow, and so SHALL `co_changes`.
 
 #### Scenario: A shallow clone
 - **WHEN** the document of shop-api is built with `git.shallow` true
@@ -152,6 +152,39 @@ The schema SHALL describe `static_analysis` and SHALL NOT require it, and `SCHEM
 
 #### Scenario: A document without the member
 - **WHEN** `static_analysis` is removed from every module of the document of shop-api
+- **THEN** the document is valid against `push-document-1.schema.json`
+
+### Requirement: The snapshot carries the pairs of modules that change together
+The snapshot SHALL carry the member `co_changes`: for each pair of modules, the commits of the 30 days of `churn` that change a file in the folders of both, from the git walk of `churn`. Each entry SHALL be `{ "modules": [a, b], "commits": n, "linked": bool }`, with the two names in byte order. `linked` SHALL be true when a link joins the two modules in either direction. The member SHALL be null when the clone is shallow or the folder is in no git repository.
+
+#### Scenario: Two modules without a link
+- **WHEN** 3 commits of the last 30 days change a file in Billing and a file in Catalog, and no link joins the two
+- **THEN** `co_changes` holds `{ "modules": ["Billing", "Catalog"], "commits": 3, "linked": false }`
+
+#### Scenario: A shallow clone
+- **WHEN** the document is built with `git.shallow` true
+- **THEN** `co_changes` is null
+
+### Requirement: Only the pairs that say something are sent
+A commit that changes more than 10 modules SHALL count for no pair. Two folders that carry one module name SHALL count as one module. A pair with fewer than 3 commits SHALL be left out. The pairs SHALL be sorted by commits, most first, then by the names, and only the first 100 SHALL be sent. The member SHALL be an empty list when no pair is left.
+
+#### Scenario: A pair below the minimum
+- **WHEN** 2 commits change two modules together
+- **THEN** `co_changes` does not hold the pair
+
+#### Scenario: A commit across the app
+- **WHEN** a commit changes a file in 11 modules
+- **THEN** it counts for no pair
+
+#### Scenario: More than 100 pairs
+- **WHEN** 150 pairs have 3 commits or more
+- **THEN** `co_changes` holds the 100 pairs with the most commits
+
+### Requirement: The pairs of modules need no new schema version
+The schema SHALL describe `snapshot.co_changes` as a list of at most 100 entries or null, and SHALL NOT require it. An entry SHALL require `modules`, two different names, `commits`, an integer of at least 1, and the boolean `linked`. `SCHEMA_VERSION` SHALL stay 1 and the `$id` SHALL NOT change.
+
+#### Scenario: A document without the member
+- **WHEN** `co_changes` is removed from the snapshot of the document of shop-api
 - **THEN** the document is valid against `push-document-1.schema.json`
 
 ### Requirement: The schema describes and bounds the rule allowed use

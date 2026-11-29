@@ -32,6 +32,10 @@ const MAX_REFERENCES: usize = 100_000;
 const MAX_FINDINGS: usize = 50_000;
 /// The most public classes of one module that the cloud takes.
 const MAX_PUBLIC_CLASSES: usize = 1_000;
+/// A pair of modules is sent when at least this many commits changed both.
+const MIN_CO_CHANGE_COMMITS: u32 = 3;
+/// The most pairs of modules that changed together. The pairs with the most commits stay.
+const MAX_CO_CHANGES: usize = 100;
 /// The longest path or class name, in characters.
 pub const MAX_TEXT: usize = 1_024;
 /// The most lists of the rule allowed use, and the most entries of one list.
@@ -86,7 +90,8 @@ pub struct PushGit {
     /// The tip of the base branch that the merge commit was made with.
     pub base_commit: Option<String>,
     pub pull_request: Option<u64>,
-    /// True when the clone was shallow. Churn is then left out.
+    /// True when the clone was shallow. Churn and the pairs of modules that changed
+    /// together are then left out.
     pub shallow: bool,
     /// The committer date of `commit`, RFC 3339 in UTC. `None` when git gives none.
     pub committed_at: Option<String>,
@@ -145,6 +150,20 @@ pub struct PushSnapshot {
     pub coverage_ignored: Option<String>,
     pub findings: Findings,
     pub coverage_limit: u8,
+    /// The pairs of modules that changed in the same commits of 30 days, the most commits
+    /// first, then by the names. `None` when the clone was shallow or git gave no history.
+    pub co_changes: Option<Vec<PushCoChange>>,
+}
+
+/// Two modules that changed in the same commits.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PushCoChange {
+    /// The names of the two modules, the first before the second in byte order.
+    pub modules: [String; 2],
+    /// The commits that changed a file of both modules.
+    pub commits: u32,
+    /// True when a link joins the two modules, in either direction.
+    pub linked: bool,
 }
 
 /// Builds the push document of `app`.
@@ -164,6 +183,7 @@ pub fn push_document(app: AppSnapshot, context: PushContext) -> PushDocument {
         modules,
         coverage_report,
         git: _,
+        co_changes,
         links,
         cycles,
         rules,
@@ -231,6 +251,26 @@ pub fn push_document(app: AppSnapshot, context: PushContext) -> PushDocument {
             | Detail::MissingTranslations { .. } => {}
         }
     }
+    // Pairs from a shallow clone count only the commits it has.
+    let co_changes = co_changes.filter(|_| !shallow).map(|mut pairs| {
+        pairs.retain(|pair| pair.commits >= MIN_CO_CHANGE_COMMITS);
+        pairs.sort_by(|a, b| {
+            b.commits
+                .cmp(&a.commits)
+                .then_with(|| a.modules.cmp(&b.modules))
+        });
+        pairs.truncate(MAX_CO_CHANGES);
+        let pairs = pairs.into_iter().map(|pair| PushCoChange {
+            linked: links.iter().any(|link| {
+                let [first, second] = &pair.modules;
+                (&link.from == first && &link.to == second)
+                    || (&link.from == second && &link.to == first)
+            }),
+            modules: pair.modules,
+            commits: pair.commits,
+        });
+        pairs.collect()
+    });
     PushDocument {
         schema_version: SCHEMA_VERSION,
         generated_at: context.generated_at,
@@ -258,6 +298,7 @@ pub fn push_document(app: AppSnapshot, context: PushContext) -> PushDocument {
             coverage_ignored,
             findings,
             coverage_limit,
+            co_changes,
         },
     }
 }

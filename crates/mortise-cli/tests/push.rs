@@ -277,6 +277,7 @@ fn a_shallow_clone_is_sent_without_commits_per_module_and_says_so() {
     assert_eq!(document["git"]["shallow"], true);
     let modules = document["snapshot"]["modules"].as_array().unwrap();
     assert!(modules.iter().all(|module| module["churn"].is_null()));
+    assert!(document["snapshot"]["co_changes"].is_null());
 }
 
 #[test]

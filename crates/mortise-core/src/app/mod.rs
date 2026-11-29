@@ -12,7 +12,7 @@ use crate::findings::{self, DEFAULT_COVERAGE_LIMIT, Findings, Subject};
 use crate::modules::clover::{self, Coverage};
 use crate::modules::code::propose_codes;
 use crate::modules::composer::{Lock, Version};
-use crate::modules::git::{self, Git};
+use crate::modules::git::{self, CoChange, Git};
 use crate::modules::in_folder;
 use crate::modules::kind::Kinds;
 use crate::modules::layout::Layout;
@@ -136,6 +136,10 @@ pub struct AppSnapshot {
     /// The coverage report, when one was found.
     pub coverage_report: Option<CoverageReport>,
     pub git: Git,
+    /// The pairs of modules that changed in the same commits of the last 30 days, sorted
+    /// by the names. `None` when the folder is not in a git repository.
+    #[serde(default)]
+    pub co_changes: Option<Vec<CoChange>>,
     /// Which module uses which, by the name of the module that uses and then of the
     /// one that is used.
     pub links: Vec<Link>,
@@ -628,12 +632,15 @@ pub fn read_app_cached(
     drop(sources);
 
     let git = git::read(&root);
-    let (churn, uncommitted) = match git {
+    let (churn, co_changes, uncommitted) = match git {
         Git::Repository { .. } => {
             let dirs: Vec<PathBuf> = found.iter().map(|module| module.dir.clone()).collect();
-            (git::churn(&root, &folders), git::uncommitted(&root, &dirs))
+            let names: Vec<&str> = found.iter().map(|module| module.name.as_str()).collect();
+            let history = git::history(&root, &folders, &names);
+            let uncommitted = git::uncommitted(&root, &dirs);
+            (history.churn, Some(history.co_changes), uncommitted)
         }
-        _ => (BTreeMap::new(), vec![None; found.len()]),
+        _ => (BTreeMap::new(), None, vec![None; found.len()]),
     };
 
     let mut modules: Vec<Module> = found
@@ -747,6 +754,7 @@ pub fn read_app_cached(
             path,
         }),
         git,
+        co_changes,
         links,
         cycles,
         rules,

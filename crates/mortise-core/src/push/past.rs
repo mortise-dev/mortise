@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use crate::app::{AppSnapshot, ReadError, ReadOptions, lexical, read_app_cached, shown};
-use crate::modules::git::{churn_at, export, git, git_local};
+use crate::modules::git::{export, git, git_local, history_at};
 use crate::modules::layout::read_layout;
 use crate::modules::module::ReadCache;
 use crate::modules::phpstan::StaticAnalysisRead;
@@ -109,8 +109,8 @@ fn last_of_each_week(commits: impl Iterator<Item = PastCommit>, since: i64) -> V
 /// `app_path` its path from the top of the repository, as in
 /// [`Repository`](super::Repository).
 ///
-/// The snapshot has no coverage and no errors of PHPStan, and the churn of each module counts the 30 days before
-/// the commit. Its paths are in a temporary folder that is gone when this returns: make
+/// The snapshot has no coverage and no errors of PHPStan, and the churn of each module and the pairs of modules
+/// that changed together count the 30 days before the commit. Its paths are in a temporary folder that is gone when this returns: make
 /// the push document from it, which keeps no absolute path.
 ///
 /// A clone without file contents downloads the files of the app folder at this commit,
@@ -211,11 +211,13 @@ pub fn read_past_app(
         .iter()
         .map(|module| shown(&app.root, &module.dir))
         .collect();
-    let churn = churn_at(root, sha, commit.committed_at, &folders);
+    let names: Vec<&str> = app.modules.iter().map(|m| m.name.as_str()).collect();
+    let history = history_at(root, sha, commit.committed_at, &folders, &names);
     for (module, folder) in app.modules.iter_mut().zip(&folders) {
-        module.churn = churn.get(folder).copied();
+        module.churn = history.churn.get(folder).copied();
         module.uncommitted = None;
     }
+    app.co_changes = Some(history.co_changes);
     Ok(app)
 }
 
