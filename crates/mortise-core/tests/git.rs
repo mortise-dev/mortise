@@ -3,7 +3,10 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use mortise_core::{Git, PastCommit, PastError, read_app, read_past_app};
+use mortise_core::{
+    Git, PastCommit, PastError, ReadCache, ReadOptions, StaticAnalysisRead, read_app,
+    read_app_cached, read_past_app,
+};
 
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -310,6 +313,53 @@ fn an_app_in_a_subfolder_of_a_repository_is_counted_by_its_own_paths() {
     assert_eq!(billing.churn.unwrap().commits, 1);
     // Nothing is uncommitted yet.
     assert_eq!(users.uncommitted, Some(0));
+
+    // A PHPStan config that is a link counts in a past commit as in the checkout.
+    std::fs::rename(root.join("phpstan.neon"), root.join("phpstan.neon.dist")).unwrap();
+    git(&repository, 0, &["add", "-A"]);
+    let said = |args: &[&str], input: &str| {
+        let mut git = Command::new("git");
+        let git = git.arg("-C").arg(&repository).args(args);
+        let git = git.stdin(std::process::Stdio::piped());
+        let mut git = git.stdout(std::process::Stdio::piped()).spawn().unwrap();
+        std::io::Write::write_all(&mut git.stdin.take().unwrap(), input.as_bytes()).unwrap();
+        let output = git.wait_with_output().unwrap();
+        assert!(output.status.success());
+        String::from_utf8(output.stdout).unwrap().trim().to_owned()
+    };
+    let blob = said(&["hash-object", "-w", "--stdin"], "phpstan.neon.dist");
+    let entry = format!("120000,{blob},apps/shop-api/phpstan.neon");
+    git(
+        &repository,
+        0,
+        &["update-index", "--add", "--cacheinfo", &entry],
+    );
+    git(&repository, 0, &["commit", "-q", "-m", "linked config"]);
+    // With the settings of this computer, which Mortise reads too.
+    said(&["checkout", "--", "apps/shop-api/phpstan.neon"], "");
+    let options = ReadOptions {
+        static_analysis: StaticAnalysisRead::Baseline,
+        ..ReadOptions::default()
+    };
+    let cache = &mut ReadCache::default();
+    let pushed = read_app_cached(&root, &Default::default(), &options, cache).unwrap();
+    let found = said(&["log", "-1", "--format=%H %ct"], "");
+    let (sha, time) = found.split_once(' ').unwrap();
+    let linked = PastCommit {
+        commit: sha.to_owned(),
+        committed_at: time.parse().unwrap(),
+    };
+    let past = read_past_app(&root, "apps/shop-api", &linked).unwrap();
+    let baselines = |app: &mortise_core::AppSnapshot| -> Vec<Option<u32>> {
+        let modules = app.modules.iter();
+        modules
+            .map(|module| module.static_analysis.and_then(|counts| counts.baseline))
+            .collect()
+    };
+    assert_eq!(baselines(&past), baselines(&pushed));
+    if root.join("phpstan.neon").is_symlink() {
+        assert!(baselines(&pushed).iter().all(Option::is_none));
+    }
 
     // The app is below the top of the repository, so the prefix matters.
     touch(&root, "Modules/Users/app/Models/User.php");
