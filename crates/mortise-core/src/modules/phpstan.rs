@@ -69,19 +69,21 @@ fn text(path: &Path) -> String {
 }
 
 /// Sets the static analysis of each module of the app in `root`, and gives what could
-/// not be read. `in_file` is the `phpstan` object of `mortise.json`, or why it is ignored.
+/// not be read, and the report `mortise.json` names when [`inside_app`] takes it,
+/// absolute. `in_file` is the `phpstan` object of `mortise.json`, or why it is ignored.
 pub(crate) fn read(
     root: &Path,
     modules: &mut [Module],
     take: &StaticAnalysisRead,
     in_file: Result<PhpstanSettings, String>,
-) -> Vec<StaticAnalysisFault> {
+) -> (Vec<StaticAnalysisFault>, Option<PathBuf>) {
     let given = match take {
-        StaticAnalysisRead::Nothing => return Vec::new(),
+        StaticAnalysisRead::Nothing => return (Vec::new(), None),
         StaticAnalysisRead::Baseline => None,
         StaticAnalysisRead::All { report } => Some(report),
     };
     let mut faults = Vec::new();
+    let mut report_path = None;
 
     let report = given.and_then(|given| {
         let named = match in_file {
@@ -97,7 +99,12 @@ pub(crate) fn read(
                 let path = root.join(given);
                 (shown(root, &path), Ok(path))
             }
-            (None, Some(named)) => (text(&named), inside_app(root, &named)),
+            (None, Some(named)) => {
+                let path = inside_app(root, &named);
+                // A path that `inside_app` refuses is not given, so it is never watched.
+                report_path = path.as_ref().ok().cloned();
+                (text(&named), path)
+            }
             (None, None) => return None,
         };
         let files = path.and_then(|path| {
@@ -163,7 +170,7 @@ pub(crate) fn read(
         module.static_analysis =
             (errors.is_some() || baseline.is_some()).then_some(StaticAnalysis { errors, baseline });
     }
-    faults
+    (faults, report_path)
 }
 
 /// The messages of each file in a report that `phpstan analyse --error-format=json`

@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use mortise_core::{
     AppSnapshot, LiveApp, LiveState, ModuleMigrations, ModuleState, PackageData, RanMigration,
-    ReadError, ReadOptions,
+    ReadError, ReadOptions, StaticAnalysisRead,
 };
 
 fn fixture(name: &str) -> PathBuf {
@@ -293,6 +293,67 @@ fn a_new_coverage_report_is_seen() {
         })
     });
     assert_eq!(app.coverage().unwrap().percent(), Some(70));
+}
+
+#[test]
+fn a_new_phpstan_report_is_seen_wherever_it_is_in_the_app() {
+    let opened = open(BTreeMap::new());
+    // The report is in a folder that is not there yet: a file is in its place.
+    std::fs::create_dir_all(opened.root.join("storage")).unwrap();
+    let folder = opened.root.join("storage/analysis");
+    std::fs::write(&folder, "").unwrap();
+    std::fs::write(
+        opened.root.join("mortise.json"),
+        r#"{"phpstan":{"report":"storage/analysis/phpstan.json"}}"#,
+    )
+    .unwrap();
+    opened.live.set_options(ReadOptions {
+        static_analysis: StaticAnalysisRead::All { report: None },
+        ..ReadOptions::default()
+    });
+    let app = opened.wait_for("the report named", |app| {
+        app.static_analysis_report
+            .as_ref()
+            .is_some_and(|report| report.ends_with("storage/analysis/phpstan.json"))
+    });
+    assert!(app.modules.iter().all(|module| {
+        module
+            .static_analysis
+            .is_none_or(|figures| figures.errors.is_none())
+    }));
+    opened.start_watching();
+
+    let report = |errors: usize| {
+        let messages = vec![r#"{"message":"x","line":1}"#; errors].join(",");
+        std::fs::write(
+            folder.join("phpstan.json"),
+            format!(
+                r#"{{"files":{{"Modules/Users/app/A.php":{{"errors":{errors},"messages":[{messages}]}}}}}}"#
+            ),
+        )
+        .unwrap();
+    };
+    // `fs::write` truncates first, so a read can see a broken report for a moment: keep waiting.
+    let errors_of_users = |errors| {
+        move |app: &AppSnapshot| {
+            app.modules.iter().any(|module| {
+                module.name == "Users"
+                    && module.static_analysis.and_then(|figures| figures.errors) == Some(errors)
+            })
+        }
+    };
+    std::fs::remove_file(&folder).unwrap();
+    std::fs::create_dir(&folder).unwrap();
+    report(2);
+    opened.wait_for("the errors of Users", errors_of_users(2));
+
+    // The folder goes and comes back with a new report, and the report changes again.
+    std::fs::remove_dir_all(&folder).unwrap();
+    std::fs::create_dir(&folder).unwrap();
+    report(3);
+    opened.wait_for("the errors in the new folder", errors_of_users(3));
+    report(1);
+    opened.wait_for("a later change in the new folder", errors_of_users(1));
 }
 
 #[test]

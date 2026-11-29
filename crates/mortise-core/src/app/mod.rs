@@ -179,6 +179,11 @@ pub struct AppSnapshot {
     /// static analysis.
     #[serde(default)]
     pub static_analysis_faults: Vec<StaticAnalysisFault>,
+    /// The PHPStan report that `mortise.json` names, also when it is not there yet or
+    /// cannot be read. Absolute. `None` for a path outside the app folder or through a
+    /// link, and for a report given to the read. The window watches it.
+    #[serde(default)]
+    pub static_analysis_report: Option<PathBuf>,
     /// The keys under `rules` in `mortise.json` that this version does not know, so that
     /// a newer version may report more.
     #[serde(default)]
@@ -702,7 +707,7 @@ pub fn read_app_cached(
             },
         )
         .collect();
-    let static_analysis_faults = phpstan::read(
+    let (static_analysis_faults, static_analysis_report) = phpstan::read(
         &root,
         &mut modules,
         &options.static_analysis,
@@ -796,6 +801,7 @@ pub fn read_app_cached(
         rules_source,
         coverage_ignored,
         static_analysis_faults,
+        static_analysis_report,
         unknown_rules,
         findings,
         check_findings,
