@@ -164,34 +164,26 @@ pub fn title_bar(
     draw::keycap(ui, pal, pos2(find.right() - 8.0, mid), &keys);
 
     // Right: the current app, and before it the mark of presentation mode
-    // (deviation S89).
+    // (deviation S89). Both stay right of the palette entry: the name is cut first.
+    let tag = presenting.then(|| draw::galley(ui, strings::PRESENTING, ty::SECONDARY, pal.ink_2));
+    let tag_w = tag
+        .as_ref()
+        .map_or(0.0, |galley| galley.size().x + 16.0 + 12.0);
     if let Some(app_name) = app_name {
-        right = draw::label(
-            ui,
-            pos2(right, mid),
-            Align2::RIGHT_CENTER,
-            app_name,
-            ty::SECONDARY,
-            pal.ink_2,
-        )
-        .left()
-            - 12.0;
+        let room = (right - (find.right() + 12.0) - tag_w).max(0.0);
+        let galley = draw::galley_elided(ui, app_name, ty::SECONDARY, pal.ink_2, room);
+        let name = draw::paint_galley(ui, pos2(right, mid), Align2::RIGHT_CENTER, galley);
+        draw::announce(ui, name, Role::Label, app_name);
+        right = name.left() - 12.0;
     }
-    if presenting {
-        let galley = draw::galley(ui, strings::PRESENTING, ty::SECONDARY, pal.ink_2);
+    if let Some(galley) = tag {
         let tag = Rect::from_min_size(
             pos2(right - galley.size().x - 16.0, mid - 10.0),
             vec2(galley.size().x + 16.0, 20.0),
         );
         draw::outlined(ui, tag, radius::CONTROL, pal.frame, pal.ink_2);
-        draw::label(
-            ui,
-            tag.center(),
-            Align2::CENTER_CENTER,
-            strings::PRESENTING,
-            ty::SECONDARY,
-            pal.ink_2,
-        );
+        draw::paint_galley(ui, tag.center(), Align2::CENTER_CENTER, galley);
+        draw::announce(ui, tag, Role::Label, strings::PRESENTING);
     }
     entry.clicked()
 }

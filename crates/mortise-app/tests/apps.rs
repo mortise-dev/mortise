@@ -491,9 +491,12 @@ fn the_rail_selects_apps_by_click_and_by_key() {
 fn presentation_mode_shows_only_the_open_app_on_the_rail() {
     let mut desk = Desk::new();
     let shop = desk.app("shop-api");
-    let crm = desk.app("crm");
-    desk.knows(&[(&shop, "SA"), (&crm, "CR")]);
+    let long = "international-marketplace-platform-of-the-northern-partners";
+    let other = desk.app(long);
+    desk.knows(&[(&shop, "SA"), (&other, "IM")]);
     desk.presenting = true;
+    // The narrowest window, with the controls on the right.
+    desk.size = vec2(960.0, 700.0);
     let mut harness = desk.start();
 
     // The title bar says the mode is on. The rail has one tile, the open app's.
@@ -517,10 +520,24 @@ fn presentation_mode_shows_only_the_open_app_on_the_rail() {
 
     // The keys still open the other app, which then is the only tile.
     harness.key_press_modifiers(COMMAND_ALT, Key::Num2);
-    wait_until(&mut harness, "crm is on screen", |app| {
+    wait_until(&mut harness, "the other app is on screen", |app| {
         app.current() == Some(1)
     });
-    assert_eq!(tiles(&harness), ["crm"]);
+    assert_eq!(tiles(&harness), [long]);
+    // A long name is cut, so the mark stays right of the palette entry.
+    // In the title bar.
+    let bar = |label: &str| {
+        harness
+            .get_all_by_label(label)
+            .map(|node| node.rect())
+            .find(|rect| rect.bottom() <= size::TITLEBAR_H)
+            .unwrap()
+    };
+    let entry = harness
+        .get_by_role_and_label(Role::Button, "Search or run a command")
+        .rect();
+    assert!(bar("Presentation mode").left() > entry.right());
+    assert!(bar(long).left() > bar("Presentation mode").right());
     // Both apps stay in the settings.
     assert_eq!(desk.saved().apps.len(), 2);
 }
