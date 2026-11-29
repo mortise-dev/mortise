@@ -6,6 +6,8 @@ use quick_xml::events::{BytesStart, Event};
 use quick_xml::{Reader, XmlVersion};
 use serde::{Deserialize, Serialize};
 
+use crate::app::{inside_app, read_regular};
+
 /// Covered and total statements.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Coverage {
@@ -36,13 +38,14 @@ pub(crate) struct FileCoverage {
 }
 
 /// Finds the clover report of an app: the file `phpunit.xml` names, or one of the
-/// places where such a report is usually written.
+/// places where such a report is usually written. Each is a path inside the app folder
+/// ([`inside_app`]): another `outputFile` is passed over as a file that is not there.
 pub(crate) fn find_report(root: &Path) -> Option<PathBuf> {
+    let inside = |path: &str| inside_app(root, Path::new(path)).ok();
     let configured = ["phpunit.xml", "phpunit.xml.dist"]
         .iter()
-        .filter_map(|name| std::fs::read(root.join(name)).ok())
-        .find_map(|xml| report_in_phpunit_config(&xml))
-        .map(|path| root.join(path));
+        .filter_map(|name| read_regular(&inside(name)?).ok())
+        .find_map(|xml| report_in_phpunit_config(&xml));
     let usual = [
         "build/coverage/clover.xml",
         "build/logs/clover.xml",
@@ -50,8 +53,10 @@ pub(crate) fn find_report(root: &Path) -> Option<PathBuf> {
         "clover.xml",
     ];
     configured
-        .into_iter()
-        .chain(usual.iter().map(|path| root.join(path)))
+        .iter()
+        .map(String::as_str)
+        .chain(usual)
+        .filter_map(inside)
         .find(|path| path.is_file())
 }
 

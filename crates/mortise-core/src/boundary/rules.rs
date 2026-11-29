@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::app::{inside_app, lexical};
 use crate::modules::phpstan::PhpstanSettings;
 
 /// The name of the rules file in the app folder.
@@ -76,7 +77,8 @@ pub struct CoverageSettings {
     /// A module covered less than this many per cent is a warning. 0 to 100.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limit: Option<u8>,
-    /// The clover report, relative to the app folder or absolute.
+    /// The clover report, relative to the app folder or absolute. From `mortise.json`, it
+    /// is relative and inside the app folder.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub report: Option<PathBuf>,
 }
@@ -472,7 +474,8 @@ pub(crate) struct RulesFile {
 }
 
 /// Reads `mortise.json` in `root`. A file whose `rules` or `ci` cannot be read gives the
-/// defaults for everything. A `coverage` that cannot be read is ignored on its own.
+/// defaults for everything. A `coverage` that cannot be read, or whose report is no path
+/// inside the app folder, is ignored on its own.
 pub(crate) fn load_file(root: &Path) -> RulesFile {
     let defaults = |source, unknown_rules| RulesFile {
         rules: Rules::default(),
@@ -506,11 +509,19 @@ pub(crate) fn load_file(root: &Path) -> RulesFile {
         Ok(rules) => rules,
         Err(message) => return defaults(RulesSource::Invalid(message), unknown_rules),
     };
-    let coverage =
-        section::<CoverageSettings>(&file, "coverage").and_then(|coverage| match coverage.limit {
-            Some(limit) if limit > 100 => Err(format!("coverage limit {limit} is over 100")),
-            _ => Ok(coverage),
-        });
+    let coverage = section::<CoverageSettings>(&file, "coverage").and_then(|mut coverage| {
+        if let Some(limit) = coverage.limit.filter(|limit| *limit > 100) {
+            return Err(format!("coverage limit {limit} is over 100"));
+        }
+        // The read opens the path that the check gives, without a `..`, not the one of
+        // the file. The reason names no path: it is printed and sent as it is.
+        if let Some(named) = &coverage.report {
+            let checked = inside_app(root, named)
+                .map_err(|reason| format!("the coverage report cannot be used: {reason}"))?;
+            coverage.report = checked.strip_prefix(lexical(root)).map(Path::to_owned).ok();
+        }
+        Ok(coverage)
+    });
     let (coverage, coverage_ignored) = match coverage {
         Ok(coverage) => (coverage, None),
         Err(message) => (CoverageSettings::default(), Some(message)),
@@ -817,6 +828,14 @@ mod tests {
         for (coverage, why) in [
             (r#"{"limit": 101}"#, "coverage limit 101 is over 100"),
             ("[70]", "coverage is not a JSON object"),
+            (
+                r#"{"limit": 70, "report": "../clover.xml"}"#,
+                "the coverage report cannot be used: it is not a relative path inside the app folder",
+            ),
+            (
+                r#"{"report": "/tmp/clover.xml"}"#,
+                "the coverage report cannot be used: it is not a relative path inside the app folder",
+            ),
         ] {
             std::fs::write(
                 &path,

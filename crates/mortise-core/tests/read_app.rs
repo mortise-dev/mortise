@@ -364,6 +364,86 @@ fn the_coverage_of_mortise_json_wins_over_the_window_and_a_given_value_over_both
         snapshot.check_findings,
         read(&ReadOptions::default()).findings
     );
+
+    // `phpunit.xml` names the report, when it is inside the app folder.
+    let phpunit = |output: &str| {
+        let xml = format!(
+            r#"<phpunit><coverage><report><clover outputFile="{output}"/></report></coverage></phpunit>"#
+        );
+        std::fs::write(app.path().join("phpunit.xml"), xml).unwrap();
+    };
+    let found = |snapshot: &mortise_core::AppSnapshot| {
+        let report = snapshot.coverage_report.as_ref()?;
+        Some(snapshot.path_shown(&report.path))
+    };
+    std::fs::create_dir(app.path().join("reports")).unwrap();
+    std::fs::rename(
+        app.path().join("build/coverage/clover.xml"),
+        app.path().join("reports/clover.xml"),
+    )
+    .unwrap();
+    phpunit("reports/clover.xml");
+    let default = ReadOptions::default();
+    assert_eq!(
+        found(&read(&default)).as_deref(),
+        Some("reports/clover.xml")
+    );
+
+    // A path that a file of the app gives and that is not inside the app folder is not
+    // opened: the report there is a clover report, and no read takes it.
+    let outside = tempfile::tempdir().unwrap();
+    let report = outside.path().join("clover.xml");
+    std::fs::rename(app.path().join("reports/clover.xml"), &report).unwrap();
+    phpunit(&report.to_string_lossy());
+    assert_eq!(found(&read(&default)), None);
+    std::fs::remove_file(app.path().join("phpunit.xml")).unwrap();
+
+    let in_file = serde_json::json!({"coverage": {"limit": 70, "report": report}});
+    std::fs::write(app.path().join("mortise.json"), in_file.to_string()).unwrap();
+    let snapshot = read(&default);
+    assert_eq!(found(&snapshot), None);
+    assert_eq!(
+        snapshot.coverage_ignored.as_deref(),
+        Some("the coverage report cannot be used: it is not a relative path inside the app folder")
+    );
+    // The window names any file: the user chose it.
+    let snapshot = read(&ReadOptions {
+        coverage_report: Some(report.clone()),
+        ..ReadOptions::default()
+    });
+    assert!(snapshot.coverage_report.is_some());
+
+    // A link in the app is not followed, in a usual place or named.
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&report, app.path().join("clover.xml")).unwrap();
+        std::fs::write(app.path().join("mortise.json"), "{}").unwrap();
+        assert_eq!(found(&read(&default)), None);
+        std::fs::write(
+            app.path().join("mortise.json"),
+            r#"{"coverage": {"report": "clover.xml"}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            read(&default).coverage_ignored.as_deref(),
+            Some("the coverage report cannot be used: it goes through a link")
+        );
+        // `link/..` is the parent of the target, where the report is.
+        std::fs::create_dir(outside.path().join("deep")).unwrap();
+        std::os::unix::fs::symlink(outside.path().join("deep"), app.path().join("link")).unwrap();
+        std::fs::write(
+            app.path().join("mortise.json"),
+            r#"{"coverage": {"report": "link/../clover.xml"}}"#,
+        )
+        .unwrap();
+        std::fs::remove_file(app.path().join("clover.xml")).unwrap();
+        let snapshot = read(&default);
+        assert_eq!(found(&snapshot), None);
+        assert_eq!(
+            snapshot.coverage_ignored.as_deref(),
+            Some("the coverage report cannot be used: it goes through a link")
+        );
+    }
 }
 
 #[test]
