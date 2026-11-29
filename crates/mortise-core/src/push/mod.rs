@@ -34,6 +34,12 @@ const MAX_FINDINGS: usize = 50_000;
 const MAX_PUBLIC_CLASSES: usize = 1_000;
 /// The longest path or class name, in characters.
 pub const MAX_TEXT: usize = 1_024;
+/// The most lists of the rule allowed use, and the most entries of one list.
+const MAX_ALLOWED_LISTS: usize = 2_000;
+const MAX_ALLOWED_ENTRIES: usize = 2_000;
+/// The longest name in the rule allowed use, in characters: a module with a list, or
+/// an entry of a list.
+pub const MAX_ALLOWED_NAME: usize = 255;
 /// The largest document, as JSON before compression, in bytes.
 const MAX_DOCUMENT_BYTES: usize = 16 * 1024 * 1024;
 /// The largest body as sent, after gzip, in bytes.
@@ -266,6 +272,8 @@ pub enum PushLimit {
     },
     /// A path, or a class name of a reference, longer than [`MAX_TEXT`] characters.
     TooLong { text: String },
+    /// A name in the rule allowed use longer than [`MAX_ALLOWED_NAME`] characters.
+    AllowedNameTooLong { name: String },
 }
 
 /// What a [`PushLimit::TooMany`] counts.
@@ -275,6 +283,10 @@ pub enum Counted {
     Links,
     References,
     Findings,
+    /// Lists of the rule allowed use.
+    AllowedLists,
+    /// Entries of the longest list of the rule allowed use.
+    AllowedEntries,
     /// Bytes of the JSON before compression.
     DocumentBytes,
     /// Bytes of the body as sent.
@@ -287,6 +299,16 @@ impl PushDocument {
     pub fn over_limit(&self) -> Option<PushLimit> {
         let snapshot = &self.snapshot;
         let references = snapshot.links.iter().map(|link| link.refs.len()).sum();
+        // Any string of `mortise.json` can be a name here, so the lists are bounded too.
+        let allowed = snapshot
+            .rules
+            .allowed_use
+            .as_ref()
+            .map(|rule| &rule.modules);
+        let allowed_lists = allowed.map_or(0, |lists| lists.len());
+        let allowed_entries = allowed
+            .and_then(|lists| lists.values().map(Vec::len).max())
+            .unwrap_or(0);
         let counts = [
             (Counted::Modules, snapshot.modules.len(), MAX_MODULES),
             (Counted::Links, snapshot.links.len(), MAX_LINKS),
@@ -295,6 +317,12 @@ impl PushDocument {
                 Counted::Findings,
                 snapshot.findings.list.len(),
                 MAX_FINDINGS,
+            ),
+            (Counted::AllowedLists, allowed_lists, MAX_ALLOWED_LISTS),
+            (
+                Counted::AllowedEntries,
+                allowed_entries,
+                MAX_ALLOWED_ENTRIES,
             ),
         ];
         if let Some((what, count, limit)) = counts.into_iter().find(|(_, n, max)| n > max) {
@@ -316,6 +344,14 @@ impl PushDocument {
                     Detail::SharedModuleName { folders } => folders.clone(),
                     _ => Vec::new(),
                 });
+        let long_name = allowed
+            .into_iter()
+            .flatten()
+            .flat_map(|(module, list)| std::iter::once(module).chain(list))
+            .find(|name| name.chars().count() > MAX_ALLOWED_NAME);
+        if let Some(name) = long_name {
+            return Some(PushLimit::AllowedNameTooLong { name: name.clone() });
+        }
         std::iter::once(self.app_path.clone())
             .chain(layout.into_iter().map(path))
             .chain(snapshot.modules.iter().map(|module| path(&module.dir)))

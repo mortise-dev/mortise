@@ -86,9 +86,9 @@ pub use palette::matcher::fuzzy;
 pub use palette::recent::{Ran, RecentRun, recent_runs};
 #[cfg(feature = "push")]
 pub use push::{
-    Counted, MAX_TEXT, PastCommit, PastError, PushBackfill, PushCi, PushContext, PushDocument,
-    PushGit, PushLimit, PushSnapshot, PushTool, Repository, SCHEMA_VERSION, byte_limit,
-    commit_time, push_document, read_past_app, read_repository, weekly_commits,
+    Counted, MAX_ALLOWED_NAME, MAX_TEXT, PastCommit, PastError, PushBackfill, PushCi, PushContext,
+    PushDocument, PushGit, PushLimit, PushSnapshot, PushTool, Repository, SCHEMA_VERSION,
+    byte_limit, commit_time, push_document, read_past_app, read_repository, weekly_commits,
 };
 pub use report::{
     ReportLine, module_report_text, printable, report_lines, report_summary, report_text,

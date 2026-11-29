@@ -11,7 +11,8 @@ use std::path::{Path, PathBuf};
 use mortise_core::Detail;
 
 use mortise_core::{
-    PushBackfill, PushCi, PushContext, PushGit, commit_time, push_document, read_app,
+    Counted, PushBackfill, PushCi, PushContext, PushGit, PushLimit, commit_time, push_document,
+    read_app,
 };
 use serde_json::{Value, json};
 
@@ -236,8 +237,15 @@ fn the_rule_allowed_use_needs_no_new_schema_version() {
     assert_valid(&value);
     let snapshot = &value["snapshot"];
     assert_eq!(
-        snapshot["rules"]["allowed_use"]["modules"]["Audit"],
-        json!([])
+        snapshot["rules"]["allowed_use"],
+        json!({
+            "enabled": true,
+            "modules": {
+                "Audit": [],
+                "History": ["Audit", "Billing", "Reports"],
+                "Legacy": []
+            }
+        })
     );
     assert_eq!(
         snapshot["findings"]["list"][0],
@@ -248,6 +256,58 @@ fn the_rule_allowed_use_needs_no_new_schema_version() {
             "detail": { "OutsideAllowedUse": { "of": "Billing", "files": 2 } }
         })
     );
+
+    // The schema describes the member: a wrong type or a value over a limit is refused,
+    // and the core reports each limit before a push. A name that is no module stays valid.
+    let with = |allowed_use: Value| {
+        let mut value = value.clone();
+        value["snapshot"]["rules"]["allowed_use"] = allowed_use.clone();
+        let mut document = document.clone();
+        // A wrong type has no place in the core's type.
+        document.snapshot.rules.allowed_use = serde_json::from_value(allowed_use).ok();
+        (validate(&value), document.over_limit())
+    };
+    let lists = |modules: Value| with(json!({ "enabled": true, "modules": modules }));
+    let numbered = |count: usize| (0..count).map(|n| format!("Module{n}"));
+    let (long, longest) = ("a".repeat(256), "é".repeat(255));
+
+    assert_eq!(
+        lists(json!({ "": [""], "Nowhere": [longest] })),
+        (Ok(()), None)
+    );
+    for wrong in [
+        json!({ "enabled": "yes", "modules": {} }),
+        json!({ "enabled": true, "modules": [] }),
+        json!({ "enabled": true, "modules": { "Audit": [1] } }),
+        json!({ "enabled": true }),
+        Value::Null,
+    ] {
+        assert!(with(wrong.clone()).0.is_err(), "{wrong} is valid");
+    }
+    let too_many = |what| {
+        Some(PushLimit::TooMany {
+            what,
+            count: 2_001,
+            limit: 2_000,
+        })
+    };
+    let too_long = Some(PushLimit::AllowedNameTooLong { name: long.clone() });
+    let entries: Vec<String> = numbered(2_001).collect();
+    let many: serde_json::Map<String, Value> =
+        numbered(2_001).map(|name| (name, json!([]))).collect();
+    for (modules, limit) in [
+        (
+            json!({ "Audit": entries }),
+            too_many(Counted::AllowedEntries),
+        ),
+        (Value::Object(many), too_many(Counted::AllowedLists)),
+        (json!({ long.as_str(): [] }), too_long.clone()),
+        (json!({ "Audit": [long.as_str()] }), too_long),
+    ] {
+        let (valid, over) = lists(modules);
+        assert!(valid.is_err(), "{limit:?} is valid");
+        assert_eq!(over, limit);
+    }
 }
 
 fn copy_dir(from: &Path, to: &Path) {
