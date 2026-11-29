@@ -111,7 +111,7 @@ The report SHALL be the one given for the read, else the one that `phpstan.repor
 - **THEN** the errors come from that file
 
 ### Requirement: A path from a file of the app stays inside the app folder
-A path that `phpstan.report` of `mortise.json` or an include of the config holds SHALL be relative and SHALL stay inside the app folder, also through a link. The core SHALL NOT open another path and SHALL give a fault for it. The check SHALL be made on the text of the path before any access to a disk or a network. A report given for the read MAY be anywhere.
+A path that `phpstan.report` of `mortise.json` or an include of the config holds SHALL be relative, SHALL stay inside the app folder and SHALL pass through no link. A link SHALL NOT be followed to judge it. The core SHALL NOT open another path and SHALL give a fault for it. The check SHALL be made on the text of the path before any access to a disk or a network. A report given for the read MAY be anywhere.
 
 #### Scenario: A path that leads out
 - **WHEN** `mortise.json` names the report `../phpstan.json`, or the config includes `../team-baseline.neon`, an absolute path, or a path on a server

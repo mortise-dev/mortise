@@ -17,11 +17,29 @@ Defines the keys of `mortise.json` beyond the rules: whether a broken rule fails
 - **THEN** CI fails on a problem
 
 ### Requirement: The coverage object of mortise.json
-`mortise.json` SHALL accept an optional `coverage` object with an optional `limit` (0 to 100) and an optional `report` (a path relative to the app folder, or absolute). A `coverage` that cannot be read, or a limit over 100, SHALL be ignored on its own: the rules and `ci` stay as read, and the window says the coverage block is ignored.
+`mortise.json` SHALL accept an optional `coverage` object with an optional `limit` (0 to 100) and an optional `report`: a relative path inside the app folder that passes through no link, judged as text before any file is asked for. A `coverage` that cannot be read, a limit over 100, or another `report`, SHALL be ignored on its own: the rules and `ci` stay as read, and the window says the coverage block is ignored.
 
 #### Scenario: A limit over 100
 - **WHEN** `mortise.json` sets custom rules and `"coverage": { "limit": 101 }`
 - **THEN** the custom rules apply, the coverage comes from the settings, and a save keeps the rules and the coverage block
+
+#### Scenario: A report outside the app folder
+- **WHEN** `mortise.json` holds `"coverage": { "limit": 70, "report": "../clover.xml" }`
+- **THEN** the coverage block is ignored with the reason, the limit comes from the settings, and the report is the one Mortise finds
+
+### Requirement: The report that phpunit.xml names
+A read without a named report SHALL take the `outputFile` of `<coverage><report><clover>` in `phpunit.xml`, else in `phpunit.xml.dist`, only when it is a relative path inside the app folder that passes through no link. Another `outputFile` SHALL be skipped as if the file were not there, and the read SHALL look in the usual places.
+
+#### Scenario: An outputFile outside the app folder
+- **WHEN** `phpunit.xml` names `outputFile="/tmp/clover.xml"` and `build/coverage/clover.xml` exists
+- **THEN** the report is `build/coverage/clover.xml`
+
+### Requirement: A report of the app is a regular file
+A report that a file of the app names, or that Mortise finds in a usual place, SHALL be read only when it is a regular file of at most 64 MiB that is reached through no link. A report given with `--coverage` SHALL be read as it is.
+
+#### Scenario: A usual place that is a link
+- **WHEN** `clover.xml` in the app folder is a link to a clover report outside the app folder
+- **THEN** the snapshot has no coverage report
 
 ### Requirement: The phpstan object of mortise.json
 `mortise.json` SHALL accept an optional `phpstan` object with an optional `report`: the JSON report of PHPStan, as a relative path inside the app folder. Only a read that takes the static analysis SHALL look at it. A `phpstan` that cannot be read SHALL be ignored on its own: the rules, `ci` and `coverage` stay as read. Saving the rules from the window SHALL keep the object as it is.

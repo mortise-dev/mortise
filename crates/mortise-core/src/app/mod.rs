@@ -49,13 +49,14 @@ pub(crate) fn read_regular(path: &Path) -> std::io::Result<Vec<u8>> {
 }
 
 /// The file in the app in `root` that `named` stands for, a path that a file of the
-/// repository holds. It must be relative and stay inside the app folder, also through a
+/// repository holds. It must be relative, stay inside the app folder and pass through no
 /// link. The error is the reason, as text for a fault.
 ///
 /// The form of the path is checked on its text, before any access to a disk or a
 /// network: on Windows a path on a server, on a drive or from the root, in any spelling,
-/// and the name of a device are refused there. Use it for every path that the
-/// repository chooses, and [`read_regular`] to read what it gives.
+/// and the name of a device are refused there. A link is refused without being
+/// followed: its target can be anywhere. Use it for every path that the repository
+/// chooses, and [`read_regular`] to read what it gives.
 pub(crate) fn inside_app(root: &Path, named: &Path) -> Result<PathBuf, String> {
     use std::path::Component;
     let wrong = || Err("it is not a relative path inside the app folder".to_owned());
@@ -73,19 +74,31 @@ pub(crate) fn inside_app(root: &Path, named: &Path) -> Result<PathBuf, String> {
     if !path.starts_with(lexical(root)) {
         return wrong();
     }
-    // A link in the app may lead out of it.
-    if let (Ok(real), Ok(real_root)) = (std::fs::canonicalize(&path), std::fs::canonicalize(root))
-        && !real.starts_with(real_root)
-    {
-        return wrong();
+    // Each part is asked for itself, from the app folder down, so no link is followed.
+    let mut part = lexical(root);
+    for name in path.strip_prefix(&part).unwrap_or(&path).components() {
+        part.push(name);
+        match std::fs::symlink_metadata(&part) {
+            Ok(found) if found.file_type().is_symlink() => {
+                return Err("it goes through a link".to_owned());
+            }
+            Ok(_) => {}
+            // Nothing is there, so nothing is below it.
+            Err(_) => break,
+        }
     }
     Ok(path)
 }
 
 /// True when Windows reads `name`, one part of a path, as a device: `NUL`, `con.txt`,
-/// `COM1`. The part before the first `.` counts, in any case, without the spaces at its end.
+/// `COM1`, `NUL:`. The part before the first `.` or `:` counts, in any case, without the
+/// spaces at its end.
 fn is_device(name: &str) -> bool {
-    let stem = name.split('.').next().unwrap_or(name).trim_end_matches(' ');
+    let stem = name
+        .split(['.', ':'])
+        .next()
+        .unwrap_or(name)
+        .trim_end_matches(' ');
     let numbered = |port: &str| {
         stem.get(..3)
             .is_some_and(|start| start.eq_ignore_ascii_case(port))
@@ -538,7 +551,7 @@ pub fn read_app_cached(
             .or_else(|| clover::find_report(&root))
     };
     let parse = |path: PathBuf| {
-        let xml = std::fs::read(&path).ok()?;
+        let xml = read_regular(&path).ok()?;
         Some((path, clover::read_report(&xml).0))
     };
     let named = in_file.report.as_ref().or(options.coverage_report.as_ref());
@@ -788,6 +801,8 @@ mod tests {
             "COM1",
             "lpt9.neon",
             "PRN ",
+            "NUL:",
+            "con:x.xml",
         ] {
             assert!(is_device(device), "{device}");
         }

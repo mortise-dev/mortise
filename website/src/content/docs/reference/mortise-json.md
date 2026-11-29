@@ -55,7 +55,7 @@ without a command.
 | `ci.fail` | boolean | `true` | **Fail CI when a rule breaks**. On, `mortise check` exits 1 when it finds a problem. Off, it prints the same report and exits 0 |
 | `coverage` | object | None | The coverage settings of the app. Each key that is set wins over the setting of the window |
 | `coverage.limit` | number, 0 to 100 | None: the **Coverage limit** of Settings, 50% until it is changed | A module covered less than this per cent is a warning |
-| `coverage.report` | string | None: the **Coverage report** of Settings, else `phpunit.xml` and the usual places | The clover report, relative to the app folder or absolute |
+| `coverage.report` | string | None: the **Coverage report** of Settings, else `phpunit.xml` and the usual places | The clover report, as a relative path inside the app folder. Another path is not opened |
 | `phpstan` | object | None | What `mortise push` reads of PHPStan. The window and `mortise check` do not read it |
 | `phpstan.report` | string | None: no errors are sent | The report that `phpstan analyse --error-format=json` wrote, as a relative path inside the app folder. Another path is not opened. The flag `--phpstan` of [`mortise push`](/mortise/reference/command-line/#mortise-push) wins over it |
 
@@ -86,6 +86,19 @@ For the coverage limit and for the coverage report, the first of these that is s
 2. The `coverage` object of `mortise.json`.
 3. The setting of the window, in **Settings** > **Apps**. `mortise check` has none.
 4. The default: 50%, and the report found in `phpunit.xml` or the usual places.
+
+A path that a file of the app gives must be relative to the app folder and stay inside it. It must
+not pass through a symbolic link:
+
+- A `coverage.report` that is absolute, that leaves the app folder with `..`, or that passes through
+  a link, makes Mortise ignore the whole `coverage` object, the limit too. The Boundary tab and
+  `mortise check` say so.
+- An `outputFile` of `phpunit.xml` that is absolute, leaves the app folder or passes through a link
+  is skipped. Mortise then looks in the usual places. A usual place that is a link is skipped too.
+
+Mortise reads a report of at most 64 MiB.
+
+A report outside the app folder is named with `--coverage`, or with **Coverage report** in Settings.
 
 ## Reading
 
