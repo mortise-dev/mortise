@@ -493,7 +493,7 @@ fn a_file_or_a_folder_of_the_app_is_not_opened_through_a_link() {
     // A module folder that is a link is not a module.
     std::fs::rename(root.join("Modules/Users"), outside.path().join("Users")).unwrap();
     symlink(outside.path().join("Users"), root.join("Modules/Users")).unwrap();
-    symlink(elsewhere(".env", "APP_ENV=production\n"), root.join(".env")).unwrap();
+    symlink(elsewhere(".env", "APP_ENV=local\n"), root.join(".env")).unwrap();
     symlink(
         elsewhere("mortise.json", r#"{"rules": {"fail_ci": true}}"#),
         root.join("mortise.json"),
@@ -502,7 +502,8 @@ fn a_file_or_a_folder_of_the_app_is_not_opened_through_a_link() {
     let snapshot = read_app(root).unwrap();
     assert_eq!(snapshot.modules.len(), 6);
     assert_eq!(snapshot.rules_source, RulesSource::Defaults);
-    assert_eq!(read_app_env(root), None);
+    // A `.env` that is not read counts as production, so a command asks first.
+    assert_eq!(read_app_env(root).as_deref(), Some("production"));
     // The save does not write over a link.
     assert!(matches!(
         Rules::default().save(root, &Rules::default(), &mut AddedKeys::default()),
@@ -521,6 +522,17 @@ fn a_file_or_a_folder_of_the_app_is_not_opened_through_a_link() {
     symlink(outside.path().join("Users"), base.path().join("link")).unwrap();
     let snapshot = read_app(&base.path().join("link/../app")).unwrap();
     assert_eq!(snapshot.root, std::fs::canonicalize(&reached).unwrap());
+
+    // An app opened through a link finds a modules folder beside it where the system does.
+    let config = reached.join("config/modules.php");
+    let php = std::fs::read_to_string(&config).unwrap();
+    let php = php.replace("base_path('Modules')", "base_path('../Modules')");
+    std::fs::write(&config, php).unwrap();
+    symlink(&reached, base.path().join("shop")).unwrap();
+    assert_eq!(
+        read_app(&base.path().join("shop")).unwrap().modules.len(),
+        6
+    );
 
     std::fs::remove_file(reached.join("composer.lock")).unwrap();
     symlink(

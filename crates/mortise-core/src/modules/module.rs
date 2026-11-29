@@ -10,7 +10,7 @@ use ignore::WalkBuilder;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use crate::app::{is_file_in, lexical, reachable, read_in, read_regular};
+use crate::app::{is_file_in, lexical, reach, read_in, read_regular};
 use crate::modules::clover::Coverage;
 use crate::modules::git::Churn;
 use crate::modules::kind::{COMMANDS, Kinds, TESTS};
@@ -209,26 +209,20 @@ impl ReadCache {
 ///
 /// Also gives the names the statuses file lists, for the check on entries without a module.
 ///
-/// The modules folder and the statuses file are opened only when they are [`reachable`]
-/// from the app in `root`. A module folder that is a link, or whose `module.json` is one,
-/// is not a module.
+/// The modules folder and the statuses file are opened where [`reach`] says, from the app
+/// in `root`. A module folder that is a link, or whose `module.json` is one, is not a module.
 pub(crate) fn find_modules(
     root: &Path,
     layout: &Layout,
     kinds: &Kinds,
     cache: &mut ReadCache,
 ) -> (Vec<FoundModule>, Vec<String>) {
-    let statuses = if reachable(root, &layout.statuses_file) {
-        read_statuses(&layout.statuses_file)
-    } else {
-        BTreeMap::new()
-    };
+    let statuses = reach(root, &layout.statuses_file)
+        .map(|path| read_statuses(&path))
+        .unwrap_or_default();
     let listed: Vec<String> = statuses.keys().cloned().collect();
 
-    if !reachable(root, &layout.modules_dir) {
-        return (Vec::new(), listed);
-    }
-    let Ok(entries) = std::fs::read_dir(&layout.modules_dir) else {
+    let Some(Ok(entries)) = reach(root, &layout.modules_dir).map(std::fs::read_dir) else {
         return (Vec::new(), listed);
     };
     let dirs: Vec<PathBuf> = entries
@@ -610,13 +604,15 @@ mod tests {
             use std::os::unix::fs::symlink;
             let outside = tempfile::tempdir().unwrap();
             let rules = outside.path().join("rules");
-            write(&rules, "/nothing\n");
+            // Read, these rules would hide the view.
+            write(&rules, "*.blade.php\n");
             // A linked file is not read, and a folder with a linked ignore file is left out.
             symlink(&rules, module.join("app/Linked.php")).unwrap();
             write(&module.join("linked/Post.php"), "<?php");
             symlink(&rules, module.join("linked/.gitignore")).unwrap();
             assert_eq!(scan_dir(module).files, 3);
-            // A module with a linked ignore file is walked without ignore files.
+            // A module with a linked ignore file is walked without ignore files: the view
+            // and `build/app.js` count.
             symlink(&rules, module.join(".ignore")).unwrap();
             assert_eq!(scan_dir(module).files, 4);
         }

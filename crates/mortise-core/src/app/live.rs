@@ -10,7 +10,7 @@ use std::time::Duration;
 use notify::{RecommendedWatcher, RecursiveMode};
 use notify_debouncer_full::{DebounceEventResult, Debouncer, RecommendedCache, new_debouncer};
 
-use crate::app::{AppSnapshot, ReadError, ReadOptions, reachable, read_app_cached};
+use crate::app::{AppSnapshot, ReadError, ReadOptions, reach, read_app_cached, real_root};
 use crate::modules::module::{Progress, ReadCache};
 
 /// How long file changes are collected before the app is read again.
@@ -67,7 +67,9 @@ impl LiveApp {
         let cache = ReadCache::default();
         let progress = cache.progress();
         let worker = Worker {
-            root,
+            // The app folder as the read reaches it, so that each check of a watched
+            // folder judges the folder the read opens.
+            root: real_root(&root).unwrap_or(root),
             codes,
             options,
             cache,
@@ -143,8 +145,8 @@ struct Plan {
     /// The wanted folders that are not there yet, each with the folder above it that
     /// is watched in its place.
     missing: Vec<(PathBuf, PathBuf)>,
-    /// The statuses file the config names.
-    statuses: PathBuf,
+    /// The statuses file the config names, where a read opens it.
+    statuses: Option<PathBuf>,
     /// The PHPStan report the last read took, and the app folder it is in.
     phpstan: Option<(PathBuf, PathBuf)>,
 }
@@ -280,15 +282,12 @@ impl Worker {
     /// nearest folder above it, so that its creation is seen.
     fn plan(&self) -> Plan {
         let mut plan = Plan {
-            statuses: self.statuses_file(),
+            statuses: reach(&self.root, &self.statuses_file()),
             phpstan: self.phpstan_report(),
             ..Plan::default()
         };
-        // A watch opens the folder, so a folder that a read would not open is not watched.
-        let root = match &*self.state.lock().expect("the state is never poisoned") {
-            LiveState::Ready(app) => app.root.clone(),
-            _ => self.root.clone(),
-        };
+        // A watch opens the folder, so only a folder that a read opens is watched, at the
+        // path the read opens.
         let wanted = self.wanted();
         // The folder of the PHPStan report, or the nearest folder above it in the app
         // when it is not there yet or a file is in its place.
@@ -305,7 +304,7 @@ impl Worker {
             .map(|folder| (folder.to_owned(), RecursiveMode::NonRecursive));
         for (folder, mode) in wanted
             .into_iter()
-            .filter(|(folder, _)| reachable(&root, folder))
+            .filter_map(|(folder, mode)| Some((reach(&self.root, &folder)?, mode)))
         {
             let watched = if folder.is_dir() {
                 (folder, mode)
@@ -341,7 +340,9 @@ impl Worker {
         // The statuses file and the PHPStan report count wherever they are, also in
         // `storage`. On macOS the watcher reports paths without symbolic links, so that
         // form counts too.
-        let statuses: Vec<PathBuf> = std::iter::once(&plan.statuses)
+        let statuses: Vec<PathBuf> = plan
+            .statuses
+            .iter()
             .chain(plan.phpstan.as_ref().map(|(report, _)| report))
             .flat_map(|path| {
                 let real = path
@@ -494,5 +495,37 @@ mod tests {
         assert!(!relevant(".git/index"));
         assert!(!relevant(".git/index.lock"));
         assert!(!relevant(".git/objects/ab/cdef"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_or_a_statuses_file_that_a_read_does_not_open_is_not_watched() {
+        use std::os::unix::fs::symlink;
+        let (app, outside) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        symlink(outside.path(), app.path().join("Modules")).unwrap();
+        symlink(outside.path(), app.path().join("config")).unwrap();
+        let statuses = outside.path().join("modules_statuses.json");
+        std::fs::write(&statuses, "{}").unwrap();
+        symlink(&statuses, app.path().join("modules_statuses.json")).unwrap();
+        let (outbox, inbox) = channel();
+        let worker = Worker {
+            root: std::fs::canonicalize(app.path()).unwrap(),
+            codes: BTreeMap::new(),
+            options: ReadOptions::default(),
+            cache: ReadCache::default(),
+            state: Arc::new(Mutex::new(LiveState::Reading)),
+            inbox,
+            outbox,
+            on_change: Box::new(|| {}),
+            watcher: None,
+            watched: Plan::default(),
+            watching: Arc::new(AtomicBool::new(false)),
+        };
+        let plan = worker.plan();
+        assert_eq!(plan.statuses, None);
+        assert_eq!(
+            plan.folders,
+            [(worker.root.clone(), RecursiveMode::NonRecursive)]
+        );
     }
 }

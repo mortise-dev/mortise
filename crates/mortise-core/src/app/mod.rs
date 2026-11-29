@@ -62,26 +62,87 @@ pub(crate) fn is_file_in(base: &Path, name: &str) -> bool {
     inside_app(base, Path::new(name)).is_ok_and(|path| path.is_file())
 }
 
-/// True when Mortise may open `path`, a folder or a file that `config/modules.php` of the
-/// app in `root` names. Inside the app folder it must pass [`inside_app`]. Outside, it is
-/// a layout the user chose and is opened as it is, except a path on a server or a device
-/// of Windows, refused on its text. A server is allowed only when the app folder is on
-/// the same share: the user chose that one.
-pub(crate) fn reachable(root: &Path, path: &Path) -> bool {
-    use std::path::{Component, Prefix};
-    let (root, path) = (lexical(root), lexical(path));
-    if let Ok(inside) = path.strip_prefix(&root) {
-        return inside_app(&root, inside).is_ok();
+/// The path that Mortise opens for `path`, a folder or a file that `config/modules.php`
+/// of the app in `root` names. `None` when it opens nothing there.
+///
+/// Inside the app folder the path must pass [`inside_app`], and the path it checked is
+/// opened. Outside, it is a layout the user chose. On Unix it is the folder that the
+/// system reaches, which follows `link/..` to the parent of the target. On Windows,
+/// which resolves `..` on the text, the path is refused on its text when it is not
+/// absolute, when it is on a server other than the share of the app folder, or when a
+/// part is a device or a short name such as `SHOPAP~1`, which can name the app folder.
+pub(crate) fn reach(root: &Path, path: &Path) -> Option<PathBuf> {
+    use std::path::Component;
+    let (root, given) = (lexical(root), path);
+    let path = lexical(given);
+    if let Some(inside) = inside_part(&root, &path) {
+        return inside_app(&root, &inside).ok();
     }
-    let share = root.components().next();
-    !path.components().any(|part| match part {
-        Component::Prefix(prefix) => {
-            !matches!(prefix.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_))
-                && Some(part) != share
+    if !cfg!(windows) {
+        let reached = real_root(given).ok()?;
+        // The spelling of the config is kept when it names the same folder.
+        let same = std::fs::canonicalize(&path).is_ok_and(|real| real == reached);
+        return Some(if same { path } else { reached });
+    }
+    let share = root.components().next().map(spelling);
+    let refused = !path.is_absolute()
+        || path.components().any(|part| match part {
+            Component::Prefix(prefix) => {
+                let disk = matches!(
+                    prefix.kind(),
+                    std::path::Prefix::Disk(_) | std::path::Prefix::VerbatimDisk(_)
+                );
+                !disk && Some(spelling(part)) != share
+            }
+            Component::Normal(name) => {
+                let name = name.to_string_lossy();
+                is_device(&name) || is_short_name(&name)
+            }
+            _ => false,
+        });
+    (!refused).then_some(path)
+}
+
+/// The part of `path` inside the folder `root`, or `None` when `path` is outside it.
+/// Windows finds a name in any case and without the dots and spaces at its end, so the
+/// parts are compared in that form there.
+fn inside_part(root: &Path, path: &Path) -> Option<PathBuf> {
+    if !cfg!(windows) {
+        return path.strip_prefix(root).ok().map(Path::to_owned);
+    }
+    let mut parts = path.components();
+    for part in root.components() {
+        if spelling(part) != spelling(parts.next()?) {
+            return None;
         }
-        Component::Normal(name) => cfg!(windows) && is_device(&name.to_string_lossy()),
-        _ => false,
-    })
+    }
+    Some(parts.as_path().to_owned())
+}
+
+/// One part of a path in the form that Windows compares: in lower case, without dots
+/// and spaces at its end, and a verbatim `\\?\C:` or `\\?\UNC\` as `C:` or `\\`.
+fn spelling(part: std::path::Component<'_>) -> String {
+    use std::path::{Component, Prefix};
+    let text = match part {
+        Component::Prefix(prefix) => match prefix.kind() {
+            Prefix::Disk(drive) | Prefix::VerbatimDisk(drive) => format!("{}:", char::from(drive)),
+            Prefix::UNC(server, share) | Prefix::VerbatimUNC(server, share) => format!(
+                r"\\{}\{}",
+                server.to_string_lossy(),
+                share.to_string_lossy()
+            ),
+            _ => part.as_os_str().to_string_lossy().into_owned(),
+        },
+        _ => part.as_os_str().to_string_lossy().into_owned(),
+    };
+    text.trim_end_matches(['.', ' ']).to_lowercase()
+}
+
+/// True for a short name of Windows, such as `SHOPAP~1`: a `~` and a digit.
+fn is_short_name(name: &str) -> bool {
+    name.split('~')
+        .skip(1)
+        .any(|rest| rest.starts_with(|c: char| c.is_ascii_digit()))
 }
 
 /// The file in the app in `root` that `named` stands for, a path that a file of the
@@ -187,7 +248,8 @@ pub struct AppSnapshot {
     /// `APP_URL` from `.env`, to propose the base URL of an environment.
     pub app_url: Option<String>,
     /// `APP_ENV` from `.env`. It tells Mortise to ask before a command in production.
-    /// `APP_URL` and `APP_ENV` are the only lines Mortise reads from that file.
+    /// `APP_URL` and `APP_ENV` are the only lines Mortise reads from that file. A `.env`
+    /// that is a link is not read and counts as `production`.
     pub app_env: Option<String>,
     pub layout: Layout,
     /// The modules, sorted by name.
@@ -433,7 +495,8 @@ pub enum ReadError {
 }
 
 /// `APP_ENV` from the `.env` file of the app in `root`, read now. A confirmation
-/// checks it again just before a destructive command starts.
+/// checks it again just before a destructive command starts. A `.env` that is a link is
+/// not read and counts as `production`: it can be the file of a production server.
 pub fn read_app_env(root: &Path) -> Option<String> {
     read_env(root).1
 }
@@ -441,8 +504,13 @@ pub fn read_app_env(root: &Path) -> Option<String> {
 /// `APP_URL` and `APP_ENV` from the `.env` file of the app, in one read.
 /// No other line is looked at.
 fn read_env(root: &Path) -> (Option<String>, Option<String>) {
+    let path = root.join(".env");
     match read_in(root, ".env").map(String::from_utf8) {
         Ok(Ok(env)) => (env_value(&env, "APP_URL"), env_value(&env, "APP_ENV")),
+        // Not read, so a command asks first, as in production.
+        _ if std::fs::symlink_metadata(path).is_ok_and(|found| found.is_symlink()) => {
+            (None, Some("production".to_owned()))
+        }
         _ => (None, None),
     }
 }
@@ -995,21 +1063,35 @@ mod tests {
             r"\\.\pipe\Modules",
             r"\\?\GLOBALROOT\Device\Modules",
             r"D:\shared\NUL",
+            // Relative to the current folder of the drive, or of the current drive.
+            "C:Modules",
+            r"\Modules",
+            // A short name can be the app folder.
+            r"C:\ci\APP~1\Modules",
         ] {
-            assert!(!reachable(root, Path::new(named)), "{named}");
+            assert_eq!(reach(root, Path::new(named)), None, "{named}");
         }
+        for named in [r"C:\ci\shared\Modules", r"D:\Modules", r"\\?\D:\Modules"] {
+            assert_eq!(reach(root, Path::new(named)), Some(PathBuf::from(named)));
+        }
+        // Another spelling of the app folder is the app folder, checked as such.
         for named in [
             r"C:\ci\app\Modules",
-            r"C:\ci\shared\Modules",
-            r"D:\Modules",
-            r"\\?\D:\Modules",
+            r"c:\CI\App\Modules",
+            r"C:\ci\app.\Modules",
+            r"C:\ci\app \Modules",
+            r"\\?\C:\ci\app\Modules",
         ] {
-            assert!(reachable(root, Path::new(named)), "{named}");
+            assert_eq!(
+                reach(root, Path::new(named)),
+                Some(root.join("Modules")),
+                "{named}"
+            );
         }
         // The user opened the app on that share.
         let root = Path::new(r"\\host\share\app");
-        assert!(reachable(root, Path::new(r"\\host\share\shared\Modules")));
-        assert!(!reachable(root, Path::new(r"\\other\share\Modules")));
+        assert!(reach(root, Path::new(r"\\HOST\share\shared\Modules")).is_some());
+        assert_eq!(reach(root, Path::new(r"\\other\share\Modules")), None);
     }
 
     #[test]
