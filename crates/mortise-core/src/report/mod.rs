@@ -27,7 +27,7 @@ pub struct ReportLine {
 
 impl ReportLine {
     /// `Modules/Checkout/app/Services/InvoiceSync.php:7: problem: Checkout reads ...`
-    pub fn text(&self) -> String {
+    fn text(&self) -> String {
         let place = match self.line {
             Some(line) => format!("{}:{line}", self.path),
             None => self.path.clone(),

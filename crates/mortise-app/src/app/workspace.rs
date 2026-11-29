@@ -161,6 +161,8 @@ pub fn workspace(
     let findings_title = crate::strings::findings_in(state.name);
     let mut title_x = head.left() + 16.0;
     let mut copy_findings = false;
+    // The right edge a title may reach before the controls of the header.
+    let mut title_room = f32::INFINITY;
     // The new module form names the app it creates a module in (S9.4).
     let generate_title = (*tab == Tab::Generate)
         .then(|| generate_view::title(state.generate, module, state.name))
@@ -195,6 +197,7 @@ pub fn workspace(
         };
         let back_x = head.right() - 16.0 - back.width(ui);
         let copy_x = back_x - 8.0 - copy.width(ui);
+        title_room = copy_x - 16.0;
         let y = head.top() + 12.0;
         copy_findings = copy
             .show(ui, pal, pos2(copy_x, y), state.keyboard)
@@ -209,13 +212,19 @@ pub fn workspace(
     } else {
         module.map_or(crate::strings::ALL_MODULES, |module| module.name.as_str())
     };
-    let title_rect = draw::paint_text(
+    // A long title ends with an ellipsis short of the controls; its heading stays whole.
+    let galley = draw::galley_elided(
         ui,
-        pos2(title_x, head.top() + 12.0),
-        Align2::LEFT_TOP,
         title,
         ty::TITLE,
         pal.ink,
+        (title_room - title_x).max(24.0),
+    );
+    let title_rect = draw::paint_galley(
+        ui,
+        pos2(title_x, head.top() + 12.0),
+        Align2::LEFT_TOP,
+        galley,
     );
     draw::announce(ui, title_rect, Role::Heading, title);
     // The folder of the module after its code, drawn once the right of the header
