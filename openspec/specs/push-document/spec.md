@@ -99,6 +99,10 @@ Each module of the push document SHALL carry `static_analysis`: `errors`, the me
 - **WHEN** the report names `/var/www/html/Modules/Billing/app/Models/Invoice.php` and the app is in another folder on this computer
 - **THEN** the file counts for Billing, by the rule that matches a file of the coverage report to a module
 
+#### Scenario: The app folder of the report is given
+- **WHEN** the read is given `/var/www/html` as the app folder of the machine that made the reports
+- **THEN** the counts of Billing stay; given `/var/www`, no file of either report counts for Billing
+
 #### Scenario: A read that takes no static analysis
 - **WHEN** the window or `mortise check` reads an app with a report and a baseline
 - **THEN** neither file is read and `static_analysis` is null for each module

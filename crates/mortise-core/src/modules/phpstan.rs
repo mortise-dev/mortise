@@ -71,11 +71,14 @@ fn text(path: &Path) -> String {
 /// Sets the static analysis of each module of the app in `root`, and gives what could
 /// not be read, and the report `mortise.json` names when [`inside_app`] takes it,
 /// absolute. `in_file` is the `phpstan` object of `mortise.json`, or why it is ignored.
+/// `report_root` is the app folder of the machine that made the report, as `in_folder`
+/// takes it.
 pub(crate) fn read(
     root: &Path,
     modules: &mut [Module],
     take: &StaticAnalysisRead,
     in_file: Result<PhpstanSettings, String>,
+    report_root: Option<&str>,
 ) -> (Vec<StaticAnalysisFault>, Option<PathBuf>) {
     let given = match take {
         StaticAnalysisRead::Nothing => return (Vec::new(), None),
@@ -121,7 +124,7 @@ pub(crate) fn read(
             let folder = shown(root, &module.dir);
             files
                 .iter()
-                .filter(|(file, _)| in_folder(file, &folder))
+                .filter(|(file, _)| in_folder(file, &folder, report_root))
                 .fold(0_u32, |sum, (_, messages)| sum.saturating_add(*messages))
         };
         modules.iter().map(count).collect::<Vec<u32>>()

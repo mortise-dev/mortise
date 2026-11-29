@@ -82,6 +82,9 @@ fn without_a_problem_the_check_passes_unless_warnings_fail_it() {
     // Under a limit of 30 Notifications is no longer a warning.
     let output = check(&[path, "--fail-on", "warnings", "--coverage-limit", "30"]);
     assert_eq!(output.status.code(), Some(0), "{}", stdout(&output));
+    // The report was made in `/var/www/html`. From another folder no file of it counts.
+    let output = check(&[path, "--fail-on", "warnings", "--report-root", "/srv/shop"]);
+    assert_eq!(output.status.code(), Some(0), "{}", stdout(&output));
 }
 
 #[test]

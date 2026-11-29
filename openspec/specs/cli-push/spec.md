@@ -83,6 +83,17 @@ On a shallow clone `mortise push` SHALL print one notice on standard error that 
 - **WHEN** `mortise push --dry-run --phpstan artisan` runs on shop-api
 - **THEN** standard error names the report, Billing has null `errors` and 3 baseline entries, and the exit code is 0
 
+### Requirement: The app folder of the reports is given with a flag
+`mortise push` SHALL take `--report-root <folder>`, the app folder on the machine that wrote the reports, as text. With it, a file of a report SHALL count for a module only when its path, with `.` and `..` resolved by name, starts with the folder of the module from that folder. A relative path SHALL start at the app folder. Without it, the folder of the module SHALL be looked for anywhere in the path, as before.
+
+#### Scenario: The folder of the machine that ran the tests
+- **WHEN** `mortise push --dry-run --pull-request 7 --base-branch main --base-commit <first> --report-root /ci` runs in a full clone whose report names `/ci/Modules/Billing/app/Added.php`
+- **THEN** Billing has `patch_coverage` `{ "covered": 1, "statements": 2 }`
+
+#### Scenario: Another folder
+- **WHEN** the same push runs with `--report-root=/ci/Modules`
+- **THEN** Billing has null `coverage` and `patch_coverage` `{ "covered": 0, "statements": 0 }`
+
 ### Requirement: The coverage reports of parallel jobs merge by line
 `mortise push` SHALL take `--coverage` more than once and merge the reports by line. A file that one report alone lists SHALL keep its entries. A file that more than one report lists SHALL have each `stmt` line of its copies once, run when any copy ran it, with its counts from those lines. `modules[].coverage` and `modules[].patch_coverage` SHALL come from the merged report, and `coverage_report` SHALL name the first report given.
 

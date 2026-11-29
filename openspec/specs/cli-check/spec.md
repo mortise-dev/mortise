@@ -34,6 +34,13 @@ The binary `mortise` of the crate `mortise-cli` SHALL depend on `mortise-core` w
 - **WHEN** `mortise check --format github` runs on shop-api
 - **THEN** each of the three files that read `Invoice` gets its own `::error file=...,line=...` line, and the coverage warning has no `file`
 
+### Requirement: The app folder of the coverage report is given with a flag
+`mortise check` SHALL take `--report-root <folder>`, the app folder on the machine that wrote the coverage report, as text. A file of the report SHALL then count for a module by the rule of `mortise push --report-root`.
+
+#### Scenario: A report of another folder
+- **WHEN** `mortise check --fail-on warnings --report-root /srv/shop` runs on a copy of shop-api without problems, whose report names files under `/var/www/html`
+- **THEN** no file of the report counts, no module is under the coverage limit, and the exit code is 0
+
 ### Requirement: Exit codes
 `mortise check` SHALL exit 0 when no finding fails the check, 1 when one does, 2 on a usage error or a report given with `--coverage` that cannot be read as clover, 3 when the folder cannot be read as an app, and 5 when the report cannot be written to standard output for a reason other than a closed pipe. A problem fails the check; a warning fails it only with `--fail-on warnings`. Code 4 SHALL stay unused by `check`.
 

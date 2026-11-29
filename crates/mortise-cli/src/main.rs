@@ -161,7 +161,22 @@ fn folder(path: &mut Option<PathBuf>, command: &str, arg: OsString) -> Result<()
     Ok(())
 }
 
-/// `check [PATH] [--coverage <clover.xml>] [--coverage-limit <0-100>]
+/// The value of `--report-root`: a folder of another machine, kept as text. It is not
+/// made absolute here, since it names no folder of this computer.
+fn report_root(
+    args: &mut Args<impl Iterator<Item = OsString>>,
+    name: &str,
+    inline: Option<OsString>,
+) -> Result<String, String> {
+    args.text(
+        name,
+        inline,
+        |text| !text.trim().is_empty(),
+        |_| strings::missing_value(name),
+    )
+}
+
+/// `check [PATH] [--coverage <clover.xml>] [--coverage-limit <0-100>] [--report-root <folder>]
 /// [--format text|json|github] [--fail-on warnings]`.
 fn parse_check(mut args: Args<impl Iterator<Item = OsString>>) -> Result<Command, String> {
     let mut path: Option<PathBuf> = None;
@@ -169,6 +184,7 @@ fn parse_check(mut args: Args<impl Iterator<Item = OsString>>) -> Result<Command
         path: PathBuf::from("."),
         coverage: None,
         coverage_limit: None,
+        report_root: None,
         format: Format::Text,
         fail_on_warnings: false,
     };
@@ -183,6 +199,7 @@ fn parse_check(mut args: Args<impl Iterator<Item = OsString>>) -> Result<Command
         };
         match name.as_str() {
             "--coverage" => options.coverage = Some(PathBuf::from(args.value(&name, inline)?)),
+            "--report-root" => options.report_root = Some(report_root(&mut args, &name, inline)?),
             "--coverage-limit" => {
                 let limit = args.text(
                     &name,
@@ -228,7 +245,7 @@ fn parse_check(mut args: Args<impl Iterator<Item = OsString>>) -> Result<Command
 }
 
 /// `push [PATH] [--coverage <clover.xml>]... [--phpstan <report.json>] [--junit <report.xml>]
-/// [--environment <name>] [--dry-run]
+/// [--report-root <folder>] [--environment <name>] [--dry-run]
 /// [--output <file>] [--commit <sha>] [--branch <name>] [--pull-request <n>]
 /// [--base-branch <name>] [--base-commit <sha>] [--repository <owner/name>]`.
 fn parse_push(mut args: Args<impl Iterator<Item = OsString>>) -> Result<Command, String> {
@@ -259,6 +276,7 @@ fn parse_push(mut args: Args<impl Iterator<Item = OsString>>) -> Result<Command,
                 .push(PathBuf::from(args.value(&name, inline)?)),
             "--phpstan" => options.phpstan = Some(PathBuf::from(args.value(&name, inline)?)),
             "--junit" => options.junit = Some(PathBuf::from(args.value(&name, inline)?)),
+            "--report-root" => options.report_root = Some(report_root(&mut args, &name, inline)?),
             "--output" => options.output = Some(PathBuf::from(args.value(&name, inline)?)),
             "--environment" => {
                 options.environment = Some(args.text(

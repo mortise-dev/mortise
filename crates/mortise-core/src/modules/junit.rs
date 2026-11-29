@@ -84,7 +84,7 @@ pub(crate) fn read(
         let folder = shown(root, &module.dir);
         let nanos = cases
             .iter()
-            .filter(|(file, _)| in_folder(file, &folder))
+            .filter(|(file, _)| in_folder(file, &folder, None))
             .fold(0_u64, |sum, (_, nanos)| sum.saturating_add(*nanos));
         // Rounded once, after the sum: half a millisecond goes up.
         let millis = nanos.saturating_add(500_000) / 1_000_000;

@@ -184,6 +184,32 @@ fn the_document_of_shop_api_keeps_its_shape() {
     let plain = read_app(&fixture).unwrap();
     assert_eq!(static_analysis(&plain, "Billing"), None);
     assert!(test_durations(&plain).iter().all(|(_, ms)| ms.is_none()));
+    // With the app folder of the machine that made the reports, a file counts from there
+    // only, for the coverage and the errors.
+    let from_root = |root: &str| {
+        let options = ReadOptions {
+            static_analysis: StaticAnalysisRead::All {
+                report: Some(PathBuf::from("build/phpstan.json")),
+            },
+            report_root: Some(root.to_owned()),
+            ..ReadOptions::default()
+        };
+        let app = read_app_cached(
+            &fixture,
+            &Default::default(),
+            &options,
+            &mut ReadCache::default(),
+        );
+        let app = app.unwrap();
+        let billing = app.modules.iter().find(|module| module.name == "Billing");
+        (billing.unwrap().coverage, static_analysis(&app, "Billing"))
+    };
+    let billing = app.modules.iter().find(|module| module.name == "Billing");
+    assert_eq!(
+        from_root(r"\var\www\html\"),
+        (billing.unwrap().coverage, Some((Some(3), Some(3))))
+    );
+    assert_eq!(from_root("/var/www"), (None, Some((Some(0), Some(3)))));
     let mut document = push_document(app.clone(), context());
     // When the checkout wrote the report: the time the cloud's example was made.
     document.snapshot.coverage_report.as_mut().unwrap().written = Some(1_795_369_951);

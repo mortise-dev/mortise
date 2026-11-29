@@ -14,12 +14,12 @@ use crate::modules::clover::{self, Coverage};
 use crate::modules::code::propose_codes;
 use crate::modules::composer::{Lock, Version};
 use crate::modules::git::{self, CoChange, Git};
-use crate::modules::in_folder;
 use crate::modules::junit::{self, TestDurationFault, TestDurationRead};
 use crate::modules::kind::Kinds;
 use crate::modules::layout::Layout;
 use crate::modules::module::{Module, ModuleState, ReadCache, find_modules};
 use crate::modules::phpstan::{self, StaticAnalysisFault, StaticAnalysisRead};
+use crate::modules::{in_folder, report_root};
 use crate::package::PackageData;
 
 #[cfg(feature = "watch")]
@@ -229,6 +229,10 @@ pub struct CoverageReport {
     /// them. They never leave the computer.
     #[serde(skip)]
     pub(crate) files: Vec<clover::FileCoverage>,
+    /// The app folder of the machine that made the report, from
+    /// [`ReadOptions::report_root`], as `in_folder` takes it.
+    #[serde(skip)]
+    pub(crate) root: Option<String>,
 }
 
 /// Everything Mortise knows about an app from one read of its folder.
@@ -585,6 +589,10 @@ pub struct ReadOptions {
     pub static_analysis: StaticAnalysisRead,
     /// What the read takes from a JUnit report. Nothing, unless the caller asks.
     pub test_durations: TestDurationRead,
+    /// The app folder of the machine that made the reports, given for this read only. A file
+    /// of a report then counts only for the module whose folder holds it from there. `None`
+    /// looks for the folder of the module anywhere in the path of the file.
+    pub report_root: Option<String>,
 }
 
 impl Default for ReadOptions {
@@ -599,6 +607,7 @@ impl Default for ReadOptions {
             statement_lines: false,
             static_analysis: StaticAnalysisRead::default(),
             test_durations: TestDurationRead::default(),
+            report_root: None,
         }
     }
 }
@@ -772,10 +781,11 @@ pub fn read_app_cached(
         .as_ref()
         .and_then(|check_report| check_report.as_ref().map(|(path, _)| path.clone()));
     let (report_path, report) = report.unzip();
+    let report_root = options.report_root.as_deref().map(report_root);
     let coverage_of = |report: Option<&Vec<clover::FileCoverage>>, folder: &str| {
         let mut total: Option<Coverage> = None;
         for file in report? {
-            if in_folder(&file.path, folder) {
+            if in_folder(&file.path, folder, report_root.as_deref()) {
                 total.get_or_insert_default().add(file.coverage);
             }
         }
@@ -904,6 +914,7 @@ pub fn read_app_cached(
         &mut modules,
         &options.static_analysis,
         phpstan_in_file,
+        report_root.as_deref(),
     );
     let test_duration_faults =
         junit::read(&root, &mut modules, &options.test_durations, tests_in_file);
@@ -988,6 +999,7 @@ pub fn read_app_cached(
             } else {
                 Vec::new()
             },
+            root: report_root,
         }),
         git,
         co_changes,

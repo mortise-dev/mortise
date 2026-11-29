@@ -20,6 +20,8 @@ PATH is the app folder. It defaults to the current folder.
 Options of check:
   --coverage <clover.xml>     The coverage report. Wins over mortise.json
   --coverage-limit <0-100>    A module covered less is a warning. Wins over mortise.json
+  --report-root <folder>      The app folder on the machine that wrote the report.
+                              A file then counts only for the module folder under it
   --format text|json|github   How the findings are printed. Default: text
   --fail-on warnings          Warnings fail the check too
 
@@ -30,6 +32,8 @@ Options of push:
                               Wins over mortise.json
   --junit <report.xml>        The report of phpunit or pest --log-junit.
                               Wins over mortise.json
+  --report-root <folder>      The app folder on the machine that wrote the reports.
+                              A file then counts only for the module folder under it
   --environment <name>        This run deploys the commit to this environment
   --dry-run                   Print the document and send nothing. Needs no token
   --output <file>             Write the document to this file

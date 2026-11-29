@@ -332,6 +332,20 @@ fn a_shallow_clone_is_sent_without_commits_per_module_and_says_so() {
         (&billing["coverage"], &billing["patch_coverage"]),
         (&both, &both)
     );
+    // With the app folder of the machine that ran the tests, a file counts from there only.
+    let (billing, _) = dry_run(&["--base-commit", &first, "--report-root", "/ci"]);
+    assert_eq!(
+        billing["patch_coverage"],
+        serde_json::json!({ "covered": 1, "statements": 2 })
+    );
+    let (billing, _) = dry_run(&["--base-commit", &first, "--report-root=/ci/Modules"]);
+    assert_eq!(
+        (&billing["coverage"], &billing["patch_coverage"]),
+        (
+            &Value::Null,
+            &serde_json::json!({ "covered": 0, "statements": 0 })
+        )
+    );
     // A report without lines cannot be merged: a usage error, before any request.
     let output = push(
         &[
