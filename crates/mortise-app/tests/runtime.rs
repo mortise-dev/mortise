@@ -389,7 +389,7 @@ fn a_long_detail_stops_short_of_its_component_name_and_json_is_in_short() {
         "/actuator/health",
         Reply::ok(&format!(
             r#"{{"status":"UP","components":{{"ping":{{"status":"UP"}},
-            "queues":{{"status":"UP","details":{{{queues}}}}}}}}}"#
+            "queues":{{"status":"UP","details":{{{queues},"Raw":"[1,2]","Rows":[1,2]}}}}}}}}"#
         )),
     );
     let (_desk, mut harness) = connected(&stub);
@@ -407,6 +407,13 @@ fn a_long_detail_stops_short_of_its_component_name_and_json_is_in_short() {
     detail.hover();
     harness.run_steps(12);
     assert_eq!(harness.get_all_by_label_contains(whole).count(), 2);
+    // The string `"[1,2]"` and the array `[1,2]` both reach the tooltip as the app wrote them.
+    assert_eq!(
+        harness
+            .get_all_by_label_contains("Raw [1,2], Rows [1,2]")
+            .count(),
+        2
+    );
 }
 
 #[test]

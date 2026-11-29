@@ -46,6 +46,10 @@ pub struct Component {
     /// laravel-actuator 1.4.0 and later add it to every component, and it says how long
     /// the check took, not what the component reports.
     pub details: Vec<(String, String)>,
+    /// The keys of `details` whose value is a JSON object or array in the answer.
+    /// `details` holds a string without its quotes, so only this says that the string
+    /// `"[1,2]"` is not the array `[1,2]`.
+    pub structured: Vec<String>,
 }
 
 /// What `info` says. Every part is absent when the app does not give it.
@@ -364,17 +368,13 @@ impl<'a> Client<'a> {
                     .map(|(name, component)| Component {
                         name: name.clone(),
                         status: status(component),
-                        details: component
-                            .get("details")
-                            .and_then(Value::as_object)
-                            .map(|details| {
-                                details
-                                    .iter()
-                                    .filter(|(key, _)| *key != "duration")
-                                    .map(|(key, value)| (key.clone(), plain(value)))
-                                    .collect()
-                            })
-                            .unwrap_or_default(),
+                        details: details(component)
+                            .map(|(key, value)| (key.clone(), plain(value)))
+                            .collect(),
+                        structured: details(component)
+                            .filter(|(_, value)| value.is_object() || value.is_array())
+                            .map(|(key, _)| key.clone())
+                            .collect(),
                     })
                     .collect()
             });
@@ -501,6 +501,16 @@ pub fn ask_status(environment: &Environment, secret: &Secret, earlier: &Runtime)
 /// This waits for the app, for at most 10 s: call it from a worker thread.
 pub fn ask_metrics(environment: &Environment, secret: &Secret) -> Result<String, NoMetrics> {
     Client::new(environment, secret).metrics()
+}
+
+/// The details of a health component, without `duration`, in the order of the app.
+fn details(component: &Value) -> impl Iterator<Item = (&String, &Value)> {
+    component
+        .get("details")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+        .filter(|(key, _)| *key != "duration")
 }
 
 /// A JSON value as the app wrote it, without quotes around a string.

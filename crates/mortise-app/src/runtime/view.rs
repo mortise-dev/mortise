@@ -303,13 +303,16 @@ fn component_items(
 
 /// What a component says beside its status, in the app's own words.
 fn detail(component: &Component, of: Of) -> String {
-    details(component, of, |value| value.to_owned())
+    details(component, of, |_, value| value.to_owned())
 }
 
 /// `detail` for a line, where a JSON object or array of an unknown component is too
-/// long: each one is in short, such as `2 keys`.
+/// long: each one is in short, such as `2 keys`. A string that holds JSON is not one.
 fn short_detail(component: &Component, of: Of) -> String {
-    details(component, of, |value| {
+    details(component, of, |key, value| {
+        if !component.structured.iter().any(|name| name == key) {
+            return value.to_owned();
+        }
         match serde_json::from_str::<serde_json::Value>(value) {
             Ok(serde_json::Value::Object(object)) => strings::n_keys(object.len()),
             Ok(serde_json::Value::Array(array)) => strings::n_items(array.len()),
@@ -319,8 +322,8 @@ fn short_detail(component: &Component, of: Of) -> String {
 }
 
 /// What a component says, with `value` giving the text of each detail of a component
-/// that has no wording of its own.
-fn details(component: &Component, of: Of, value: impl Fn(&str) -> String) -> String {
+/// that has no wording of its own, from its key and its text.
+fn details(component: &Component, of: Of, value: impl Fn(&str, &str) -> String) -> String {
     let get = |key: &str| {
         component
             .details
@@ -344,7 +347,7 @@ fn details(component: &Component, of: Of, value: impl Fn(&str) -> String) -> Str
         _ => component
             .details
             .iter()
-            .map(|(key, text)| format!("{key} {}", value(text)))
+            .map(|(key, text)| format!("{key} {}", value(key, text)))
             .collect::<Vec<_>>()
             .join(", "),
     }
