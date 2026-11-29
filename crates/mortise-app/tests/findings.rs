@@ -27,6 +27,31 @@ fn modules(harness: &Harness<'static, MortiseApp>) -> Vec<String> {
         .collect()
 }
 
+/// Clicks "Copy as text" and gives what went to the clipboard.
+fn copy_as_text(harness: &mut Harness<'static, MortiseApp>) -> String {
+    harness
+        .get_by_role_and_label(Role::Button, "Copy as text")
+        .click();
+    for _ in 0..3 {
+        harness.step();
+        let copied = harness
+            .output()
+            .platform_output
+            .commands
+            .iter()
+            .find_map(|command| match command {
+                eframe::egui::OutputCommand::CopyText(text) => Some(text.clone()),
+                _ => None,
+            });
+        if let Some(copied) = copied {
+            harness.run();
+            harness.get_by_label("Copied the findings.");
+            return copied;
+        }
+    }
+    panic!("nothing was copied");
+}
+
 fn rows<State>(harness: &Harness<'_, State>) -> Vec<String> {
     harness
         .query_all_by_role(Role::Row)
@@ -58,6 +83,16 @@ fn the_summary_of_a_module_says_what_is_wrong_with_it() {
     harness.get_by_label(
         "2 problems. Checkout and Shipping use each other (2 files here, 4 files there), and 3 \
          files read Modules\\Billing\\Models\\Invoice directly.",
+    );
+    // Its lines as `mortise check` prints them, without the summary line.
+    assert_eq!(
+        copy_as_text(&mut harness),
+        "\
+Modules/Checkout/app/Listeners/RequestShipment.php:6: problem: Checkout and Shipping use each other. 2 files in Checkout, 4 files in Shipping.
+Modules/Checkout/app/Http/Controllers/OrderController.php:5: problem: Checkout reads Modules\\Billing\\Models\\Invoice directly. Billing offers Contracts and Events.
+Modules/Checkout/app/Listeners/CreateInvoiceOnPaid.php:5: problem: Checkout reads Modules\\Billing\\Models\\Invoice directly. Billing offers Contracts and Events.
+Modules/Checkout/app/Services/InvoiceSync.php:5: problem: Checkout reads Modules\\Billing\\Models\\Invoice directly. Billing offers Contracts and Events.
+"
     );
 
     harness
@@ -122,6 +157,22 @@ fn f_opens_the_findings_list_and_esc_returns() {
     harness.get_by_label("No entry in modules_statuses.json without a module");
     harness.get_by_label("7 entries");
 
+    // The list copies what `mortise check` prints for shop-api (`mortise-cli/tests/check.rs`).
+    assert_eq!(
+        copy_as_text(&mut harness),
+        "\
+Modules/Checkout/app/Listeners/RequestShipment.php:6: problem: Checkout and Shipping use each other. 2 files in Checkout, 4 files in Shipping.
+Modules/Checkout/app/Http/Controllers/OrderController.php:5: problem: Checkout reads Modules\\Billing\\Models\\Invoice directly. Billing offers Contracts and Events.
+Modules/Checkout/app/Listeners/CreateInvoiceOnPaid.php:5: problem: Checkout reads Modules\\Billing\\Models\\Invoice directly. Billing offers Contracts and Events.
+Modules/Checkout/app/Services/InvoiceSync.php:5: problem: Checkout reads Modules\\Billing\\Models\\Invoice directly. Billing offers Contracts and Events.
+Modules/Notifications: warning: Notifications is 39% covered. The limit is 50%.
+2 problems, 1 warning. 7 modules checked against 2 rules and 4 checks.
+"
+    );
+
+    // The first Esc closes the toast of the copy, the second the list.
+    harness.key_press(Key::Escape);
+    harness.run();
     harness.key_press(Key::Escape);
     harness.run();
     assert!(!harness.state().findings_open());

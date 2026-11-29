@@ -782,6 +782,20 @@ fn finds_what_breaks_a_rule_or_a_check() {
     assert!(app.circles_counted_elsewhere("Checkout").is_empty());
     assert!(app.circles_counted_elsewhere("Billing").is_empty());
 
+    // The text of one module, as `mortise check` writes it: a line per file that reads
+    // internals, and the warning the window adds from `module:lang`.
+    assert_eq!(
+        mortise_core::module_report_text(&app, "Checkout"),
+        "\
+Modules/Checkout/app/Listeners/RequestShipment.php:6: problem: Checkout and Shipping use each other. 2 files in Checkout, 4 files in Shipping.
+Modules/Checkout/app/Http/Controllers/OrderController.php:5: problem: Checkout reads Modules\\Billing\\Models\\Invoice directly. Billing offers Contracts and Events.
+Modules/Checkout/app/Listeners/CreateInvoiceOnPaid.php:5: problem: Checkout reads Modules\\Billing\\Models\\Invoice directly. Billing offers Contracts and Events.
+Modules/Checkout/app/Services/InvoiceSync.php:5: problem: Checkout reads Modules\\Billing\\Models\\Invoice directly. Billing offers Contracts and Events.
+Modules/Checkout: warning: Checkout lacks 2 keys in fr.
+"
+    );
+    assert_eq!(mortise_core::module_report_text(&app, "Billing"), "");
+
     // Waiting migrations are to do, not findings: Billing above is still good.
     assert_eq!(
         findings.todo,

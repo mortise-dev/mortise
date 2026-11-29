@@ -487,7 +487,7 @@ pub fn surface(
         label: if changing {
             strings::KEEP_ACCEPTED
         } else {
-            strings::COPY_AS_TEXT
+            crate::strings::COPY_AS_TEXT
         },
         ..Default::default()
     };

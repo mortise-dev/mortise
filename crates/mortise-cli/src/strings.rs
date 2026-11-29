@@ -1,8 +1,8 @@
 //! Text of the command line tool (section 10 of the specification). The specification
 //! draws no command line, so none of this text is in the spec. The sentences of the
-//! findings follow those of the Findings list.
+//! findings are in `mortise-core/src/report/strings.rs`.
 
-use mortise_core::{Check, Counted, MAX_TEXT, PastError, PushLimit, ReadError, Severity};
+use mortise_core::{Check, Counted, MAX_TEXT, PastError, PushLimit, ReadError};
 
 pub const HELP: &str = "\
 Mortise checks the boundary rules of a Laravel app that uses nwidart/laravel-modules,
@@ -470,13 +470,6 @@ fn thousands(n: usize) -> String {
     out
 }
 
-pub fn severity(severity: Severity) -> &'static str {
-    match severity {
-        Severity::Problem => "problem",
-        Severity::Warning => "warning",
-    }
-}
-
 /// The title of a line in the CI log.
 pub fn check(check: Check) -> &'static str {
     match check {
@@ -492,133 +485,10 @@ pub fn check(check: Check) -> &'static str {
     }
 }
 
-/// `2 problems, 1 warning. 7 modules checked against 2 rules and 4 checks.`
-pub fn summary(
-    problems: usize,
-    warnings: usize,
-    modules: usize,
-    rules: usize,
-    checks: usize,
-) -> String {
-    let checked = format!(
-        "{} checked against {} and {}.",
-        count(modules, "module", "modules"),
-        count(rules, "rule", "rules"),
-        count(checks, "check", "checks")
-    );
-    if problems + warnings == 0 {
-        format!("No findings. {checked}")
-    } else {
-        format!(
-            "{}, {}. {checked}",
-            count(problems, "problem", "problems"),
-            count(warnings, "warning", "warnings")
-        )
-    }
-}
-
-/// `Checkout and Shipping use each other. 2 files in Checkout, 4 files in Shipping.`
-pub fn circle(files: &[(String, usize)]) -> String {
-    let names: Vec<&str> = files.iter().map(|(name, _)| name.as_str()).collect();
-    let head = match names.as_slice() {
-        [a, b] => format!("{a} and {b} use each other"),
-        names => format!("{} use each other in a circle", list_of(names)),
-    };
-    let counts: Vec<String> = files
-        .iter()
-        .map(|(name, n)| format!("{} in {name}", count(*n, "file", "files")))
-        .collect();
-    format!("{head}. {}.", counts.join(", "))
-}
-
-/// `Checkout reads Modules\Billing\Models\Invoice directly. Billing offers Contracts and Events.`
-/// For a module with an accepted public surface: `... Billing offers its accepted public surface.`
-pub fn reads_internals(
-    module: &str,
-    of: &str,
-    classes: &[&str],
-    public: &[String],
-    accepted: bool,
-) -> String {
-    let offers = if accepted {
-        "its accepted public surface".to_owned()
-    } else {
-        let public: Vec<&str> = public.iter().map(String::as_str).collect();
-        list_of(&public)
-    };
-    format!(
-        "{module} reads {} directly. {of} offers {offers}.",
-        list_of(classes)
-    )
-}
-
-/// Not in the spec. `Audit uses Billing. mortise.json lets Audit use no module.`
-/// With a list: `... lets History use Audit and Billing only.`
-pub fn outside_allowed_use(module: &str, of: &str, list: &[String]) -> String {
-    let may = if list.is_empty() {
-        "no module".to_owned()
-    } else {
-        let list: Vec<&str> = list.iter().map(String::as_str).collect();
-        format!("{} only", list_of(&list))
-    };
-    format!("{module} uses {of}. mortise.json lets {module} use {may}.")
-}
-
-/// `mortise.json names Reports in allowed-use, and the app has no module of that name.
-/// Correct the name in mortise.json.`
-pub fn unknown_allowed_module(entry: &str) -> String {
-    format!(
-        "mortise.json names {entry} in allowed-use, and the app has no module of that name. \
-         Correct the name in mortise.json."
-    )
-}
-
-pub fn invalid_manifest(module: &str, message: &str) -> String {
-    format!("The module.json of {module} is not valid JSON: {message}.")
-}
-
-pub fn no_manifest_name(module: &str) -> String {
-    format!("The module.json of {module} has no name. The package needs one.")
-}
-
-/// `Blog declares the namespace Modules\Blogs. Its folder is Modules/Blog.`
-pub fn namespace_mismatch(module: &str, namespace: &str, folder: &str) -> String {
-    format!("{module} declares the namespace {namespace}. Its folder is {folder}.")
-}
-
-/// `modules_statuses.json lists Legacy, which has no folder.`
-pub fn stale_status(entry: &str, file: &str) -> String {
-    format!("{file} lists {entry}, which has no folder.")
-}
-
-/// `Notifications is 39% covered. The limit is 50%.`
-pub fn low_coverage(module: &str, percent: u8, limit: u8) -> String {
-    format!("{module} is {percent}% covered. The limit is {limit}%.")
-}
-
-/// `Checkout lacks 2 keys and 1 file in fr.`
-pub fn missing_translations(module: &str, locale: &str, keys: usize, files: usize) -> String {
-    let what: Vec<String> = [(keys, "key", "keys"), (files, "file", "files")]
-        .into_iter()
-        .filter(|(n, _, _)| *n > 0)
-        .map(|(n, one, many)| count(n, one, many))
-        .collect();
-    let what: Vec<&str> = what.iter().map(String::as_str).collect();
-    format!("{module} lacks {} in {locale}.", list_of(&what))
-}
-
 fn count(n: usize, one: &str, many: &str) -> String {
     if n == 1 {
         format!("1 {one}")
     } else {
         format!("{n} {many}")
-    }
-}
-
-fn list_of(names: &[&str]) -> String {
-    match names {
-        [] => String::new(),
-        [one] => (*one).to_owned(),
-        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
     }
 }

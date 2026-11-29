@@ -90,6 +90,7 @@ The findings of the module, in one sentence:
 "2 problems. Checkout and Shipping use each other (2 files here, 4 files there), and 3 files read Modules\Billing\Models\Invoice directly."
 With the rule `allowed-use` on, the files that use modules outside the list of the module make one clause, with the `mortise.json` sentence said once: "8 files in Checkout use Billing and Shipping. mortise.json lets Checkout use Catalog, Inventory and Users only." The count adds the counts of the links, so a file that uses two of those modules counts twice.
 A module with warnings only shows each warning sentence.
+**Copy as text**, on the right of the alert, copies the findings of the module in the format of `mortise check`, one line per file, without the summary line.
 
 A circle is counted on one module only. The other modules of the circle show a note:
 "Part of a circle counted on Checkout".

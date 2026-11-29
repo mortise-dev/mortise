@@ -61,6 +61,10 @@ It shows in the Findings list under **To do, not counted as findings**:
 The list is a second view of the Summary of **All modules**. It opens from the Findings figure of the Summary,
 from **Show all 3 findings**, from <kbd>F</kbd>, and from the palette row "Findings in shop-api".
 **Back to Summary** and <kbd>Esc</kbd> close it.
+**Copy as text**, left of **Back to Summary**, copies the findings in the format of `mortise check`:
+one line per file, such as `Modules/Notifications: warning: Notifications is 39% covered. The limit is 50%.`,
+then the summary line "2 problems, 1 warning. 7 modules checked against 2 rules and 4 checks."
+The copy holds what the window shows, so it can also hold translation warnings that CI does not see.
 
 <Screen id="s6.4-findings" alt="The list titled Findings in shop-api, with a group of problems, a group of warnings, and the box Checks without a finding." />
 
