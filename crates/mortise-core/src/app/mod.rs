@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::boundary::links::{self, Cycle, Link, ModuleSource};
 use crate::boundary::rules::{self, CoverageSettings, Rules, RulesSource};
+use crate::boundary::tables::{self, ModuleTables, TableReads};
 use crate::findings::{self, DEFAULT_COVERAGE_LIMIT, Findings, Subject};
 use crate::modules::clover::{self, Coverage};
 use crate::modules::code::propose_codes;
@@ -169,6 +170,10 @@ pub struct AppSnapshot {
     pub links: Vec<Link>,
     /// The groups of modules that are on and use each other.
     pub cycles: Vec<Cycle>,
+    /// Which module reads the tables of which, by `from` and then `to`. Empty when the
+    /// rule own tables only is off.
+    #[serde(default)]
+    pub table_reads: Vec<TableReads>,
     /// The boundary rules the links were checked against.
     pub rules: Rules,
     pub rules_source: RulesSource,
@@ -664,6 +669,38 @@ pub fn read_app_cached(
     let public_classes = links::public_classes(&sources, &rules);
     drop(sources);
 
+    // Which module reads the tables of which, only for the rule that judges it.
+    let table_reads = if rules.own_tables_only {
+        let modules: Vec<ModuleTables<'_>> = found
+            .iter()
+            .zip(&folders)
+            .map(|(module, folder)| {
+                // A test is not a boundary of the running app, as for the links.
+                let sources = || module.scan.sources.iter().filter(|source| !source.is_test);
+                ModuleTables {
+                    name: &module.name,
+                    on: module.state != ModuleState::Off,
+                    files: sources()
+                        .map(|source| {
+                            (
+                                format!("{folder}/{}", source.relative),
+                                source.analysis.tables.as_slice(),
+                            )
+                        })
+                        .collect(),
+                    creates: sources()
+                        .filter(|source| source.is_migration)
+                        .flat_map(|source| &source.analysis.creates)
+                        .map(String::as_str)
+                        .collect(),
+                }
+            })
+            .collect();
+        tables::build(&modules)
+    } else {
+        Vec::new()
+    };
+
     let git = git::read(&root);
     let (churn, co_changes, uncommitted) = match git {
         Git::Repository { .. } => {
@@ -719,6 +756,7 @@ pub fn read_app_cached(
         modules: &modules,
         links: &links,
         cycles: &cycles,
+        table_reads: &table_reads,
         rules: &rules,
         status_entries: &status_entries,
         statuses_file: &shown(&root, &layout.statuses_file),
@@ -753,6 +791,7 @@ pub fn read_app_cached(
             modules: check_modules.as_deref().unwrap_or(&modules),
             links: &links,
             cycles: &cycles,
+            table_reads: &table_reads,
             rules: &rules,
             status_entries: &status_entries,
             statuses_file: &shown(&root, &layout.statuses_file),
@@ -797,6 +836,7 @@ pub fn read_app_cached(
         co_changes,
         links,
         cycles,
+        table_reads,
         rules,
         rules_source,
         coverage_ignored,

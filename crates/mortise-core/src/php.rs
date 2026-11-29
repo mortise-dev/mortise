@@ -15,9 +15,9 @@ use mago_syntax::cst::{
     Argument, ArgumentList, ArrayElement, Attribute, AttributeList, Binary, BinaryOperator, Call,
     Class, ClassConstantAccess, ClassLikeMemberSelector, Enum, Expression, Extends, FunctionCall,
     Hint, Identifier, Implements, Instantiation, Interface, Literal, LocalIdentifier, Method,
-    MethodCall, Modifier, PartialArgument, PropertyConcreteItem, Sequence, Statement,
-    StaticMethodCall, StaticMethodPartialApplication, StaticPropertyAccess, TokenSeparatedSequence,
-    Trait, TraitUse, TriviaKind, Use, UseItems,
+    MethodCall, Modifier, NullSafeMethodCall, PartialArgument, PropertyConcreteItem, Sequence,
+    Statement, StaticMethodCall, StaticMethodPartialApplication, StaticPropertyAccess,
+    TokenSeparatedSequence, Trait, TraitUse, TriviaKind, Use, UseItems,
 };
 use mago_syntax::parser::{parse_file_content, parse_file_with_settings};
 use mago_syntax::settings::ParserSettings;
@@ -245,6 +245,24 @@ impl<'ast, 'arena> MutWalker<'ast, 'arena, ()> for TestCounter {
 
 /// The class of Laravel's `Schema` facade.
 const SCHEMA: &[u8] = b"Illuminate\\Support\\Facades\\Schema";
+/// The class of Laravel's `DB` facade.
+const DB: &[u8] = b"Illuminate\\Support\\Facades\\DB";
+/// The methods of Laravel's query builder that take a table as their first argument
+/// `$table`: `from` and the joins that take a table, not a query.
+const TABLE_METHODS: &[&[u8]] = &[
+    b"from",
+    b"join",
+    b"joinWhere",
+    b"leftJoin",
+    b"leftJoinWhere",
+    b"rightJoin",
+    b"rightJoinWhere",
+    b"crossJoin",
+    b"straightJoin",
+    b"straightJoinWhere",
+];
+/// The longest table name that counts, in characters.
+const MAX_TABLE: usize = 255;
 
 /// The tables a migration creates: the table of each `Schema::create(...)` and
 /// `Schema::connection(...)->create(...)` in its `up` method, when it is a string
@@ -255,62 +273,140 @@ pub(crate) fn created_tables(source: &str) -> Vec<String> {
     let arena = LocalArena::new();
     let program = parse_file_content(&arena, FileId::zero(), source.as_bytes());
     let names = NameResolver::new(&arena).resolve(program);
-    let mut reader = TableReader {
-        names: &names,
-        methods: Vec::new(),
-        tables: Vec::new(),
-    };
+    let mut reader = TableReader::new(&names);
     reader.walk_program(program, &mut ());
-    reader.tables
+    reader.created
+}
+
+/// A table name as a query names it: the text before ` as `, when it is made of
+/// letters, digits and `_ $ . -` only. Any other text is no table name that counts.
+fn table_name(text: &str) -> Option<String> {
+    let table = match text.split_whitespace().collect::<Vec<_>>()[..] {
+        [table] => table,
+        [table, r#as, _] if r#as.eq_ignore_ascii_case("as") => table,
+        _ => return None,
+    };
+    let valid = table.len() <= MAX_TABLE
+        && table
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '$' | '.' | '-'));
+    valid.then(|| table.to_owned())
 }
 
 struct TableReader<'a, 'arena> {
     names: &'a ResolvedNames<'arena>,
     /// For each method the walk is in, whether it is `up`.
     methods: Vec<bool>,
-    tables: Vec<String>,
+    /// The tables `up` creates, in order, each once.
+    created: Vec<String>,
+    /// The tables the file reads, with where each name starts in the file.
+    read: Vec<(String, u32)>,
 }
 
-impl TableReader<'_, '_> {
+impl<'a, 'arena> TableReader<'a, 'arena> {
+    fn new(names: &'a ResolvedNames<'arena>) -> Self {
+        Self {
+            names,
+            methods: Vec::new(),
+            created: Vec::new(),
+            read: Vec::new(),
+        }
+    }
+
     fn in_up(&self) -> bool {
         self.methods.last().copied().unwrap_or(false)
     }
 
-    /// The table of a `create` call with these arguments.
-    fn create(&mut self, method: &ClassLikeMemberSelector<'_>, arguments: &ArgumentList<'_>) {
-        if !self.in_up() || !is_named(method, b"create") {
-            return;
-        }
-        let table = arguments
-            .arguments
-            .iter()
-            .enumerate()
-            .find_map(|(at, argument)| match argument {
-                Argument::Positional(argument) if at == 0 => Some(argument.value),
-                Argument::Named(argument) if argument.name.value == b"table" => {
-                    Some(argument.value)
-                }
-                _ => None,
-            })
-            .and_then(string_of);
-        if let Some(table) = table
-            && !self.tables.contains(&table)
-        {
-            self.tables.push(table);
+    /// A call of the facade `facade`, or of `connection(...)` on it: `create` or
+    /// `table` of `Schema`, `table` of `DB`.
+    fn facade_call(
+        &mut self,
+        facade: &[u8],
+        method: &ClassLikeMemberSelector<'_>,
+        arguments: &ArgumentList<'_>,
+    ) {
+        if facade == SCHEMA && is_named(method, b"create") {
+            if let Some(table) = table_argument(arguments)
+                && self.in_up()
+                && !self.created.contains(&table)
+            {
+                self.created.push(table);
+            }
+        } else if is_named(method, b"table") {
+            self.read(arguments);
         }
     }
 
-    /// Whether an expression is the `Schema` facade: its full name once resolved
-    /// through the file's `use`, or the global `Schema` of Laravel's alias. A class the
+    /// The table of a call that reads one: its first argument or the named argument `table`.
+    fn read(&mut self, arguments: &ArgumentList<'_>) {
+        if let Some((text, at)) = table_literal(arguments)
+            && let Some(table) = table_name(&text)
+        {
+            self.read.push((table, at));
+        }
+    }
+
+    /// The facade an expression is, `SCHEMA` or `DB`: its full name once resolved
+    /// through the file's `use`, or the global name of Laravel's alias. A class the
     /// file imports as `Schema` resolves to its own name, so it is not the facade.
-    fn is_schema(&self, class: &Expression<'_>) -> bool {
+    fn facade(&self, class: &Expression<'_>) -> Option<&'static [u8]> {
         let Expression::Identifier(name) = class else {
-            return false;
+            return None;
         };
         let resolved = self.names.resolve(&name.span()).unwrap_or(name.value());
         let resolved = resolved.strip_prefix(b"\\").unwrap_or(resolved);
-        resolved.eq_ignore_ascii_case(SCHEMA) || resolved.eq_ignore_ascii_case(b"Schema")
+        [(SCHEMA, &b"Schema"[..]), (DB, &b"DB"[..])]
+            .into_iter()
+            .find(|(full, alias)| {
+                resolved.eq_ignore_ascii_case(full) || resolved.eq_ignore_ascii_case(alias)
+            })
+            .map(|(full, _)| full)
     }
+
+    /// The facade of `Schema::connection('reports')` or `DB::connection('reports')`.
+    fn connection_of(&self, object: &Expression<'_>) -> Option<&'static [u8]> {
+        match object {
+            Expression::Call(Call::StaticMethod(connection))
+                if is_named(&connection.method, b"connection") =>
+            {
+                self.facade(connection.class)
+            }
+            _ => None,
+        }
+    }
+
+    /// `->from('orders')`, `->join('orders', ...)` and the other joins on any object.
+    fn builder_call(&mut self, method: &ClassLikeMemberSelector<'_>, arguments: &ArgumentList<'_>) {
+        if TABLE_METHODS.iter().any(|name| is_named(method, name)) {
+            self.read(arguments);
+        }
+    }
+}
+
+/// The first argument of a call, or its named argument `table`.
+fn table_expression<'b, 'arena>(
+    arguments: &'b ArgumentList<'arena>,
+) -> Option<&'b Expression<'arena>> {
+    arguments
+        .arguments
+        .iter()
+        .enumerate()
+        .find_map(|(at, argument)| match argument {
+            Argument::Positional(argument) if at == 0 => Some(argument.value),
+            Argument::Named(argument) if argument.name.value == b"table" => Some(argument.value),
+            _ => None,
+        })
+}
+
+/// The table argument of a call, when it is a string literal.
+fn table_argument(arguments: &ArgumentList<'_>) -> Option<String> {
+    table_expression(arguments).and_then(string_of)
+}
+
+/// The table argument of a call as a string literal, with where it starts in the file.
+fn table_literal(arguments: &ArgumentList<'_>) -> Option<(String, u32)> {
+    let expression = table_expression(arguments)?;
+    Some((string_of(expression)?, expression.span().start.offset))
 }
 
 /// Whether a method selector is the plain name `name`. PHP method names ignore case.
@@ -328,20 +424,40 @@ impl<'ast, 'arena> MutWalker<'ast, 'arena, ()> for TableReader<'_, 'arena> {
         self.methods.pop();
     }
 
-    // `Schema::create('orders', ...)`.
+    // `Schema::create('orders', ...)`, `Schema::table('orders', ...)`, `DB::table('orders')`.
     fn walk_in_static_method_call(&mut self, call: &'ast StaticMethodCall<'arena>, _: &mut ()) {
-        if self.is_schema(call.class) {
-            self.create(&call.method, &call.argument_list);
+        if let Some(facade) = self.facade(call.class) {
+            self.facade_call(facade, &call.method, &call.argument_list);
         }
     }
 
-    // `Schema::connection('reports')->create('orders', ...)`.
+    // `Schema::connection('reports')->create('orders', ...)`, and `->join('orders', ...)`.
     fn walk_in_method_call(&mut self, call: &'ast MethodCall<'arena>, _: &mut ()) {
-        if let Expression::Call(Call::StaticMethod(connection)) = call.object
-            && self.is_schema(connection.class)
-            && is_named(&connection.method, b"connection")
+        if let Some(facade) = self.connection_of(call.object) {
+            self.facade_call(facade, &call.method, &call.argument_list);
+        } else {
+            self.builder_call(&call.method, &call.argument_list);
+        }
+    }
+
+    fn walk_in_null_safe_method_call(
+        &mut self,
+        call: &'ast NullSafeMethodCall<'arena>,
+        _: &mut (),
+    ) {
+        self.builder_call(&call.method, &call.argument_list);
+    }
+
+    // `protected $table = 'orders';` of a model.
+    fn walk_in_property_concrete_item(
+        &mut self,
+        item: &'ast PropertyConcreteItem<'arena>,
+        _: &mut (),
+    ) {
+        if item.variable.name == b"$table"
+            && let Some(table) = string_of(item.value).as_deref().and_then(table_name)
         {
-            self.create(&call.method, &call.argument_list);
+            self.read.push((table, item.value.span().start.offset));
         }
     }
 }
@@ -388,6 +504,21 @@ pub(crate) struct Analysis {
     pub(crate) declares: Vec<Declared>,
     /// Every other class the file names, once each, in the order of their first line.
     pub(crate) refs: Vec<ClassRef>,
+    /// The tables the file reads by a string literal, once each, in the order of their
+    /// first line: in `DB::table(...)`, `Schema::table(...)`, `->from(...)`, a join of
+    /// [`TABLE_METHODS`], or the `$table` property of a model.
+    pub(crate) tables: Vec<TableRef>,
+    /// The tables its `up` method creates, as [`created_tables`] gives them. They count
+    /// only in a migration.
+    pub(crate) creates: Vec<String>,
+}
+
+/// A table that a PHP file reads.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct TableRef {
+    pub(crate) table: String,
+    /// The first line of the file that names it. Lines start at 1.
+    pub(crate) line: u32,
 }
 
 /// Reads what a PHP file declares and names. A file with syntax errors gives what
@@ -441,9 +572,23 @@ pub(crate) fn analyze(source: &[u8]) -> Analysis {
         })
         .collect();
     refs.sort_by(|a, b| a.line.cmp(&b.line).then_with(|| a.class.cmp(&b.class)));
+
+    let mut tables_reader = TableReader::new(&names);
+    tables_reader.walk_program(program, &mut ());
+    let mut tables: Vec<TableRef> = Vec::new();
+    for (table, at) in tables_reader.read {
+        let line = file.line_number(at) + 1;
+        match tables.iter_mut().find(|found| found.table == table) {
+            Some(found) => found.line = found.line.min(line),
+            None => tables.push(TableRef { table, line }),
+        }
+    }
+    tables.sort_by(|a, b| a.line.cmp(&b.line).then_with(|| a.table.cmp(&b.table)));
     Analysis {
         declares: reader.declares,
         refs,
+        tables,
+        creates: tables_reader.created,
     }
 }
 
@@ -711,6 +856,63 @@ return new class extends Migration
 };
 "#;
         assert!(created_tables(other).is_empty());
+    }
+
+    #[test]
+    fn the_tables_a_file_reads_are_the_literals_of_its_queries() {
+        let source = r#"<?php
+use Illuminate\Support\Facades\DB as Database;
+use Illuminate\Support\Facades\Schema;
+
+class Totals extends Model
+{
+    protected $table = 'invoices';
+
+    public function up(): void
+    {
+        Database::table('payments');
+        \DB::connection('reports')->table(table: 'refunds');
+        Schema::table('orders', fn ($table) => null);
+        Schema::connection('reports')->table('order_totals', fn ($table) => null);
+        $query->from('carts as c')->crossJoin('taxes')?->rightJoinWhere('fees', 'a', '=', 'b');
+        $query->join('payments', 'a', '=', 'b')->JOIN(callback: null, table: 'credits');
+        Schema::create('notes', fn ($table) => null);
+    }
+
+    public function none(string $name): void
+    {
+        DB::table($name);
+        DB::table('invoice' . 's');
+        DB::select('select * from users');
+        Status::from('pending');
+        $mail->from('billing@example.com');
+        $query->from('two words here');
+        $query->joinSub($sub, 'subs', 'a', '=', 'b');
+        Other::table('shipments');
+    }
+};
+"#;
+        let analysis = analyze(source.as_bytes());
+        let tables: Vec<(&str, u32)> = analysis
+            .tables
+            .iter()
+            .map(|read| (read.table.as_str(), read.line))
+            .collect();
+        assert_eq!(
+            tables,
+            [
+                ("invoices", 7),
+                ("payments", 11),
+                ("refunds", 12),
+                ("orders", 13),
+                ("order_totals", 14),
+                ("carts", 15),
+                ("fees", 15),
+                ("taxes", 15),
+                ("credits", 16),
+            ]
+        );
+        assert_eq!(analysis.creates, ["notes"]);
     }
 
     #[test]

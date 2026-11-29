@@ -552,6 +552,8 @@ pub fn check(check: Check) -> &'static str {
         Check::PublicSurfaceOnly => "Public surface only",
         // Not in the spec.
         Check::AllowedUse => "Allowed use",
+        // Not in the spec.
+        Check::OwnTablesOnly => "Own tables only",
         Check::ValidManifest => "Valid module.json",
         // Not in the spec.
         Check::UniqueModuleName => "Module names",

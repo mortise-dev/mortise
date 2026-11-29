@@ -118,3 +118,10 @@ For a finding of the rule allowed use, `mortise check` SHALL give one line per f
 #### Scenario: ci.fail off
 - **WHEN** a copy of `fixtures/layered` sets `"ci": { "fail": false }`
 - **THEN** the same lines are printed and the exit code is 0
+
+### Requirement: A read of the tables of another module marks each file
+For a finding of the rule own tables only, `mortise check` SHALL give one line per file of the module that reads, at the first line of the file that names a table of the other module, in the text and github formats. The sentence SHALL name the tables of that file and the module that creates them. The github title SHALL be "Own tables only". The finding SHALL be a problem, so it fails the check when `ci.fail` is on.
+
+#### Scenario: The fixture tables
+- **WHEN** `mortise check fixtures/tables` runs
+- **THEN** it prints one problem line for each of the four pairs of a file of Checkout and a module whose tables it reads, and the summary "2 problems, 0 warnings. 4 modules checked against 3 rules and 4 checks.", and exits 1

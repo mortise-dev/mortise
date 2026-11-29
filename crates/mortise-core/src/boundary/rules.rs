@@ -31,6 +31,11 @@ pub struct Rules {
     /// `allowed-use` key; the rule then checks nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub allowed_use: Option<AllowedUse>,
+    /// Own tables only: a module reads only the tables that its own migrations create.
+    /// Off when the file has no `own-tables-only` key, so that an upgrade does not fail
+    /// a build that passed. Left out of the push document while it is off.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub own_tables_only: bool,
     /// "Fail CI when a rule breaks": `mortise check` exits 1 when it finds a problem.
     /// Off, it prints the same report and exits 0.
     pub fail_ci: bool,
@@ -43,6 +48,7 @@ impl Default for Rules {
             public_surface_only: true,
             public_folders: vec!["Contracts".to_owned(), "Events".to_owned()],
             allowed_use: None,
+            own_tables_only: false,
             fail_ci: true,
         }
     }
@@ -113,7 +119,8 @@ pub enum RulesError {
 ///     "rules": {
 ///         "no-circular-use": true,
 ///         "public-surface-only": { "enabled": true, "folders": ["Contracts", "Events"] },
-///         "allowed-use": { "enabled": true, "modules": { "Audit": [], "History": ["Audit"] } }
+///         "allowed-use": { "enabled": true, "modules": { "Audit": [], "History": ["Audit"] } },
+///         "own-tables-only": true
 ///     },
 ///     "ci": { "fail": true },
 ///     "coverage": { "limit": 70, "report": "build/coverage/clover.xml" },
@@ -133,7 +140,12 @@ impl Default for CiInFile {
 }
 
 /// The keys of `rules` that `RulesInFile` reads. Add a key here when it gets a field.
-const KNOWN_RULES: [&str; 3] = ["no-circular-use", "public-surface-only", "allowed-use"];
+const KNOWN_RULES: [&str; 4] = [
+    "no-circular-use",
+    "public-surface-only",
+    "allowed-use",
+    "own-tables-only",
+];
 
 #[derive(Deserialize)]
 struct RulesInFile {
@@ -143,6 +155,8 @@ struct RulesInFile {
     public_surface_only: PublicSurfaceInFile,
     #[serde(rename = "allowed-use", default, deserialize_with = "some_object")]
     allowed_use: Option<AllowedUse>,
+    #[serde(rename = "own-tables-only", default)]
+    own_tables_only: bool,
 }
 
 #[derive(Deserialize)]
@@ -168,6 +182,7 @@ impl Default for RulesInFile {
             no_circular_use: true,
             public_surface_only: PublicSurfaceInFile::default(),
             allowed_use: None,
+            own_tables_only: false,
         }
     }
 }
@@ -361,7 +376,7 @@ type Key = &'static [&'static str];
 impl Rules {
     /// The keys of the file that hold the rules, each with its value. A save compares
     /// them one by one. No `allowed-use` reads as a rule that is off, as the switch shows it.
-    fn keys(&self) -> [(Key, serde_json::Value); 6] {
+    fn keys(&self) -> [(Key, serde_json::Value); 7] {
         let allowed = self.allowed_use.clone().unwrap_or(AllowedUse {
             enabled: false,
             modules: BTreeMap::new(),
@@ -379,6 +394,7 @@ impl Rules {
             ),
             (&["rules", "allowed-use", "enabled"], allowed.enabled.into()),
             (&["rules", "allowed-use", "modules"], value(allowed.modules)),
+            (&["rules", "own-tables-only"], self.own_tables_only.into()),
             (&["ci", "fail"], self.fail_ci.into()),
         ]
     }
@@ -454,6 +470,7 @@ fn rules_of(file: &serde_json::Map<String, serde_json::Value>) -> Result<Rules, 
         public_surface_only: rules.public_surface_only.enabled,
         public_folders: rules.public_surface_only.folders,
         allowed_use: rules.allowed_use,
+        own_tables_only: rules.own_tables_only,
         fail_ci: ci.fail,
     })
 }
@@ -574,6 +591,7 @@ mod tests {
                     ("Audit".into(), vec![]),
                 ]),
             }),
+            own_tables_only: true,
             fail_ci: false,
         };
         rules
@@ -603,7 +621,8 @@ mod tests {
                     "Audit"
                 ]
             }
-        }
+        },
+        "own-tables-only": true
     },
     "ci": {
         "runner": "linux",
@@ -650,7 +669,7 @@ mod tests {
     }
 }
 "#;
-        let changes: [fn(&mut Rules); 6] = [
+        let changes: [fn(&mut Rules); 7] = [
             |rules| rules.no_circular_use = !rules.no_circular_use,
             |rules| rules.public_surface_only = !rules.public_surface_only,
             |rules| rules.public_folders = vec!["Api".into()],
@@ -659,6 +678,7 @@ mod tests {
                 allowed.enabled = !allowed.enabled;
             },
             |rules| rules.allowed_use.as_mut().unwrap().modules.clear(),
+            |rules| rules.own_tables_only = !rules.own_tables_only,
             |rules| rules.fail_ci = !rules.fail_ci,
         ];
         for (index, change) in changes.into_iter().enumerate() {
@@ -765,6 +785,7 @@ mod tests {
         assert_eq!(rules.public_folders, ["Api"]);
         assert!(rules.fail_ci, "CI fails when the file does not say");
         assert_eq!(rules.allowed_use, None, "no key, no rule");
+        assert!(!rules.own_tables_only, "no key, no rule");
 
         std::fs::write(&path, r#"{"rules": {"allowed-use": {}}}"#).unwrap();
         let (rules, _) = Rules::load(app.path());
@@ -856,12 +877,12 @@ mod tests {
         let path = app.path().join(RULES_FILE);
         std::fs::write(
             &path,
-            r#"{"rules": {"no-circular-use": false, "max-depth": {"limit": 3}, "allowed-use": {}, "no-god": true}, "extra": 1}"#,
+            r#"{"rules": {"no-circular-use": false, "max-depth": {"limit": 3}, "allowed-use": {}, "own-tables-only": true, "no-god": true}, "extra": 1}"#,
         )
         .unwrap();
         let file = load_file(app.path());
         assert_eq!(file.unknown_rules, ["max-depth", "no-god"]);
-        assert!(!file.rules.no_circular_use);
+        assert!(!file.rules.no_circular_use && file.rules.own_tables_only);
         // No file, a file without `rules`, and a file that cannot be read list nothing.
         for content in [r#"{"extra": 1}"#, "[1]", r#"{"rules": []}"#] {
             std::fs::write(&path, content).unwrap();

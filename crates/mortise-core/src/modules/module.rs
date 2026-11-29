@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::modules::clover::Coverage;
 use crate::modules::git::Churn;
-use crate::modules::kind::{COMMANDS, Kinds, TESTS};
+use crate::modules::kind::{COMMANDS, Kinds, MIGRATIONS, TESTS};
 use crate::modules::layout::Layout;
 use crate::modules::phpstan::StaticAnalysis;
 use crate::php::{Analysis, Declared, analyze, count_tests};
@@ -140,6 +140,9 @@ pub(crate) struct Source {
     pub(crate) relative: String,
     /// True when the file is in a folder of tests.
     pub(crate) is_test: bool,
+    /// True when the file is in the migrations folder. Only a migration creates the
+    /// tables of its module.
+    pub(crate) is_migration: bool,
     /// What the file names and declares.
     pub(crate) analysis: Arc<Analysis>,
 }
@@ -496,6 +499,7 @@ fn scan(dir: &Path, kinds: &Kinds, cache: &mut ReadCache) -> Scan {
             );
         }
         scan.sources.push(Source {
+            is_migration: entry.folder == MIGRATIONS,
             relative: entry.relative,
             is_test: entry.is_test,
             analysis: Arc::clone(&facts.analysis),

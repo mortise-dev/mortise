@@ -37,7 +37,7 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("request", "app/Http/Requests", "Requests"),
     ("config", "config", "Config"),
     ("factory", "database/factories", "Factories"),
-    ("migration", "database/migrations", "Migrations"),
+    ("migration", "database/migrations", MIGRATIONS),
     ("seeder", "database/seeders", "Seeders"),
     ("lang", "lang", "Translations"),
     ("assets", "resources/assets", "Assets"),
@@ -59,6 +59,8 @@ pub const OTHER: &str = "Other";
 pub const TESTS: &str = "Tests";
 /// The kind of the package's command generator folder.
 pub(crate) const COMMANDS: &str = "Commands";
+/// The kind of the package's migration generator folder.
+pub(crate) const MIGRATIONS: &str = "Migrations";
 
 /// Maps a path inside a module to a kind.
 #[derive(Debug, Clone)]

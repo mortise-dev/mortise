@@ -210,3 +210,20 @@ fn content_of_the_app_cannot_start_a_line_of_its_own() {
         );
     }
 }
+
+#[test]
+fn a_read_of_the_tables_of_another_module_marks_each_file_and_fails() {
+    let tables = fixture().with_file_name("tables");
+    let output = check(&[tables.to_str().unwrap()]);
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    assert_eq!(
+        stdout(&output),
+        "\
+Modules/Checkout/app/Models/LegacyInvoice.php:9: problem: Checkout reads invoices, a table that Billing creates.
+Modules/Checkout/app/Services/Totals.php:11: problem: Checkout reads invoices and payments, tables that Billing creates.
+Modules/Checkout/app/Services/Totals.php:13: problem: Checkout reads orders, a table that Orders creates.
+Modules/Checkout/database/migrations/2026_01_03_000000_create_carts_table.php:11: problem: Checkout reads orders, a table that Orders creates.
+2 problems, 0 warnings. 4 modules checked against 3 rules and 4 checks.
+"
+    );
+}

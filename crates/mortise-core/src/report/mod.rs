@@ -170,6 +170,34 @@ pub fn report_lines(finding: &Finding, app: &AppSnapshot) -> Vec<ReportLine> {
                 .map(|(file, first)| line(file, Some(first), true, sentence.clone()))
                 .collect()
         }
+        Detail::ReadsTables { of, .. } => {
+            // Each file, at the first line that names a table of `of`.
+            let mut files: BTreeMap<&str, (u32, Vec<&str>)> = BTreeMap::new();
+            let reads = app
+                .table_reads
+                .iter()
+                .find(|reads| reads.from == module && &reads.to == of)
+                .map(|reads| reads.reads.as_slice());
+            for read in reads.unwrap_or_default() {
+                let (first, tables) = files.entry(&read.file).or_insert((read.line, Vec::new()));
+                *first = (*first).min(read.line);
+                if !tables.contains(&read.table.as_str()) {
+                    tables.push(&read.table);
+                }
+            }
+            files
+                .into_iter()
+                .map(|(file, (first, mut tables))| {
+                    tables.sort_unstable();
+                    line(
+                        file,
+                        Some(first),
+                        true,
+                        strings::reads_tables(module, of, &tables),
+                    )
+                })
+                .collect()
+        }
         Detail::UnknownAllowedModule { entry } => vec![line(
             RULES_FILE,
             None,

@@ -1,0 +1,9 @@
+{
+    "name": "Checkout",
+    "alias": "checkout",
+    "description": "",
+    "keywords": [],
+    "priority": 0,
+    "providers": [],
+    "files": []
+}

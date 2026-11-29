@@ -83,6 +83,20 @@ pub(super) fn outside_allowed_use(module: &str, of: &str, list: &[String]) -> St
     format!("{module} uses {of}. mortise.json lets {module} use {may}.")
 }
 
+/// Not in the spec. `Checkout reads orders, a table that Billing creates.`
+/// With more: `Checkout reads invoices and orders, tables that Billing creates.`
+pub(super) fn reads_tables(module: &str, of: &str, tables: &[&str]) -> String {
+    let what = if tables.len() == 1 {
+        "a table"
+    } else {
+        "tables"
+    };
+    format!(
+        "{module} reads {}, {what} that {of} creates.",
+        list_of(tables)
+    )
+}
+
 /// `mortise.json names Reports in allowed-use, and the app has no module of that name.
 /// Correct the name in mortise.json.`
 pub(super) fn unknown_allowed_module(entry: &str) -> String {

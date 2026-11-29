@@ -1,0 +1,6 @@
+{
+    "Billing": true,
+    "Checkout": true,
+    "Legacy": false,
+    "Orders": true
+}

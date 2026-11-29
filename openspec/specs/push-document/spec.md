@@ -286,3 +286,14 @@ The push document SHALL carry `git.committed_at`, a string or null, and `backfil
 #### Scenario: A backfill document of a pull request
 - **WHEN** `backfill` is an object and `git.pull_request` is a number, `git.committed_at` is null or `environment` is set
 - **THEN** the document is not valid against `push-document-1.schema.json`
+
+### Requirement: The rule own tables only needs no new schema version
+The push document SHALL carry the check `OwnTablesOnly`, its detail `ReadsTables` and the member `rules.own_tables_only` without raising `SCHEMA_VERSION`. `rules.own_tables_only` SHALL be left out while the rule is off. The schema SHALL describe the member as an optional boolean, and `ReadsTables` as an object that requires `of`, `files` and `tables`: at least one table name, each once, of 1 to 255 ASCII letters, digits and `_ $ . -`.
+
+#### Scenario: The fixture tables
+- **WHEN** the document of `fixtures/tables` is built
+- **THEN** it is valid against `push-document-1.schema.json`, `schema_version` is 1, `rules.own_tables_only` is true, and the first finding has the check `OwnTablesOnly` and the detail `ReadsTables` with `of` Billing
+
+#### Scenario: A table name the core never reads as one
+- **WHEN** `tables` is empty, or holds an empty name, a name with a line break, a name of 256 characters or one name twice
+- **THEN** the document is not valid against `push-document-1.schema.json`
