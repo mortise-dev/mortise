@@ -1363,11 +1363,26 @@ impl ListNav {
 /// Gives a control a tooltip: key fill, key-fg text, at most 240 px wide, no shadow.
 /// A tooltip names; it does not instruct.
 pub fn tooltip(response: Response, pal: &Palette, text: &str) -> Response {
-    response.on_hover_ui(|ui| {
+    response.on_hover_ui(tooltip_text(pal, text))
+}
+
+/// A tooltip that also shows while the control has keyboard focus, so that a box whose
+/// hover shows more state gives the same state to the keyboard.
+pub fn tooltip_or_focus(response: Response, pal: &Palette, text: &str, keyboard: bool) -> Response {
+    if keyboard && response.has_focus() {
+        response.show_tooltip_ui(tooltip_text(pal, text));
+        response
+    } else {
+        tooltip(response, pal, text)
+    }
+}
+
+fn tooltip_text<'a>(pal: &'a Palette, text: &'a str) -> impl FnOnce(&mut Ui) + 'a {
+    move |ui| {
         ui.set_max_width(size::TOOLTIP_MAX_W);
         let format = ty::SECONDARY.format(pal.key_fg);
         ui.label(LayoutJob::single_section(text.to_owned(), format));
-    })
+    }
 }
 
 /// A tooltip that also shows the shortcut of the control: a shortcut is shown where

@@ -4,7 +4,7 @@ mod common;
 
 use common::{Desk, shop_api, wait_until};
 use eframe::egui::accesskit::Toggled;
-use eframe::egui::{Key, Modifiers, Rect, Role, vec2};
+use eframe::egui::{Key, Modifiers, Rect, Role, pos2, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use mortise_app::app::MortiseApp;
@@ -755,4 +755,28 @@ fn a_module_with_many_users_names_them_and_keeps_problems_in_the_graph() {
         })
         .collect();
     assert_eq!(described, ["6 refs, outside its list, 3 to internals"]);
+
+    // A hover on the box gives the link in the words of the head of its files, which
+    // name every rule it breaks. Keyboard focus, with the pointer away, gives the same.
+    let tip = "Checkout uses Billing. Outside its list, 6 files. 3 read internals.";
+    let billing = |harness: &Harness<'static, MortiseApp>| {
+        harness
+            .get_all_by_role_and_label(Role::ListBoxOption, "Billing")
+            .find(|node| node.accesskit_node().data().description().is_some())
+            .map(|node| node.rect().center())
+            .unwrap()
+    };
+    harness.hover_at(billing(&harness));
+    harness.run_steps(12);
+    harness.get_by_label(tip);
+    harness.hover_at(pos2(1.0, 1.0));
+    harness.run_steps(12);
+    assert!(harness.query_by_label(tip).is_none());
+    harness
+        .get_all_by_role_and_label(Role::ListBoxOption, "Billing")
+        .find(|node| node.accesskit_node().data().description().is_some())
+        .unwrap()
+        .focus();
+    harness.run();
+    harness.get_by_label(tip);
 }

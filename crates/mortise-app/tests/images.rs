@@ -319,6 +319,17 @@ fn boundary_and_the_public_surface() {
         press(&mut harness, Key::J);
         press(&mut harness, Key::J);
         shots.take(&mut harness, "s5.1-boundary-module");
+        // S5.1: a hover on a neighbour lights the box and its link, dims the other links
+        // that break no rule, and gives the link in a tooltip.
+        let catalog = harness
+            .get_all_by_role_and_label(Role::ListBoxOption, "Catalog")
+            .nth(1)
+            .unwrap()
+            .rect()
+            .center();
+        harness.hover_at(catalog);
+        harness.run_steps(12);
+        shots.take(&mut harness, "s5.1-hover");
         // S5.2: the files of the circle with Shipping. The first Shipping in the workspace is the
         // one Checkout uses; the index holds the one before it.
         harness
