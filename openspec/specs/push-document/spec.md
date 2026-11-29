@@ -82,7 +82,11 @@ The schema SHALL describe `public_classes` and SHALL NOT require it, and `SCHEMA
 - **THEN** the document is over a limit, and the limit names the count or the name
 
 ### Requirement: The schema describes and bounds the rule allowed use
-The schema SHALL describe `rules.allowed_use` as an object that requires the boolean `enabled` and the object `modules`, and SHALL NOT require the member, so a document without it stays valid. `modules` SHALL have at most 2,000 members with names of at most 255 characters, and each member SHALL be an array of at most 2,000 strings of at most 255 characters. The schema SHALL NOT accept null for the member. An empty name and a name of no module SHALL stay valid. `SCHEMA_VERSION` SHALL stay 1 and the `$id` SHALL NOT change.
+The schema SHALL describe `rules.allowed_use` as an object, never null, that requires the boolean `enabled` and the object `modules`. It SHALL NOT require the member. `modules` SHALL have at most 2,000 members, each an array of at most 2,000 strings. A member name and a string SHALL have at most 255 characters. `SCHEMA_VERSION` SHALL stay 1 and the `$id` SHALL NOT change.
+
+#### Scenario: A name that is no module
+- **WHEN** a member name or an entry is empty, or names no module of the app
+- **THEN** the document is valid against `push-document-1.schema.json`
 
 #### Scenario: A value of the wrong type
 - **WHEN** `enabled` is `"yes"`, `modules` is an array, or an entry is a number

@@ -162,14 +162,17 @@ pub fn unknown_rules(names: &[String]) -> String {
         env!("CARGO_PKG_VERSION"),
         names
             .iter()
-            // A name comes from the file of the app. In quotes, with the markers of a
-            // GitHub Actions workflow command broken, it cannot start one.
-            .map(|name| format!("{name:?}")
-                .replace("::", ":\\:")
-                .replace("##[", "#\\#["))
+            // A name comes from the file of the app. In quotes, it cannot start a line.
+            .map(|name| no_command(&format!("{name:?}")))
             .collect::<Vec<_>>()
             .join(", ")
     )
+}
+
+/// `text` from the app with the markers of a GitHub Actions workflow command broken.
+/// The runner reads a command anywhere on a line of the output.
+fn no_command(text: &str) -> String {
+    text.replace("::", ":\\:").replace("##[", "#\\#[")
 }
 
 /// `mortise: /tmp is not a Laravel app. Run mortise check in the folder of an app ...`
@@ -286,6 +289,7 @@ pub fn limit_passed(limit: &PushLimit) -> String {
         }
         PushLimit::AllowedNameTooLong { name } => {
             let start: String = name.chars().take(60).collect();
+            let start = no_command(&start);
             format!(
                 "allowed-use of mortise.json names {start}..., which is longer than {} \
                  characters. Mortise Cloud takes no longer module name",

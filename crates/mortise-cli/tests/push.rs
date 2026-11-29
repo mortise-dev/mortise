@@ -349,7 +349,7 @@ fn a_document_over_a_limit_is_not_sent() {
     std::fs::write(
         app.path().join("mortise.json"),
         format!(
-            r#"{{"rules": {{"allowed-use": {{"modules": {{"Billing": ["{}"]}}}}}}}}"#,
+            r###"{{"rules": {{"allowed-use": {{"modules": {{"Billing": ["##[set-output name=a]::{}"]}}}}}}}}"###,
             "Long".repeat(64)
         ),
     )
@@ -363,5 +363,8 @@ fn a_document_over_a_limit_is_not_sent() {
         "which is longer than 255 characters. Mortise Cloud takes no longer module name. \
          Nothing was sent.\n"
     ));
+    // The name cannot give the GitHub runner a workflow command.
+    let said = stderr(&output);
+    assert!(!said.contains("##[") && !said.contains("::"), "{said}");
     assert!(requests(&taken).is_empty());
 }
