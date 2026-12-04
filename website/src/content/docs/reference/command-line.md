@@ -7,7 +7,8 @@ sidebar:
 
 The command line tool is the binary `mortise`. It reads an app through the same code as the window,
 so the two report the same findings. It runs no PHP and writes nothing in the app. `mortise check`
-writes only to standard output and standard error. `mortise push` also sends one document to Mortise
+writes only to standard output and standard error. With `MORTISE_TOKEN` set, it also asks Mortise
+Cloud which findings are accepted. `mortise push` also sends one document to Mortise
 Cloud, and `mortise backfill` one document for each past week. The window is a separate binary,
 `mortise-desktop`.
 [Install the command line tool](/mortise/start-here/installation/#install-the-command-line-tool) says
@@ -35,7 +36,42 @@ A flag takes its value as the next argument or after `=`: `--format github` or `
 A value that starts with `-` goes after `=`: `--output=-x.json`. As the next argument it is an error.
 
 `mortise check` judges one commit. It fails on every problem it finds, with no baseline and no
-comparison with another branch.
+comparison with another branch. The one exception is a finding that your team accepted in Mortise
+Cloud: see [Findings accepted in Mortise Cloud](#findings-accepted-in-mortise-cloud).
+
+### Findings accepted in Mortise Cloud
+
+An owner or an admin of the app in [Mortise Cloud](https://mortisecloud.com) can accept a finding,
+with a reason, until an end date. When `MORTISE_TOKEN` is set, `mortise check` asks the cloud which
+findings of the app are accepted today, before it decides its exit code:
+
+```
+GET /api/v1/accepted-findings?repository=<owner/name>&app_path=<folder>
+```
+
+The request carries the token in the `Authorization` header, the repository and the app folder as
+`mortise push` sends them, and no body. It carries nothing of the source code. `repository` comes from
+`GITHUB_REPOSITORY` and is left out outside GitHub Actions. The token and the host are read as for
+`mortise push` (see [Environment](#environment)). The check asks only when it found something.
+
+- An accepted finding is still printed, with its end date: `... Accepted in Mortise Cloud until 31 Jan 2027.`
+  The `github` format prints it as `::notice`, and `json` gives it `"accepted_until": "2027-01-31"`.
+- An accepted finding does not count for the exit code, with or without `--fail-on warnings`. The
+  summary line still counts it. The check ends with one line on standard error, such as "2 findings
+  are accepted in Mortise Cloud and did not fail the check."
+- A finding is the same finding when its check, its module and its subject stay the same, such as the
+  module whose internals are read. Counts are not part of it, so a finding that got worse stays accepted.
+  The cloud still flags it in its comparison.
+- A finding whose key could stand for another finding too always counts: a read of another module's
+  tables, whose key does not name the module that owns them, a name that holds `|`, a module of a
+  circle whose name holds `,`, and a module named `-` or `*`.
+- The cloud lists only the acceptances of today. An acceptance whose end date has passed counts as
+  ended, whatever the answer says.
+- When the cloud does not answer, refuses the token or the app folder, or answers in a shape the tool
+  does not know, the check warns on standard error and counts every finding, as without the cloud.
+  A fault of the cloud never makes a check pass that would fail without it, and never fails one by itself.
+- Without `MORTISE_TOKEN`, the check makes no network request. On a pull request from a fork, GitHub
+  gives the run no secrets, so no finding is accepted there.
 
 ## Output
 
@@ -75,7 +111,7 @@ Modules/Notifications: warning: Notifications is 39% covered. The limit is 50%.
 ### github
 
 The same lines as GitHub Actions workflow commands: `::error` for a problem, `::warning` for a warning,
-with the file, the line and the name of the check as the title. The summary follows as a plain line.
+`::notice` for a finding accepted in Mortise Cloud, with the file, the line and the name of the check as the title. The summary follows as a plain line.
 
 ```
 ::error file=Modules/Checkout/app/Services/InvoiceSync.php,line=5,title=Public surface only::Checkout reads Modules\Billing\Models\Invoice directly. Billing offers Contracts and Events.
@@ -84,14 +120,15 @@ with the file, the line and the name of the check as the title. The summary foll
 ### json
 
 The findings as one JSON object, as `mortise-core` writes them: `list` (the findings), `checks` (each
-check that ran, with how many things it looked at and how many findings it gave) and `todo`. Nothing
-else is printed on standard output.
+check that ran, with how many things it looked at and how many findings it gave) and `todo`. A finding
+accepted in Mortise Cloud has `accepted_until`, the last day it is accepted. Nothing else is printed on
+standard output.
 
 ### Exit codes of check
 
 | Code | Meaning |
 |---|---|
-| 0 | No finding fails the check. Also when a problem is found and `ci.fail` in `mortise.json` is `false` |
+| 0 | No finding fails the check. Also when a problem is found and `ci.fail` in `mortise.json` is `false`, or when every problem is accepted in Mortise Cloud |
 | 1 | A problem is found, or a warning with `--fail-on warnings` |
 | 2 | The command line is wrong: an unknown command or flag, a missing or wrong value, or a report given with `--coverage` that cannot be read |
 | 3 | The folder cannot be read as an app: it is not a Laravel app, or it has no `composer.lock`, or it does not use `nwidart/laravel-modules` |
@@ -286,7 +323,7 @@ stays where it is.
 
 | Variable | Meaning |
 |---|---|
-| `MORTISE_TOKEN` | The token of the app in Mortise Cloud. Read from here only, sent only in the `Authorization` header, never printed |
+| `MORTISE_TOKEN` | The token of the app in Mortise Cloud. Read from here only, sent only in the `Authorization` header, never printed. `mortise check` reads it too, to ask which findings are accepted |
 | `MORTISE_CLOUD_URL` | The cloud host. Default: `https://mortisecloud.com`. Must be `https` and name no user. `http` works only with the host `localhost`, `127.0.0.1` or `[::1]`, and then uses no proxy |
 | `GITHUB_ACTIONS`, `GITHUB_SHA`, `GITHUB_REF`, `GITHUB_REPOSITORY`, `GITHUB_RUN_ID`, `GITHUB_RUN_ATTEMPT`, `GITHUB_SERVER_URL` | Read on GitHub Actions for the commit, the branch and the run |
 | `GITHUB_EVENT_NAME`, `GITHUB_EVENT_PATH` | On `pull_request` and `pull_request_target`, the event file gives the number, the head and the base |

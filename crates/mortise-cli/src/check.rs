@@ -1,7 +1,9 @@
 //! `mortise check`: reads one app at one commit and fails when a finding breaks it.
 //!
 //! The findings come from `mortise-core` as the window shows them, and so does their
-//! text (`mortise_core::report_text`). This file prints it, or writes it for GitHub.
+//! text (`mortise_core::report_lines`). This file prints it, or writes it for GitHub.
+//! With `MORTISE_TOKEN` set, a finding that Mortise Cloud accepts is marked and does not
+//! count (`accepted.rs`).
 
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -9,10 +11,10 @@ use std::path::PathBuf;
 
 use mortise_core::{
     CheckExit, CoverageSettings, ReadCache, ReadError, ReadOptions, ReportLine, ReportRoot,
-    RulesSource, Severity, printable, read_app_cached, report_lines, report_summary, report_text,
+    RulesSource, Severity, printable, read_app_cached, report_lines, report_summary,
 };
 
-use crate::{say, strings};
+use crate::{accepted, say, strings};
 
 pub(crate) struct Options {
     /// The app folder.
@@ -80,23 +82,37 @@ pub(crate) fn run(options: &Options) -> u8 {
         say(&strings::unknown_rules(&app.unknown_rules));
     }
 
+    // For each finding, the last day that Mortise Cloud accepts it.
+    let accepted = accepted::read(&app);
+    let skipped = accepted.iter().flatten().count();
     let findings = &app.findings;
     let report = match options.format {
-        Format::Json => {
-            let mut json = serde_json::to_string_pretty(findings).expect("findings are plain data");
-            json.push('\n');
-            json
+        Format::Json if skipped > 0 => {
+            let mut json = serde_json::to_value(findings).expect("findings are plain data");
+            let list = json["list"].as_array_mut().into_iter().flatten();
+            for (finding, until) in list.zip(&accepted) {
+                if let Some(until) = until {
+                    finding["accepted_until"] = until.to_string().into();
+                }
+            }
+            serde_json::to_string_pretty(&json).expect("findings are plain data") + "\n"
         }
-        Format::Text => report_text(&app),
-        Format::Github => {
+        Format::Json => {
+            serde_json::to_string_pretty(findings).expect("findings are plain data") + "\n"
+        }
+        Format::Text | Format::Github => {
             let mut text = String::new();
-            for line in findings
-                .list
-                .iter()
-                .flat_map(|finding| report_lines(finding, &app))
-            {
-                text.push_str(&printable(&github(&line)));
-                text.push('\n');
+            for (finding, until) in findings.list.iter().zip(&accepted) {
+                let suffix = until.map(strings::accepted_until).unwrap_or_default();
+                for line in report_lines(finding, &app) {
+                    let shown = if options.format == Format::Github {
+                        github(&line, until.is_some(), &suffix)
+                    } else {
+                        line.text() + &suffix
+                    };
+                    text.push_str(&printable(&shown));
+                    text.push('\n');
+                }
             }
             text.push_str(&report_summary(&app));
             text.push('\n');
@@ -113,16 +129,31 @@ pub(crate) fn run(options: &Options) -> u8 {
         _ => {}
     }
 
-    let exit = findings.check_exit(app.rules.fail_ci, options.fail_on_warnings);
+    // An accepted finding does not count, with or without --fail-on warnings.
+    let exit = if skipped == 0 {
+        findings.check_exit(app.rules.fail_ci, options.fail_on_warnings)
+    } else {
+        let mut counted = findings.clone();
+        let mut accepted = accepted.iter();
+        counted
+            .list
+            .retain(|_| accepted.next().is_some_and(Option::is_none));
+        counted.check_exit(app.rules.fail_ci, options.fail_on_warnings)
+    };
+    if skipped > 0 {
+        say(&strings::accepted_skipped(skipped));
+    }
     if exit == CheckExit::FailCiOff {
         say(strings::CI_FAIL_OFF);
     }
     exit.code()
 }
 
-/// `::error file=...,line=7,title=Public surface only::Checkout reads ...`
-fn github(line: &ReportLine) -> String {
+/// `::error file=...,line=7,title=Public surface only::Checkout reads ...`. A finding that
+/// Mortise Cloud accepts is a notice, and `suffix` says until when.
+fn github(line: &ReportLine, accepted: bool, suffix: &str) -> String {
     let command = match line.severity {
+        _ if accepted => "notice",
         Severity::Problem => "error",
         Severity::Warning => "warning",
     };
@@ -137,7 +168,7 @@ fn github(line: &ReportLine) -> String {
     format!(
         "::{command} {}::{}",
         properties.join(","),
-        data(&line.sentence)
+        data(&format!("{}{suffix}", line.sentence))
     )
 }
 

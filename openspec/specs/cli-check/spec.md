@@ -79,7 +79,7 @@ When `ci.fail` in `mortise.json` is `false`, `mortise check` SHALL print the sam
 - **THEN** the problems are printed and the exit code is 0
 
 ### Requirement: The check judges one commit
-`mortise check` SHALL NOT read or write a baseline, compare with another branch or commit, call the GitHub API, write SARIF, or store any history of reads.
+`mortise check` SHALL NOT read or write a baseline, compare with another branch or commit, call the GitHub API, write SARIF, or store any history of reads. The list of findings accepted in Mortise Cloud SHALL be asked on each run and kept nowhere.
 
 #### Scenario: A problem that was there before
 - **WHEN** a problem exists on the base branch too
@@ -136,3 +136,43 @@ For a finding of the rule own tables only, `mortise check` SHALL give one line p
 #### Scenario: The fixture tables
 - **WHEN** `mortise check fixtures/tables` runs
 - **THEN** it prints one problem line for each of the four pairs of a file of Checkout and a module whose tables it reads, and the summary "2 problems, 0 warnings. 4 modules checked against 3 rules and 4 checks.", and exits 1
+
+### Requirement: The check asks Mortise Cloud only with a token
+When `MORTISE_TOKEN` is set and the check found at least one finding, `mortise check` SHALL ask `GET /api/v1/accepted-findings` on the host of `MORTISE_CLOUD_URL`, read as `mortise push` reads them. The request SHALL carry the token in the `Authorization` header, the query `repository` (from `GITHUB_REPOSITORY`, left out when it is not set) and `app_path` (the app folder that `mortise push` sends), and no body. Without `MORTISE_TOKEN` the tool SHALL make no network request.
+
+#### Scenario: The request
+- **WHEN** `mortise check` runs with a token on GitHub Actions for `acme/shop-api`, outside a git repository
+- **THEN** the cloud gets `GET /api/v1/accepted-findings?repository=acme%2Fshop-api&app_path=.` with the token and no body
+
+#### Scenario: No token
+- **WHEN** `MORTISE_CLOUD_URL` names a host and `MORTISE_TOKEN` is not set
+- **THEN** the host gets no request, and the output is the same as without the host
+
+### Requirement: A finding accepted in Mortise Cloud does not fail the check
+A finding whose key, computed from the push document as Mortise Cloud computes it, is in the answer SHALL still be printed with the end date of its acceptance: at the end of each of its lines in the text format, as `::notice` in the github format, and as `accepted_until` in the json format. It SHALL NOT count for the exit code, with or without `--fail-on warnings`. When a finding was skipped, the tool SHALL say how many on standard error after the report.
+
+#### Scenario: Accepted findings
+- **WHEN** `mortise check` runs on shop-api with a token, and the cloud answers the keys of the circle and of the reads of Billing internals
+- **THEN** every line of the two problems ends with "Accepted in Mortise Cloud until" and the date, standard error says that 2 findings are accepted, and the exit code is 0
+
+#### Scenario: An acceptance that ended
+- **WHEN** the cloud no longer lists the reads of Billing internals, or lists them with an end date before today in UTC
+- **THEN** they count, and the exit code is 1
+
+### Requirement: A finding with an ambiguous key always counts
+A finding whose key could stand for another finding too SHALL count, whatever the cloud answers: a read of the tables of another module, a key part that holds `|`, a module of a circle whose name holds `,`, and a module named `-` or `*`.
+
+#### Scenario: A read of tables
+- **WHEN** the cloud lists `OwnTablesOnly|Checkout|ReadsTables` and Checkout reads the tables of Billing
+- **THEN** the finding counts and fails the check
+
+#### Scenario: A comma in a module of a circle
+- **WHEN** a circle joins `A,B` and `C`, and the cloud lists `NoCircularUse|*|A,B,C`
+- **THEN** the finding counts and fails the check
+
+### Requirement: A fault of Mortise Cloud changes no verdict
+When the cloud cannot be reached, answers a rate limit or a fault after the retries of `mortise push`, refuses the request, or answers in a shape other than `{ "findings": [{ "key", "until" }] }`, or when `MORTISE_CLOUD_URL` or `MORTISE_TOKEN` is wrong, `mortise check` SHALL warn on standard error and judge every finding as without the cloud. Text from the cloud SHALL be printed with the token hidden.
+
+#### Scenario: An outage, a refusal and an answer not understood
+- **WHEN** the cloud answers 503 four times, or 422, or a finding without `until`
+- **THEN** standard error says that every finding counts, the report is the one without the cloud, and the exit code is 1

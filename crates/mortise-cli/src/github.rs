@@ -41,9 +41,19 @@ pub(crate) fn var(name: &str) -> Option<String> {
         .filter(|value| !value.trim().is_empty())
 }
 
+/// True on GitHub Actions.
+fn on_actions() -> bool {
+    var("GITHUB_ACTIONS").as_deref() == Some("true")
+}
+
+/// `GITHUB_REPOSITORY` on GitHub Actions, without reading the event file. `None` elsewhere.
+pub(crate) fn repository() -> Option<String> {
+    on_actions().then(|| var("GITHUB_REPOSITORY"))?
+}
+
 /// The run this is, on GitHub Actions. `None` elsewhere.
 pub(crate) fn read() -> Option<GitHub> {
-    if var("GITHUB_ACTIONS").as_deref() != Some("true") {
+    if !on_actions() {
         return None;
     }
     let repository = var("GITHUB_REPOSITORY");

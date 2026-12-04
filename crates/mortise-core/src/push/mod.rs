@@ -15,7 +15,7 @@ use serde::Serialize;
 use crate::app::{AppSnapshot, CoverageReport, lexical};
 use crate::boundary::links::{Cycle, Link};
 use crate::boundary::rules::{Rules, RulesSource};
-use crate::findings::{Detail, Findings};
+use crate::findings::{Check, Detail, Finding, Findings};
 use crate::modules::composer::Version;
 use crate::modules::layout::Layout;
 use crate::modules::module::Module;
@@ -310,6 +310,65 @@ pub fn push_document(app: AppSnapshot, context: PushContext) -> PushDocument {
     }
 }
 
+/// The key of `finding` as Mortise Cloud computes it from the push document of the app in
+/// `root` (`mortise-cloud/docs/spec/06-regression.md`, "The finding key"):
+/// `check|module|subject`, with `-` for a finding of the app. A key holds no count, so a
+/// finding that got worse keeps its key.
+///
+/// `None` when the key could stand for another finding too, so that no acceptance covers
+/// it: a read of tables, a name that holds `|`, a module of a circle whose name holds `,`,
+/// and a module named `-` or `*`.
+pub fn finding_key(root: &Path, finding: &Finding) -> Option<String> {
+    // `-` stands for the app and `*` for a circle. A circle does not name its module.
+    let module = finding.module.as_deref().unwrap_or("-");
+    let circle = matches!(finding.detail, Detail::CircularUse { .. });
+    if !circle && finding.module.is_some() && matches!(module, "-" | "*") {
+        return None;
+    }
+    let (module, subject) = match &finding.detail {
+        // A circle is counted on one of its modules, which can change while the circle
+        // stays. So the key names every module of it, sorted, and none as its module.
+        Detail::CircularUse { files } => {
+            let mut members: Vec<&str> = files.iter().map(|(module, _)| module.as_str()).collect();
+            if members.iter().any(|member| member.contains(',')) {
+                return None;
+            }
+            members.sort_unstable();
+            ("*", members.join(","))
+        }
+        // The cloud keys it `OwnTablesOnly|<module>|ReadsTables`, without the owner.
+        Detail::ReadsTables { .. } => return None,
+        Detail::ReadsInternals { of, .. } | Detail::OutsideAllowedUse { of, .. } => {
+            (module, of.clone())
+        }
+        Detail::UnknownAllowedModule { entry } | Detail::StaleStatus { entry, .. } => {
+            (module, entry.clone())
+        }
+        // The path as the push document writes it.
+        Detail::InvalidManifest { file, .. } | Detail::NoManifestName { file } => {
+            let mut file = file.clone();
+            relative_text(root, &mut file);
+            (module, file)
+        }
+        Detail::NamespaceMismatch { .. } | Detail::LowCoverage { .. } => (module, String::new()),
+        Detail::MissingTranslations { locale, .. } => (module, locale.clone()),
+        // The cloud keys a detail that its table does not list by the name of the variant.
+        // One module has one finding of this kind.
+        Detail::SharedModuleName { .. } => (module, "SharedModuleName".to_owned()),
+    };
+    let key = format!("{}|{module}|{subject}", check_name(finding.check));
+    // A `|` in a name would move the parts of the key.
+    (key.matches('|').count() == 2).then_some(key)
+}
+
+/// The name of a check as the push document writes it.
+fn check_name(check: Check) -> String {
+    match serde_json::to_value(check) {
+        Ok(serde_json::Value::String(name)) => name,
+        _ => unreachable!("a check is written as its name"),
+    }
+}
+
 /// What the cloud would refuse for its size.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PushLimit {
@@ -464,6 +523,107 @@ fn relative_text(root: &Path, text: &mut String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::findings::Severity;
+
+    #[test]
+    fn a_finding_key_is_the_one_the_cloud_computes_from_the_document() {
+        let root = Path::new("/ci/repo/app");
+        let key = |check, module: Option<&str>, detail| {
+            finding_key(
+                root,
+                &Finding {
+                    severity: Severity::Problem,
+                    check,
+                    module: module.map(str::to_owned),
+                    detail,
+                },
+            )
+        };
+        let circle = |members: [&str; 2]| Detail::CircularUse {
+            files: members
+                .iter()
+                .map(|member| (member.to_string(), 1))
+                .collect(),
+        };
+        assert_eq!(
+            key(
+                Check::NoCircularUse,
+                Some("Shipping"),
+                circle(["Shipping", "Checkout"])
+            ),
+            Some("NoCircularUse|*|Checkout,Shipping".into())
+        );
+        let internals = |of: &str| Detail::ReadsInternals {
+            of: of.into(),
+            files: 3,
+            classes: vec!["Modules\\Billing\\Models\\Invoice".into()],
+        };
+        assert_eq!(
+            key(
+                Check::PublicSurfaceOnly,
+                Some("Checkout"),
+                internals("Billing")
+            ),
+            Some("PublicSurfaceOnly|Checkout|Billing".into())
+        );
+        let unknown = Detail::UnknownAllowedModule {
+            entry: "Payments".into(),
+        };
+        assert_eq!(
+            key(Check::AllowedUse, None, unknown),
+            Some("AllowedUse|-|Payments".into())
+        );
+        // The path is the one the document holds: relative to the app.
+        let manifest = Detail::NoManifestName {
+            file: "/ci/repo/app/Modules/Users/module.json".into(),
+        };
+        assert_eq!(
+            key(Check::ValidManifest, Some("Users"), manifest),
+            Some("ValidManifest|Users|Modules/Users/module.json".into())
+        );
+        let coverage = Detail::LowCoverage {
+            percent: 39,
+            limit: 50,
+        };
+        assert_eq!(
+            key(Check::CoverageLimit, Some("Notifications"), coverage),
+            Some("CoverageLimit|Notifications|".into())
+        );
+        // A detail the table of the cloud does not list is keyed by its name.
+        let shared = Detail::SharedModuleName {
+            folders: vec!["Modules/Users".into(), "Modules/users".into()],
+        };
+        assert_eq!(
+            key(Check::UniqueModuleName, Some("Users"), shared),
+            Some("UniqueModuleName|Users|SharedModuleName".into())
+        );
+
+        // A key that could stand for another finding too gives none.
+        let tables = Detail::ReadsTables {
+            of: "Billing".into(),
+            files: 1,
+            tables: vec!["invoices".into()],
+        };
+        assert_eq!(key(Check::OwnTablesOnly, Some("Checkout"), tables), None);
+        // `A,B` and `C` would read as `A` and `B,C`.
+        assert_eq!(
+            key(Check::NoCircularUse, Some("C"), circle(["A,B", "C"])),
+            None
+        );
+        assert_eq!(
+            key(
+                Check::PublicSurfaceOnly,
+                Some("Checkout"),
+                internals("Bill|ing")
+            ),
+            None
+        );
+        // A module named `-` would read as the app.
+        assert_eq!(
+            key(Check::PublicSurfaceOnly, Some("-"), internals("Billing")),
+            None
+        );
+    }
 
     #[test]
     fn a_path_outside_the_app_climbs_out_and_never_stays_absolute() {

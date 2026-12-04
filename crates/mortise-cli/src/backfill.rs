@@ -350,7 +350,7 @@ pub(crate) fn run(options: &Options) -> u8 {
     let summary = match sent {
         Some((count, oldest)) => {
             let day = jiff::Timestamp::from_second(oldest)
-                .map(|oldest| oldest.strftime("%-d %b %Y").to_string())
+                .map(|oldest| strings::day(oldest.to_zoned(jiff::tz::TimeZone::UTC).date()))
                 .unwrap_or_default();
             strings::backfill_sent(count, &day)
         }

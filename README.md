@@ -162,6 +162,13 @@ sets the coverage of the app for the window and the tool; the flags `--coverage-
 `--coverage` win over it. The [documentation](https://mortise-dev.github.io/mortise/reference/command-line/)
 has the rest.
 
+A team can accept a finding in Mortise Cloud, with a reason and an end date. With `MORTISE_TOKEN` set,
+`mortise check` asks the cloud which findings of the app are accepted. It still prints an accepted
+finding, with its end date, but the finding does not fail the check. The request carries the token,
+the repository and the app folder, and nothing of the source code. When the cloud does not answer, the
+check warns and judges every finding as without it. Without a token, it makes no network request.
+This needs [Mortise Cloud](https://mortisecloud.com/push?utm_source=mortise-readme&utm_medium=referral).
+
 ## Send a read to Mortise Cloud
 
 `mortise push` sends one read of the app to [Mortise Cloud](https://mortisecloud.com/push?utm_source=mortise-readme&utm_medium=referral), the paid
@@ -243,7 +250,7 @@ cargo test --workspace
 |---|---|
 | `crates/mortise-core/tests` | Reading an app, git, the file watcher, the actuator client against a local stub, the public surface scan |
 | `crates/mortise-app/tests` | The interface, run headless and asked by role and name, as a screen reader would |
-| `crates/mortise-cli/tests` | `mortise check` on the fixtures shop-api and layered: its exit codes and its three formats. `mortise push` and `mortise backfill` against a local stub of the cloud |
+| `crates/mortise-cli/tests` | `mortise check` on the fixtures shop-api and layered: its exit codes and its three formats. `mortise check`, `mortise push` and `mortise backfill` against a local stub of the cloud |
 | `crates/mortise-core/tests/push.rs` | The push document of shop-api against a committed file and the cloud's JSON Schema, and the document of layered against the schema |
 | `crates/mortise-app/tests/images.rs` | The screens in both themes against the images in `tests/snapshots`. macOS only |
 | `crates/mortise-app/tests/accessibility.rs` | Every control has a name and a target of 24 by 24 px |

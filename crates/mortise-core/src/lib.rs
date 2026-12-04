@@ -92,7 +92,7 @@ pub use palette::recent::{Ran, RecentRun, recent_runs};
 pub use push::{
     Counted, MAX_ALLOWED_NAME, MAX_TEXT, NoPatchCoverage, PastCommit, PastError, PushBackfill,
     PushCi, PushCoChange, PushContext, PushDocument, PushGit, PushLimit, PushSnapshot, PushTool,
-    Repository, SCHEMA_VERSION, byte_limit, commit_time, push_document, read_past_app,
+    Repository, SCHEMA_VERSION, byte_limit, commit_time, finding_key, push_document, read_past_app,
     read_patch_coverage, read_repository, weekly_commits,
 };
 pub use report::{

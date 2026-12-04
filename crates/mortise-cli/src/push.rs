@@ -257,7 +257,15 @@ impl Cloud {
         let Some(token) = token()? else {
             return Ok(None);
         };
-        let base = github::var("MORTISE_CLOUD_URL").unwrap_or_else(|| DEFAULT_CLOUD_URL.to_owned());
+        let base = match std::env::var("MORTISE_CLOUD_URL") {
+            // Not UTF-8 is a wrong address, not a missing one: the token must not go to the
+            // default host instead.
+            Err(std::env::VarError::NotUnicode(_)) => {
+                return Err(strings::WRONG_CLOUD_URL.to_owned());
+            }
+            Ok(base) if !base.trim().is_empty() => base,
+            _ => DEFAULT_CLOUD_URL.to_owned(),
+        };
         Ok(Some(Self {
             base: cloud_base(&base)?,
             token,
@@ -275,9 +283,10 @@ impl Cloud {
     /// the cloud could echo the token. It never reaches the log.
     pub(crate) fn hide(&self, text: &str) -> String {
         let text = text.replace(&self.token, strings::HIDDEN_TOKEN);
-        // `mortise_<id>_<secret>`: the secret alone is as good as the token.
-        match self.token.rsplit_once('_') {
-            Some((_, secret)) if secret.len() >= 16 => text.replace(secret, strings::HIDDEN_TOKEN),
+        // `mortise_<id>_<secret>`: the secret alone is as good as the token. The secret
+        // can hold `_` itself, so it is all that follows the id.
+        match self.token.splitn(3, '_').nth(2) {
+            Some(secret) if secret.len() >= 16 => text.replace(secret, strings::HIDDEN_TOKEN),
             _ => text,
         }
     }
@@ -305,10 +314,11 @@ fn token() -> Result<Option<String>, String> {
 
 /// `base`, the cloud host, without a `/` at its end. It is `https`, or `http` on this
 /// computer only, and names no user: the token must not cross a network in clear or reach
-/// a host that hides behind a user name.
+/// a host that hides behind a user name. The error does not
+/// repeat the address, which could hold a password.
 fn cloud_base(base: &str) -> Result<String, String> {
     let base = base.trim().trim_end_matches('/');
-    let wrong = || strings::wrong_cloud_url(base);
+    let wrong = || strings::WRONG_CLOUD_URL.to_owned();
     let uri: ureq::http::Uri = base.parse().map_err(|_| wrong())?;
     let authority = uri.authority().ok_or_else(wrong)?;
     if authority.as_str().contains('@') {
@@ -388,8 +398,7 @@ fn context(
     Ok(PushContext {
         generated_at: utc(jiff::Timestamp::now()),
         tool_version: env!("CARGO_PKG_VERSION").to_owned(),
-        app_path: repository
-            .map_or_else(|| ".".to_owned(), |repository| repository.app_path.clone()),
+        app_path: app_path(repository),
         git: PushGit {
             repository: options
                 .repository
@@ -409,6 +418,12 @@ fn context(
         // Only a run that sends past commits sets it.
         backfill: None,
     })
+}
+
+/// The app folder relative to the top of the repository, as the envelope names it. `.`
+/// outside a repository.
+pub(crate) fn app_path(repository: Option<&Repository>) -> String {
+    repository.map_or_else(|| ".".to_owned(), |repository| repository.app_path.clone())
 }
 
 /// The CI run of the envelope.
@@ -460,6 +475,15 @@ mod tests {
         ] {
             assert!(cloud_base(local).is_ok(), "{local}");
         }
+        // A secret can hold `_`: all of it is hidden.
+        let cloud = Cloud {
+            base: String::new(),
+            token: "mortise_01jd8k2x9q4m_Jq3abcdefghijklmnopqrst_uvw".to_owned(),
+        };
+        assert_eq!(
+            cloud.hide("echo Jq3abcdefghijklmnopqrst_uvw"),
+            "echo [MORTISE_TOKEN]"
+        );
         // The URLs with user info are built at run time, so the secret scan of CI
         // does not read them as credentials.
         let at = '@';

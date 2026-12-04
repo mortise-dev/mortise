@@ -6,6 +6,7 @@
 //! Mortise Cloud, and writes it to a file when asked. `backfill` sends one push document
 //! for each of the past weeks.
 
+mod accepted;
 mod backfill;
 mod check;
 mod github;

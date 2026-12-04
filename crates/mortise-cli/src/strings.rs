@@ -57,6 +57,11 @@ Options of backfill:
 push and backfill read the token from MORTISE_TOKEN and the host from MORTISE_CLOUD_URL
 (default https://mortisecloud.com). They never print the token.
 
+With MORTISE_TOKEN set, check asks Mortise Cloud which findings the team accepted. An
+accepted finding is still printed, with its end date, and does not fail the check. When
+the cloud does not answer, check warns and every finding counts. Without a token, check
+makes no network request.
+
 backfill sends one document for the last commit of each past week of the default
 branch, as far back as Mortise Cloud asks. It needs the full history of git.
 
@@ -78,6 +83,55 @@ pub const NO_COMMAND: &str = "No command was given.";
 /// Said when `mortise.json` sets `ci.fail` to false and a finding would fail the check.
 pub const CI_FAIL_OFF: &str =
     "mortise.json turns off \"Fail CI when a rule breaks\", so the check passes.";
+
+/// Added to each line of a finding that Mortise Cloud accepts: ` Accepted in Mortise Cloud
+/// until 31 Jan 2027.`
+pub fn accepted_until(until: jiff::civil::Date) -> String {
+    format!(" Accepted in Mortise Cloud until {}.", day(until))
+}
+
+/// `31 Jan 2027`.
+pub fn day(date: jiff::civil::Date) -> String {
+    date.strftime("%-d %b %Y").to_string()
+}
+
+/// The last line of a check that skipped accepted findings.
+pub fn accepted_skipped(findings: usize) -> String {
+    if findings == 1 {
+        "1 finding is accepted in Mortise Cloud and did not fail the check.".to_owned()
+    } else {
+        format!("{findings} findings are accepted in Mortise Cloud and did not fail the check.")
+    }
+}
+
+/// The settings of the cloud are wrong, so it was not asked.
+pub const ACCEPTED_NOT_ASKED: &str = "mortise: Mortise Cloud was not asked which findings are \
+     accepted. Every finding counts, as without Mortise Cloud.";
+
+/// The cloud did not answer, or refused the request.
+pub fn accepted_not_read(reason: &str) -> String {
+    let reason = no_command(reason);
+    format!(
+        "mortise: Mortise Cloud did not say which findings are accepted ({reason}). \
+         Every finding counts, as without Mortise Cloud. Check MORTISE_TOKEN and MORTISE_CLOUD_URL."
+    )
+}
+
+/// Why a question is asked again: the answer stopped before its end.
+pub const ANSWER_BROKE_OFF: &str = "the answer broke off";
+
+/// `HTTP 422: The app folder does not match.`
+pub fn http_answer(status: u16, problem: &str) -> String {
+    if problem.is_empty() {
+        format!("HTTP {status}")
+    } else {
+        format!("HTTP {status}: {problem}")
+    }
+}
+
+pub const ACCEPTED_ANSWER_NOT_READ: &str = "mortise: Mortise Cloud says which findings are \
+     accepted in a way that this version of Mortise does not know. Every finding counts, \
+     as without Mortise Cloud. Update Mortise.";
 
 /// `mortise: --format takes text, json or github, not xml. Run mortise --help for the options.`
 pub fn usage_error(message: &str) -> String {
@@ -336,12 +390,9 @@ pub fn head_not_github_sha(head: &str, sha: &str) -> String {
 pub const PULL_REQUEST_NEEDS_BASE: &str =
     "mortise: a pull request needs its base. Give --base-branch and --base-commit too.";
 
-pub fn wrong_cloud_url(url: &str) -> String {
-    format!(
-        "mortise: MORTISE_CLOUD_URL is {url}, which is not an https address. \
-         The token is sent in clear only to this computer. Give an https address."
-    )
-}
+pub const WRONG_CLOUD_URL: &str = "mortise: MORTISE_CLOUD_URL is not an https address, or it \
+     names a user. The token is sent in clear only to this computer. Give an https address \
+     without a user name.";
 
 pub fn document_not_written(error: &str) -> String {
     format!(
