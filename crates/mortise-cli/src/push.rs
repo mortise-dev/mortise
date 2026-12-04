@@ -388,8 +388,7 @@ fn context(
     Ok(PushContext {
         generated_at: utc(jiff::Timestamp::now()),
         tool_version: env!("CARGO_PKG_VERSION").to_owned(),
-        app_path: repository
-            .map_or_else(|| ".".to_owned(), |repository| repository.app_path.clone()),
+        app_path: app_path(repository),
         git: PushGit {
             repository: options
                 .repository
@@ -409,6 +408,12 @@ fn context(
         // Only a run that sends past commits sets it.
         backfill: None,
     })
+}
+
+/// The app folder relative to the top of the repository, as the envelope names it. `.`
+/// outside a repository.
+pub(crate) fn app_path(repository: Option<&Repository>) -> String {
+    repository.map_or_else(|| ".".to_owned(), |repository| repository.app_path.clone())
 }
 
 /// The CI run of the envelope.

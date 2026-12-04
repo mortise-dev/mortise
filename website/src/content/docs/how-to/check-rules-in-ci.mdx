@@ -91,6 +91,23 @@ A warning, such as a module under the coverage limit, does not fail the check. A
 to make it fail. The coverage limit and report come from the `coverage` object of `mortise.json`, or
 from the flags `--coverage-limit` and `--coverage`, which win over the file.
 
+## Skip findings accepted in Mortise Cloud
+
+A team that uses [Mortise Cloud](/mortise/how-to/send-to-mortise-cloud/) can accept a finding there,
+with a reason and an end date, so that it does not fail the build until that date. Give the check the
+token of the app:
+
+```yaml
+      - run: mortise check --format github
+        env:
+          MORTISE_TOKEN: ${{ secrets.MORTISE_TOKEN }}
+```
+
+The check then asks the cloud which findings are accepted. An accepted finding is still printed, as a
+notice with its end date, and does not fail the job. When the cloud does not answer, the check warns
+and judges every finding as without the cloud. Without the token, the check makes no network request.
+See [Findings accepted in Mortise Cloud](/mortise/reference/command-line/#findings-accepted-in-mortise-cloud).
+
 The flags and exit codes are in [Command line tool](/mortise/reference/command-line/).
 
 To send each read to Mortise Cloud as well, see [Send a read to Mortise Cloud](/mortise/how-to/send-to-mortise-cloud/).

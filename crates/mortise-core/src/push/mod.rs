@@ -15,7 +15,7 @@ use serde::Serialize;
 use crate::app::{AppSnapshot, CoverageReport, lexical};
 use crate::boundary::links::{Cycle, Link};
 use crate::boundary::rules::{Rules, RulesSource};
-use crate::findings::{Detail, Findings};
+use crate::findings::{Check, Detail, Finding, Findings};
 use crate::modules::composer::Version;
 use crate::modules::layout::Layout;
 use crate::modules::module::Module;
@@ -310,6 +310,45 @@ pub fn push_document(app: AppSnapshot, context: PushContext) -> PushDocument {
     }
 }
 
+/// The key of `finding` as Mortise Cloud computes it from the push document of the app in
+/// `root` (`mortise-cloud/docs/spec/06-regression.md`, "The finding key"):
+/// `check|module|subject`, with `-` for a finding of the app. A key holds no count, so a
+/// finding that got worse keeps its key.
+pub fn finding_key(root: &Path, finding: &Finding) -> String {
+    let module = finding.module.as_deref().unwrap_or("-");
+    let subject = match &finding.detail {
+        // A circle is counted on one of its modules, which can change while the circle
+        // stays. So the key names every module of it, sorted, and none as its module.
+        Detail::CircularUse { files } => {
+            let mut members: Vec<&str> = files.iter().map(|(module, _)| module.as_str()).collect();
+            members.sort_unstable();
+            return format!("{}|*|{}", check_name(finding.check), members.join(","));
+        }
+        Detail::ReadsInternals { of, .. } | Detail::OutsideAllowedUse { of, .. } => of.clone(),
+        Detail::UnknownAllowedModule { entry } | Detail::StaleStatus { entry, .. } => entry.clone(),
+        // The path as the push document writes it.
+        Detail::InvalidManifest { file, .. } | Detail::NoManifestName { file } => {
+            let mut file = file.clone();
+            relative_text(root, &mut file);
+            file
+        }
+        Detail::NamespaceMismatch { .. } | Detail::LowCoverage { .. } => String::new(),
+        Detail::MissingTranslations { locale, .. } => locale.clone(),
+        // The cloud keys a detail that its table does not list by the name of the variant.
+        Detail::ReadsTables { .. } => "ReadsTables".to_owned(),
+        Detail::SharedModuleName { .. } => "SharedModuleName".to_owned(),
+    };
+    format!("{}|{module}|{subject}", check_name(finding.check))
+}
+
+/// The name of a check as the push document writes it.
+fn check_name(check: Check) -> String {
+    match serde_json::to_value(check) {
+        Ok(serde_json::Value::String(name)) => name,
+        _ => unreachable!("a check is written as its name"),
+    }
+}
+
 /// What the cloud would refuse for its size.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PushLimit {
@@ -464,6 +503,72 @@ fn relative_text(root: &Path, text: &mut String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::findings::Severity;
+
+    #[test]
+    fn a_finding_key_is_the_one_the_cloud_computes_from_the_document() {
+        let root = Path::new("/ci/repo/app");
+        let key = |check, module: Option<&str>, detail| {
+            finding_key(
+                root,
+                &Finding {
+                    severity: Severity::Problem,
+                    check,
+                    module: module.map(str::to_owned),
+                    detail,
+                },
+            )
+        };
+        let circle = Detail::CircularUse {
+            files: vec![("Shipping".into(), 4), ("Checkout".into(), 2)],
+        };
+        assert_eq!(
+            key(Check::NoCircularUse, Some("Shipping"), circle),
+            "NoCircularUse|*|Checkout,Shipping"
+        );
+        let internals = Detail::ReadsInternals {
+            of: "Billing".into(),
+            files: 3,
+            classes: vec!["Modules\\Billing\\Models\\Invoice".into()],
+        };
+        assert_eq!(
+            key(Check::PublicSurfaceOnly, Some("Checkout"), internals),
+            "PublicSurfaceOnly|Checkout|Billing"
+        );
+        let unknown = Detail::UnknownAllowedModule {
+            entry: "Payments".into(),
+        };
+        assert_eq!(
+            key(Check::AllowedUse, None, unknown),
+            "AllowedUse|-|Payments"
+        );
+        // The path is the one the document holds: relative to the app.
+        let manifest = Detail::NoManifestName {
+            file: "/ci/repo/app/Modules/Users/module.json".into(),
+        };
+        assert_eq!(
+            key(Check::ValidManifest, Some("Users"), manifest),
+            "ValidManifest|Users|Modules/Users/module.json"
+        );
+        let coverage = Detail::LowCoverage {
+            percent: 39,
+            limit: 50,
+        };
+        assert_eq!(
+            key(Check::CoverageLimit, Some("Notifications"), coverage),
+            "CoverageLimit|Notifications|"
+        );
+        // A detail the table of the cloud does not list is keyed by its name.
+        let tables = Detail::ReadsTables {
+            of: "Billing".into(),
+            files: 1,
+            tables: vec!["invoices".into()],
+        };
+        assert_eq!(
+            key(Check::OwnTablesOnly, Some("Checkout"), tables),
+            "OwnTablesOnly|Checkout|ReadsTables"
+        );
+    }
 
     #[test]
     fn a_path_outside_the_app_climbs_out_and_never_stays_absolute() {

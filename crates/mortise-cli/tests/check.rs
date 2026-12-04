@@ -3,9 +3,9 @@
 
 mod common;
 
-use std::process::{Command, Output};
+use std::process::Output;
 
-use common::fixture;
+use common::{TOKEN, fixture, stderr, stdout};
 
 /// A copy of shop-api with this `mortise.json`.
 fn copy_with(rules: &str) -> tempfile::TempDir {
@@ -14,36 +14,169 @@ fn copy_with(rules: &str) -> tempfile::TempDir {
     app
 }
 
+/// `mortise check` without a token: Mortise Cloud is not asked.
 fn check(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_mortise"))
-        .arg("check")
-        .args(args)
-        .output()
-        .unwrap()
+    common::mortise("check", args, &[])
 }
 
-fn stdout(output: &Output) -> String {
-    String::from_utf8(output.stdout.clone()).unwrap()
-}
-
-fn stderr(output: &Output) -> String {
-    String::from_utf8(output.stderr.clone()).unwrap()
-}
-
-#[test]
-fn text_gives_one_line_per_problem_and_a_problem_fails() {
-    let output = check(&[fixture().to_str().unwrap()]);
-    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
-    assert_eq!(
-        stdout(&output),
-        "\
+/// What `mortise check` prints for shop-api when no finding is accepted.
+const SHOP_API: &str = "\
 Modules/Checkout/app/Listeners/RequestShipment.php:6: problem: Checkout and Shipping use each other. 2 files in Checkout, 4 files in Shipping.
 Modules/Checkout/app/Http/Controllers/OrderController.php:5: problem: Checkout reads Modules\\Billing\\Models\\Invoice directly. Billing offers Contracts and Events.
 Modules/Checkout/app/Listeners/CreateInvoiceOnPaid.php:5: problem: Checkout reads Modules\\Billing\\Models\\Invoice directly. Billing offers Contracts and Events.
 Modules/Checkout/app/Services/InvoiceSync.php:5: problem: Checkout reads Modules\\Billing\\Models\\Invoice directly. Billing offers Contracts and Events.
 Modules/Notifications: warning: Notifications is 39% covered. The limit is 50%.
 2 problems, 1 warning. 7 modules checked against 2 rules and 5 checks.
+";
+
+#[test]
+fn text_gives_one_line_per_problem_and_a_problem_fails() {
+    let output = check(&[fixture().to_str().unwrap()]);
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    assert_eq!(stdout(&output), SHOP_API);
+}
+
+#[test]
+fn a_finding_accepted_in_mortise_cloud_is_marked_and_does_not_fail_the_check() {
+    let app = common::copy_of_fixture();
+    let path = app.path().to_str().unwrap();
+    // The cloud lists only the acceptances that are active today.
+    let both = r#"{"findings": [
+        {"key": "NoCircularUse|*|Checkout,Shipping", "until": "2027-01-31"},
+        {"key": "PublicSurfaceOnly|Checkout|Billing", "until": "2027-02-01"},
+        {"key": "PublicSurfaceOnly|Checkout|Orders", "until": "2027-02-01"}
+    ]}"#;
+    let expired =
+        r#"{"findings": [{"key": "NoCircularUse|*|Checkout,Shipping", "until": "2027-01-31"}]}"#;
+    let (url, taken) = common::stub(vec![
+        (200, "", both),
+        (200, "", both),
+        (200, "", both),
+        (200, "", expired),
+    ]);
+    // Without a token nothing is asked, though the host is set.
+    let output = common::mortise("check", &[path], &[("MORTISE_CLOUD_URL", &url)]);
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(
+        (stdout(&output).as_str(), stderr(&output).as_str()),
+        (SHOP_API, "")
+    );
+
+    let cloud = |args: &[&str]| {
+        let mut all = vec![path];
+        all.extend(args);
+        common::mortise(
+            "check",
+            &all,
+            &[
+                ("MORTISE_CLOUD_URL", &url),
+                ("MORTISE_TOKEN", TOKEN),
+                ("GITHUB_ACTIONS", "true"),
+                ("GITHUB_REPOSITORY", "acme/shop-api"),
+            ],
+        )
+    };
+    let output = cloud(&[]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert_eq!(
+        stdout(&output),
+        "\
+Modules/Checkout/app/Listeners/RequestShipment.php:6: problem: Checkout and Shipping use each other. 2 files in Checkout, 4 files in Shipping. Accepted in Mortise Cloud until 31 Jan 2027.
+Modules/Checkout/app/Http/Controllers/OrderController.php:5: problem: Checkout reads Modules\\Billing\\Models\\Invoice directly. Billing offers Contracts and Events. Accepted in Mortise Cloud until 1 Feb 2027.
+Modules/Checkout/app/Listeners/CreateInvoiceOnPaid.php:5: problem: Checkout reads Modules\\Billing\\Models\\Invoice directly. Billing offers Contracts and Events. Accepted in Mortise Cloud until 1 Feb 2027.
+Modules/Checkout/app/Services/InvoiceSync.php:5: problem: Checkout reads Modules\\Billing\\Models\\Invoice directly. Billing offers Contracts and Events. Accepted in Mortise Cloud until 1 Feb 2027.
+Modules/Notifications: warning: Notifications is 39% covered. The limit is 50%.
+2 problems, 1 warning. 7 modules checked against 2 rules and 5 checks.
 "
+    );
+    assert_eq!(
+        stderr(&output),
+        "2 findings are accepted in Mortise Cloud and did not fail the check.\n"
+    );
+
+    // The warning is not accepted, so it still fails the check when warnings do.
+    let output = cloud(&["--format", "github", "--fail-on", "warnings"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(
+        stdout(&output).lines().next(),
+        Some(
+            "::notice file=Modules/Checkout/app/Listeners/RequestShipment.php,line=6,title=No circular use::Checkout and Shipping use each other. 2 files in Checkout, 4 files in Shipping. Accepted in Mortise Cloud until 31 Jan 2027."
+        )
+    );
+
+    let output = cloud(&["--format", "json"]);
+    let printed: serde_json::Value = serde_json::from_str(&stdout(&output)).unwrap();
+    let until: Vec<&str> = printed["list"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|finding| finding["accepted_until"].as_str().unwrap_or_default())
+        .collect();
+    assert_eq!(until, ["2027-01-31", "2027-02-01", ""]);
+
+    // An acceptance that ended is not listed, and its finding fails the check again.
+    let output = cloud(&[]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(stderr(&output).starts_with("1 finding is accepted"));
+
+    // The request carries the token, the repository and the app folder, and nothing else.
+    let requests = common::requests(&taken);
+    assert_eq!(requests.len(), 4);
+    let request = &requests[0];
+    assert_eq!(
+        request.line,
+        "GET /api/v1/accepted-findings?repository=acme%2Fshop-api&app_path=. HTTP/1.1"
+    );
+    assert_eq!(
+        request.header("authorization"),
+        Some(&*format!("Bearer {TOKEN}"))
+    );
+    assert!(request.body.is_empty());
+}
+
+#[test]
+fn a_cloud_that_does_not_answer_leaves_every_finding_counted() {
+    let app = common::copy_of_fixture();
+    let path = app.path().to_str().unwrap();
+    let wait = "Retry-After: 0\r\n";
+    let mismatch = r#"{"title": "The app folder does not match.", "status": 422}"#;
+    let (url, taken) = common::stub(vec![
+        (503, wait, ""),
+        (503, wait, ""),
+        (503, wait, ""),
+        (503, wait, ""),
+        (422, "", mismatch),
+        (
+            200,
+            "",
+            r#"{"findings": [{"key": "NoCircularUse|*|Checkout,Shipping"}]}"#,
+        ),
+    ]);
+    for (host, said) in [
+        (url.as_str(), "(HTTP 503)"),
+        (url.as_str(), "(HTTP 422: The app folder does not match.)"),
+        (
+            url.as_str(),
+            "in a way that this version of Mortise does not know",
+        ),
+        ("http://mortisecloud.com", "is not an https address"),
+    ] {
+        let output = common::mortise(
+            "check",
+            &[path],
+            &[("MORTISE_CLOUD_URL", host), ("MORTISE_TOKEN", TOKEN)],
+        );
+        assert_eq!(output.status.code(), Some(1));
+        assert_eq!(stdout(&output), SHOP_API);
+        let warning = stderr(&output);
+        assert!(warning.contains(said), "{warning}");
+        assert!(warning.contains("Every finding counts"), "{warning}");
+    }
+    // Outside a repository and outside GitHub Actions, the request names the app folder only.
+    assert!(
+        common::requests(&taken)[0]
+            .line
+            .starts_with("GET /api/v1/accepted-findings?app_path=. ")
     );
 }
 

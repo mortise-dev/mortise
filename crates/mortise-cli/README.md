@@ -5,7 +5,8 @@ Laravel app that uses [`nwidart/laravel-modules`](https://github.com/nWidart/lar
 PHP, and checks its boundary rules in CI.
 
 - `mortise check` prints the problems of the app, each with its file and line, and exits 1 when a rule
-  breaks. `--format github` marks each problem on its line in a pull request.
+  breaks. `--format github` marks each problem on its line in a pull request. With `MORTISE_TOKEN`
+  set, a finding that the team accepted in Mortise Cloud does not fail the check.
 - `mortise push` sends one read of the app to [Mortise Cloud](https://mortisecloud.com). The token comes
   from `MORTISE_TOKEN` only.
 - `mortise backfill` sends one read for the last commit of each past week of the default branch, so
