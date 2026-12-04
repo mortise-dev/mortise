@@ -42,14 +42,14 @@ fn a_finding_accepted_in_mortise_cloud_is_marked_and_does_not_fail_the_check() {
     let path = app.path().to_str().unwrap();
     // The cloud lists only the acceptances that are active today.
     let both = r#"{"findings": [
-        {"key": "NoCircularUse|*|Checkout,Shipping", "until": "2027-01-31"},
-        {"key": "PublicSurfaceOnly|Checkout|Billing", "until": "2027-02-01"},
-        {"key": "PublicSurfaceOnly|Checkout|Orders", "until": "2027-02-01"}
+        {"key": "NoCircularUse|*|Checkout,Shipping", "until": "2099-01-31"},
+        {"key": "PublicSurfaceOnly|Checkout|Billing", "until": "2099-02-01"},
+        {"key": "PublicSurfaceOnly|Checkout|Orders", "until": "2099-02-01"}
     ]}"#;
     // The cloud no longer lists one acceptance, and an answer kept on the way lists another
     // that ended in 2000.
     let expired = r#"{"findings": [
-        {"key": "NoCircularUse|*|Checkout,Shipping", "until": "2027-01-31"},
+        {"key": "NoCircularUse|*|Checkout,Shipping", "until": "2099-01-31"},
         {"key": "PublicSurfaceOnly|Checkout|Billing", "until": "2000-01-01"}
     ]}"#;
     let (url, taken) = common::stub(vec![
@@ -85,10 +85,10 @@ fn a_finding_accepted_in_mortise_cloud_is_marked_and_does_not_fail_the_check() {
     assert_eq!(
         stdout(&output),
         "\
-Modules/Checkout/app/Listeners/RequestShipment.php:6: problem: Checkout and Shipping use each other. 2 files in Checkout, 4 files in Shipping. Accepted in Mortise Cloud until 31 Jan 2027.
-Modules/Checkout/app/Http/Controllers/OrderController.php:5: problem: Checkout reads Modules\\Billing\\Models\\Invoice directly. Billing offers Contracts and Events. Accepted in Mortise Cloud until 1 Feb 2027.
-Modules/Checkout/app/Listeners/CreateInvoiceOnPaid.php:5: problem: Checkout reads Modules\\Billing\\Models\\Invoice directly. Billing offers Contracts and Events. Accepted in Mortise Cloud until 1 Feb 2027.
-Modules/Checkout/app/Services/InvoiceSync.php:5: problem: Checkout reads Modules\\Billing\\Models\\Invoice directly. Billing offers Contracts and Events. Accepted in Mortise Cloud until 1 Feb 2027.
+Modules/Checkout/app/Listeners/RequestShipment.php:6: problem: Checkout and Shipping use each other. 2 files in Checkout, 4 files in Shipping. Accepted in Mortise Cloud until 31 Jan 2099.
+Modules/Checkout/app/Http/Controllers/OrderController.php:5: problem: Checkout reads Modules\\Billing\\Models\\Invoice directly. Billing offers Contracts and Events. Accepted in Mortise Cloud until 1 Feb 2099.
+Modules/Checkout/app/Listeners/CreateInvoiceOnPaid.php:5: problem: Checkout reads Modules\\Billing\\Models\\Invoice directly. Billing offers Contracts and Events. Accepted in Mortise Cloud until 1 Feb 2099.
+Modules/Checkout/app/Services/InvoiceSync.php:5: problem: Checkout reads Modules\\Billing\\Models\\Invoice directly. Billing offers Contracts and Events. Accepted in Mortise Cloud until 1 Feb 2099.
 Modules/Notifications: warning: Notifications is 39% covered. The limit is 50%.
 2 problems, 1 warning. 7 modules checked against 2 rules and 5 checks.
 "
@@ -104,7 +104,7 @@ Modules/Notifications: warning: Notifications is 39% covered. The limit is 50%.
     assert_eq!(
         stdout(&output).lines().next(),
         Some(
-            "::notice file=Modules/Checkout/app/Listeners/RequestShipment.php,line=6,title=No circular use::Checkout and Shipping use each other. 2 files in Checkout, 4 files in Shipping. Accepted in Mortise Cloud until 31 Jan 2027."
+            "::notice file=Modules/Checkout/app/Listeners/RequestShipment.php,line=6,title=No circular use::Checkout and Shipping use each other. 2 files in Checkout, 4 files in Shipping. Accepted in Mortise Cloud until 31 Jan 2099."
         )
     );
 
@@ -116,7 +116,7 @@ Modules/Notifications: warning: Notifications is 39% covered. The limit is 50%.
         .iter()
         .map(|finding| finding["accepted_until"].as_str().unwrap_or_default())
         .collect();
-    assert_eq!(until, ["2027-01-31", "2027-02-01", ""]);
+    assert_eq!(until, ["2099-01-31", "2099-02-01", ""]);
 
     // An acceptance that ended is not listed, and its finding fails the check again.
     let output = cloud(&[]);
@@ -185,6 +185,24 @@ fn a_cloud_that_does_not_answer_leaves_every_finding_counted() {
         assert!(warning.contains(said), "{warning}");
         assert!(warning.contains("Every finding counts"), "{warning}");
         assert!(!warning.contains("secretsecret"), "{warning}");
+    }
+    // An address that is not UTF-8 is wrong, not missing: the token does not go to the
+    // default host.
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_mortise"))
+            .args(["check", path])
+            .env_clear()
+            .env("MORTISE_TOKEN", TOKEN)
+            .env(
+                "MORTISE_CLOUD_URL",
+                std::ffi::OsStr::from_bytes(b"https://mortise\xffcloud.com"),
+            )
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1));
+        assert!(stderr(&output).contains("is not an https address"));
     }
     // Outside a repository and outside GitHub Actions, the request names the app folder only.
     assert!(

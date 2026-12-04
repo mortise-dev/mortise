@@ -152,11 +152,12 @@ pub(crate) fn send(
                 let whole = response
                     .body_mut()
                     .with_config()
-                    .reader()
-                    .take(match body {
+                    // Over the limit is an error, not an end: a part could read as a whole answer.
+                    .limit(match body {
                         Some(_) => ANSWER_LIMIT,
                         None => LONG_ANSWER_LIMIT,
                     })
+                    .reader()
                     .read_to_string(&mut answer)
                     .is_ok();
                 // A document is taken with `200` or `202`, an empty request with `204`,
@@ -239,27 +240,43 @@ mod tests {
     }
 
     #[test]
-    fn an_answer_to_a_question_that_breaks_off_is_no_answer() {
+    fn an_answer_to_a_question_that_breaks_off_or_runs_over_is_no_answer() {
         use std::io::{BufRead, BufReader, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let url = format!(
-            "http://{}/api/v1/accepted-findings",
-            listener.local_addr().unwrap()
-        );
-        std::thread::spawn(move || {
-            for stream in listener.incoming().take(4) {
-                let mut stream = stream.unwrap();
-                let mut reader = BufReader::new(stream.try_clone().unwrap());
-                let mut line = String::new();
-                while reader.read_line(&mut line).unwrap() > 2 {
-                    line.clear();
+        // A cloud that gives `answer` to each of the four tries.
+        let serve = |answer: Vec<u8>| {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let url = format!(
+                "http://{}/api/v1/accepted-findings",
+                listener.local_addr().unwrap()
+            );
+            std::thread::spawn(move || {
+                for stream in listener.incoming().take(4) {
+                    let mut stream = stream.unwrap();
+                    let mut reader = BufReader::new(stream.try_clone().unwrap());
+                    let mut line = String::new();
+                    while reader.read_line(&mut line).unwrap() > 2 {
+                        line.clear();
+                    }
+                    let _ = stream.write_all(&answer);
                 }
-                // Valid JSON, but less than the length it announces.
-                let _ = stream
-                    .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n{\"findings\": []}");
-            }
-        });
-        let outcome = send(&url, "mortise_test", None, &mut |_| {});
-        assert!(matches!(outcome, Outcome::Unreachable { .. }));
+            });
+            url
+        };
+        let answer = |length: usize, json: &str| {
+            format!("HTTP/1.1 200 OK\r\nContent-Length: {length}\r\n\r\n{json}").into_bytes()
+        };
+        let json = r#"{"findings": []}"#;
+        // Valid JSON, but less than the length it announces.
+        let short = answer(100, json);
+        // Valid JSON within the limit, and spaces after it.
+        let length = LONG_ANSWER_LIMIT as usize + 1;
+        let long = answer(
+            length,
+            &format!("{json}{}", " ".repeat(length - json.len())),
+        );
+        for answer in [short, long] {
+            let outcome = send(&serve(answer), "mortise_test", None, &mut |_| {});
+            assert!(matches!(outcome, Outcome::Unreachable { .. }));
+        }
     }
 }

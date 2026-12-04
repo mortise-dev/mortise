@@ -60,8 +60,11 @@ The request carries the token in the `Authorization` header, the repository and 
   summary line still counts it. The check ends with one line on standard error, such as "2 findings
   are accepted in Mortise Cloud and did not fail the check."
 - A finding is the same finding when its check, its module and its subject stay the same, such as the
-  module whose internals or tables are read. Counts are not part of it, so a finding that got worse stays accepted.
+  module whose internals are read. Counts are not part of it, so a finding that got worse stays accepted.
   The cloud still flags it in its comparison.
+- A finding whose key could stand for another finding too always counts: a read of another module's
+  tables, whose key does not name the module that owns them, a name that holds `|`, a module of a
+  circle whose name holds `,`, and a module named `-` or `*`.
 - The cloud lists only the acceptances of today. An acceptance whose end date has passed counts as
   ended, whatever the answer says.
 - When the cloud does not answer, refuses the token or the app folder, or answers in a shape the tool

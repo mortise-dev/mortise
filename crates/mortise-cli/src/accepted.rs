@@ -43,6 +43,7 @@ pub(crate) fn read(app: &AppSnapshot) -> Vec<Option<Date>> {
         .collect();
     let reason = match cloud.send(&format!("{ACCEPTED_FINDINGS}?{}", query.join("&")), None) {
         Outcome::Accepted { answer } => match accepted(&answer) {
+            Some(accepted) if accepted.is_empty() => return none,
             Some(accepted) => {
                 // The cloud lists only what is accepted today. An answer kept somewhere on
                 // the way could be older, so an acceptance that ended does not count.
@@ -54,9 +55,8 @@ pub(crate) fn read(app: &AppSnapshot) -> Vec<Option<Date>> {
                     .list
                     .iter()
                     .map(|finding| {
-                        accepted
-                            .get(finding_key(&app.root, finding).as_str())
-                            .copied()
+                        finding_key(&app.root, finding)
+                            .and_then(|key| accepted.get(key.as_str()).copied())
                             .filter(|until| *until >= today)
                     })
                     .collect();

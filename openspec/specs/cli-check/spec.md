@@ -159,6 +159,17 @@ A finding whose key, computed from the push document as Mortise Cloud computes i
 - **WHEN** the cloud no longer lists the reads of Billing internals, or lists them with an end date before today in UTC
 - **THEN** they count, and the exit code is 1
 
+### Requirement: A finding with an ambiguous key always counts
+A finding whose key could stand for another finding too SHALL count, whatever the cloud answers: a read of the tables of another module, a key part that holds `|`, a module of a circle whose name holds `,`, and a module named `-` or `*`.
+
+#### Scenario: A read of tables
+- **WHEN** the cloud lists `OwnTablesOnly|Checkout|ReadsTables` and Checkout reads the tables of Billing
+- **THEN** the finding counts and fails the check
+
+#### Scenario: A comma in a module of a circle
+- **WHEN** a circle joins `A,B` and `C`, and the cloud lists `NoCircularUse|*|A,B,C`
+- **THEN** the finding counts and fails the check
+
 ### Requirement: A fault of Mortise Cloud changes no verdict
 When the cloud cannot be reached, answers a rate limit or a fault after the retries of `mortise push`, refuses the request, or answers in a shape other than `{ "findings": [{ "key", "until" }] }`, or when `MORTISE_CLOUD_URL` or `MORTISE_TOKEN` is wrong, `mortise check` SHALL warn on standard error and judge every finding as without the cloud. Text from the cloud SHALL be printed with the token hidden.
 

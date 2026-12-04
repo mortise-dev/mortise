@@ -257,7 +257,15 @@ impl Cloud {
         let Some(token) = token()? else {
             return Ok(None);
         };
-        let base = github::var("MORTISE_CLOUD_URL").unwrap_or_else(|| DEFAULT_CLOUD_URL.to_owned());
+        let base = match std::env::var("MORTISE_CLOUD_URL") {
+            // Not UTF-8 is a wrong address, not a missing one: the token must not go to the
+            // default host instead.
+            Err(std::env::VarError::NotUnicode(_)) => {
+                return Err(strings::WRONG_CLOUD_URL.to_owned());
+            }
+            Ok(base) if !base.trim().is_empty() => base,
+            _ => DEFAULT_CLOUD_URL.to_owned(),
+        };
         Ok(Some(Self {
             base: cloud_base(&base)?,
             token,
