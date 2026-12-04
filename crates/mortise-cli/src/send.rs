@@ -6,6 +6,8 @@ use std::time::Duration;
 
 use serde_json::Value;
 
+use crate::strings;
+
 /// How long one attempt may take.
 const TIMEOUT: Duration = Duration::from_secs(30);
 /// Attempts after the first one, for an outage or a rate limit.
@@ -101,7 +103,7 @@ pub(crate) fn send(
             // Plain http goes only to this computer (`push::cloud_base`). A proxy from the
             // environment would see the token there, so none is used. An https proxy sees
             // only the host.
-            .proxy(if url.starts_with("http://") {
+            .proxy(if in_clear(url) {
                 None
             } else {
                 ureq::Proxy::try_from_env()
@@ -145,8 +147,9 @@ pub(crate) fn send(
                     .and_then(|value| value.to_str().ok())
                     .and_then(|value| value.trim().parse::<u64>().ok());
                 let mut answer = String::new();
-                // An answer that breaks off is read as far as it came.
-                let _ = response
+                // An error that breaks off is read as far as it came. The answer to a
+                // question must come whole: a part of it could name less than it should.
+                let whole = response
                     .body_mut()
                     .with_config()
                     .reader()
@@ -154,7 +157,8 @@ pub(crate) fn send(
                         Some(_) => ANSWER_LIMIT,
                         None => LONG_ANSWER_LIMIT,
                     })
-                    .read_to_string(&mut answer);
+                    .read_to_string(&mut answer)
+                    .is_ok();
                 // A document is taken with `200` or `202`, an empty request with `204`,
                 // and a question is answered with `200`.
                 let accepted = match body {
@@ -163,6 +167,9 @@ pub(crate) fn send(
                     None => status == 200,
                 };
                 match status {
+                    _ if accepted && !whole && body.is_none() => {
+                        (strings::ANSWER_BROKE_OFF.to_owned(), None)
+                    }
                     _ if accepted => {
                         return Outcome::Accepted {
                             answer: serde_json::from_str(&answer).unwrap_or(Value::Null),
@@ -193,6 +200,12 @@ pub(crate) fn send(
     }
 }
 
+/// True for a plain `http` address, in any case.
+fn in_clear(url: &str) -> bool {
+    url.get(..7)
+        .is_some_and(|scheme| scheme.eq_ignore_ascii_case("http://"))
+}
+
 /// The wait before the retry after `attempt`: 2, 4, then 8 s, or what `Retry-After` asks,
 /// up to 60 s.
 fn delay(attempt: u32, asked: Option<u64>) -> Duration {
@@ -221,5 +234,32 @@ mod tests {
         assert!(matches!(outcome, Outcome::Unreachable { .. }));
         assert_eq!(waits, [2, 4, 8]);
         assert_eq!(delay(0, Some(600)), Duration::from_secs(60));
+        // No proxy sees a token sent in clear, however the scheme is written.
+        assert!(in_clear("HTTP://localhost:8000") && !in_clear("https://mortisecloud.com"));
+    }
+
+    #[test]
+    fn an_answer_to_a_question_that_breaks_off_is_no_answer() {
+        use std::io::{BufRead, BufReader, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!(
+            "http://{}/api/v1/accepted-findings",
+            listener.local_addr().unwrap()
+        );
+        std::thread::spawn(move || {
+            for stream in listener.incoming().take(4) {
+                let mut stream = stream.unwrap();
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut line = String::new();
+                while reader.read_line(&mut line).unwrap() > 2 {
+                    line.clear();
+                }
+                // Valid JSON, but less than the length it announces.
+                let _ = stream
+                    .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n{\"findings\": []}");
+            }
+        });
+        let outcome = send(&url, "mortise_test", None, &mut |_| {});
+        assert!(matches!(outcome, Outcome::Unreachable { .. }));
     }
 }

@@ -46,8 +46,12 @@ fn a_finding_accepted_in_mortise_cloud_is_marked_and_does_not_fail_the_check() {
         {"key": "PublicSurfaceOnly|Checkout|Billing", "until": "2027-02-01"},
         {"key": "PublicSurfaceOnly|Checkout|Orders", "until": "2027-02-01"}
     ]}"#;
-    let expired =
-        r#"{"findings": [{"key": "NoCircularUse|*|Checkout,Shipping", "until": "2027-01-31"}]}"#;
+    // The cloud no longer lists one acceptance, and an answer kept on the way lists another
+    // that ended in 2000.
+    let expired = r#"{"findings": [
+        {"key": "NoCircularUse|*|Checkout,Shipping", "until": "2027-01-31"},
+        {"key": "PublicSurfaceOnly|Checkout|Billing", "until": "2000-01-01"}
+    ]}"#;
     let (url, taken) = common::stub(vec![
         (200, "", both),
         (200, "", both),
@@ -139,7 +143,7 @@ fn a_cloud_that_does_not_answer_leaves_every_finding_counted() {
     let app = common::copy_of_fixture();
     let path = app.path().to_str().unwrap();
     let wait = "Retry-After: 0\r\n";
-    let mismatch = r#"{"title": "The app folder does not match.", "status": 422}"#;
+    let mismatch = r#"{"title": "The app folder ##[x] does not match.", "status": 422}"#;
     let (url, taken) = common::stub(vec![
         (503, wait, ""),
         (503, wait, ""),
@@ -154,12 +158,21 @@ fn a_cloud_that_does_not_answer_leaves_every_finding_counted() {
     ]);
     for (host, said) in [
         (url.as_str(), "(HTTP 503)"),
-        (url.as_str(), "(HTTP 422: The app folder does not match.)"),
+        // Text from the cloud cannot start a workflow command.
+        (
+            url.as_str(),
+            "(HTTP 422: The app folder #\\#[x] does not match.)",
+        ),
         (
             url.as_str(),
             "in a way that this version of Mortise does not know",
         ),
         ("http://mortisecloud.com", "is not an https address"),
+        // The address is not repeated: it could hold the token.
+        (
+            format!("https://{TOKEN}@mortisecloud.com").as_str(),
+            "names a user",
+        ),
     ] {
         let output = common::mortise(
             "check",
@@ -171,6 +184,7 @@ fn a_cloud_that_does_not_answer_leaves_every_finding_counted() {
         let warning = stderr(&output);
         assert!(warning.contains(said), "{warning}");
         assert!(warning.contains("Every finding counts"), "{warning}");
+        assert!(!warning.contains("secretsecret"), "{warning}");
     }
     // Outside a repository and outside GitHub Actions, the request names the app folder only.
     assert!(

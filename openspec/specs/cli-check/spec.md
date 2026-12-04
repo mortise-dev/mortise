@@ -156,8 +156,8 @@ A finding whose key, computed from the push document as Mortise Cloud computes i
 - **THEN** every line of the two problems ends with "Accepted in Mortise Cloud until" and the date, standard error says that 2 findings are accepted, and the exit code is 0
 
 #### Scenario: An acceptance that ended
-- **WHEN** the cloud no longer lists the reads of Billing internals
-- **THEN** the exit code is 1
+- **WHEN** the cloud no longer lists the reads of Billing internals, or lists them with an end date before today in UTC
+- **THEN** they count, and the exit code is 1
 
 ### Requirement: A fault of Mortise Cloud changes no verdict
 When the cloud cannot be reached, answers a rate limit or a fault after the retries of `mortise push`, refuses the request, or answers in a shape other than `{ "findings": [{ "key", "until" }] }`, or when `MORTISE_CLOUD_URL` or `MORTISE_TOKEN` is wrong, `mortise check` SHALL warn on standard error and judge every finding as without the cloud. Text from the cloud SHALL be printed with the token hidden.

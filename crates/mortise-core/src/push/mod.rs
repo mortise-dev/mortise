@@ -324,7 +324,11 @@ pub fn finding_key(root: &Path, finding: &Finding) -> String {
             members.sort_unstable();
             return format!("{}|*|{}", check_name(finding.check), members.join(","));
         }
-        Detail::ReadsInternals { of, .. } | Detail::OutsideAllowedUse { of, .. } => of.clone(),
+        // A read of tables is keyed by the module that owns them: accepting a read of one
+        // module's tables must not accept a later read of another's.
+        Detail::ReadsInternals { of, .. }
+        | Detail::OutsideAllowedUse { of, .. }
+        | Detail::ReadsTables { of, .. } => of.clone(),
         Detail::UnknownAllowedModule { entry } | Detail::StaleStatus { entry, .. } => entry.clone(),
         // The path as the push document writes it.
         Detail::InvalidManifest { file, .. } | Detail::NoManifestName { file } => {
@@ -335,7 +339,6 @@ pub fn finding_key(root: &Path, finding: &Finding) -> String {
         Detail::NamespaceMismatch { .. } | Detail::LowCoverage { .. } => String::new(),
         Detail::MissingTranslations { locale, .. } => locale.clone(),
         // The cloud keys a detail that its table does not list by the name of the variant.
-        Detail::ReadsTables { .. } => "ReadsTables".to_owned(),
         Detail::SharedModuleName { .. } => "SharedModuleName".to_owned(),
     };
     format!("{}|{module}|{subject}", check_name(finding.check))
@@ -558,7 +561,7 @@ mod tests {
             key(Check::CoverageLimit, Some("Notifications"), coverage),
             "CoverageLimit|Notifications|"
         );
-        // A detail the table of the cloud does not list is keyed by its name.
+        // A read of tables names the module that owns them.
         let tables = Detail::ReadsTables {
             of: "Billing".into(),
             files: 1,
@@ -566,7 +569,15 @@ mod tests {
         };
         assert_eq!(
             key(Check::OwnTablesOnly, Some("Checkout"), tables),
-            "OwnTablesOnly|Checkout|ReadsTables"
+            "OwnTablesOnly|Checkout|Billing"
+        );
+        // A detail the table of the cloud does not list is keyed by its name.
+        let shared = Detail::SharedModuleName {
+            folders: vec!["Modules/Users".into(), "Modules/users".into()],
+        };
+        assert_eq!(
+            key(Check::UniqueModuleName, Some("Users"), shared),
+            "UniqueModuleName|Users|SharedModuleName"
         );
     }
 

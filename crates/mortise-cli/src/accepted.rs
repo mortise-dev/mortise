@@ -33,7 +33,8 @@ pub(crate) fn read(app: &AppSnapshot) -> Vec<Option<Date>> {
             return none;
         }
     };
-    let repository = github::read().and_then(|github| github.repository);
+    // As `mortise push` sends it: only on GitHub Actions.
+    let repository = github::repository();
     let app_path = push::app_path(read_repository(&app.root).as_ref());
     let query: Vec<String> = repository
         .map(|repository| format!("repository={}", encode(&repository)))
@@ -43,6 +44,11 @@ pub(crate) fn read(app: &AppSnapshot) -> Vec<Option<Date>> {
     let reason = match cloud.send(&format!("{ACCEPTED_FINDINGS}?{}", query.join("&")), None) {
         Outcome::Accepted { answer } => match accepted(&answer) {
             Some(accepted) => {
+                // The cloud lists only what is accepted today. An answer kept somewhere on
+                // the way could be older, so an acceptance that ended does not count.
+                let today = jiff::Timestamp::now()
+                    .to_zoned(jiff::tz::TimeZone::UTC)
+                    .date();
                 return app
                     .findings
                     .list
@@ -51,6 +57,7 @@ pub(crate) fn read(app: &AppSnapshot) -> Vec<Option<Date>> {
                         accepted
                             .get(finding_key(&app.root, finding).as_str())
                             .copied()
+                            .filter(|until| *until >= today)
                     })
                     .collect();
             }

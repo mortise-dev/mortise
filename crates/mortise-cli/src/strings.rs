@@ -110,11 +110,15 @@ pub const ACCEPTED_NOT_ASKED: &str = "mortise: Mortise Cloud was not asked which
 
 /// The cloud did not answer, or refused the request.
 pub fn accepted_not_read(reason: &str) -> String {
+    let reason = no_command(reason);
     format!(
         "mortise: Mortise Cloud did not say which findings are accepted ({reason}). \
          Every finding counts, as without Mortise Cloud. Check MORTISE_TOKEN and MORTISE_CLOUD_URL."
     )
 }
+
+/// Why a question is asked again: the answer stopped before its end.
+pub const ANSWER_BROKE_OFF: &str = "the answer broke off";
 
 /// `HTTP 422: The app folder does not match.`
 pub fn http_answer(status: u16, problem: &str) -> String {
@@ -386,12 +390,9 @@ pub fn head_not_github_sha(head: &str, sha: &str) -> String {
 pub const PULL_REQUEST_NEEDS_BASE: &str =
     "mortise: a pull request needs its base. Give --base-branch and --base-commit too.";
 
-pub fn wrong_cloud_url(url: &str) -> String {
-    format!(
-        "mortise: MORTISE_CLOUD_URL is {url}, which is not an https address. \
-         The token is sent in clear only to this computer. Give an https address."
-    )
-}
+pub const WRONG_CLOUD_URL: &str = "mortise: MORTISE_CLOUD_URL is not an https address, or it \
+     names a user. The token is sent in clear only to this computer. Give an https address \
+     without a user name.";
 
 pub fn document_not_written(error: &str) -> String {
     format!(
